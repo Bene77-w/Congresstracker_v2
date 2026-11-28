@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYP – Politikerprofil als Datei (Wegwerf-Code)</title>
+<style>
+  :root { --akzent: #1f5fbf; --grau: #6b7280; --linie: #e5e7eb; --neu: #fff4c2; --warn: #b45309; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; color: #111827; background: #fafafa; }
+  header { padding: 24px 32px 8px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 20px 0 8px; }
+  .hinweis { color: var(--grau); max-width: 1100px; }
+  .annahmen { background: #fff; border: 1px solid var(--linie); border-radius: 8px; padding: 12px 16px; margin: 12px 0; max-width: 1100px; }
+  .annahmen li { margin: 2px 0; }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 0 32px 32px; }
+  section { background: #fff; border: 1px solid var(--linie); border-radius: 8px; padding: 16px 20px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--linie); vertical-align: top; }
+  th { color: var(--grau); font-weight: 600; }
+  tr.neu td { background: var(--neu); }
+  tr.zu td { color: var(--grau); }
+  .kopf { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  .kopf b { font-size: 18px; }
+  .kopf a { color: var(--akzent); }
+  button { font: inherit; padding: 6px 12px; margin: 3px 4px 3px 0; border: 1px solid var(--akzent); color: var(--akzent); background: #fff; border-radius: 6px; cursor: pointer; }
+  button:hover { background: #eef4ff; }
+  button:disabled { border-color: var(--linie); color: #9ca3af; background: #f9fafb; cursor: default; }
+  button.erledigt { background: #e8f5e9; border-color: #2e7d32; color: #2e7d32; }
+  .tabs button { border-radius: 6px 6px 0 0; }
+  .tabs button.aktiv { background: var(--akzent); color: #fff; }
+  .szenario { border: 1px solid var(--linie); border-radius: 0 8px 8px 8px; padding: 12px 16px; }
+  pre { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 6px; font-size: 12.5px; overflow: auto; max-height: 720px; }
+  .log li { font-size: 13px; }
+  .log li.warn { color: var(--warn); font-weight: 600; }
+  .stand { background: #f0f7ff; border: 1px solid #c7dcff; border-radius: 6px; padding: 8px 12px; margin-top: 8px; font-size: 13px; }
+  .leer { color: var(--grau); font-style: italic; }
+  .steuerung { padding: 0 32px 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PROTOTYP: Politikerprofil als eigene Datei</h1>
+  <p class="hinweis"><b>Frage:</b> Trägt eine Datei je Politiker (<code>data/politicians/&lt;BioGuide-ID&gt;.yaml</code>) den ganzen Verlauf ab dem 119. Kongress, wenn jährlich abgeglichen wird und du Änderungen unterjährig von Hand korrigierst? Dazu gehören Wechsel von Ausschüssen, Rollen und Kammern, Ausscheiden und Wiederwahl. Und lässt sich für jedes Datum rückwirkend sagen, wer wo saß, also beim Rebuild?
+  Die Person ist erfunden (Jane Doe, X000001), die Quellstände sind ausgedacht. Wegwerf-Code.</p>
+  <div class="annahmen"><b>Annahmen zur Diskussion</b> (das „Moment, das stimmt nicht“ ist erwünscht):
+    <ol>
+      <li>Der <b>erste Abgleich eines Kongresses</b> datiert die Mitgliedschaften auf den Kongressbeginn, jeder spätere auf das Datum des Abgleichs.</li>
+      <li>Beim <b>Kongresswechsel</b> enden alle offenen Mitgliedschaften am Beginn des neuen Kongresses. Nichts wird gelöscht.</li>
+      <li>Ein <b>Rollenwechsel</b> (z. B. vom Mitglied zum Subcommittee Chair) beendet die alte Zeile und öffnet eine neue. Ein <b>Rangwechsel</b> überschreibt den Rang in der Zeile.</li>
+      <li><b>Amtszeiten und Führungsrollen</b> haben echte Daten aus der Quelle. Für Mitgliedschaften gibt es keine Daten in der Quelle.</li>
+      <li>Eine <b>Korrektur von Hand</b> gewinnt gegen den Abgleich. Widerspricht ihr der Abgleich, wird das gemeldet, nicht überschrieben.</li>
+      <li>Rollen werden nach <b>Ebene getrennt</b>: Committee Chair ≠ Subcommittee Chair, ebenso Ranking Member und Vice Chair.</li>
+    </ol>
+  </div>
+</header>
+
+<div class="steuerung">
+  <h2>Geführte Durchläufe</h2>
+  <div class="tabs" id="tabs"></div>
+  <div class="szenario" id="szenario"></div>
+
+  <h2>Frei ausprobieren</h2>
+  <div id="frei"></div>
+  <div style="margin-top:6px">
+    Stand am <input type="date" id="datum" value="2025-06-01">
+    <button id="standBtn">Wer saß wo?</button>
+  </div>
+  <div id="standAusgabe"></div>
+</div>
+
+<main>
+  <section id="profil"></section>
+  <section>
+    <h2 style="margin-top:0">Datei <code>data/politicians/X000001.yaml</code></h2>
+    <pre id="yaml"></pre>
+  </section>
+</main>
+
+<!-- ===================== Portables Logikmodul (rein, kein DOM) ===================== -->
+<script>
+const Profil = (() => {
+  const ROLLEN_LABEL = {
+    member: 'Mitglied',
+    committee_chair: 'Committee Chair', subcommittee_chair: 'Subcommittee Chair',
+    committee_vice_chair: 'Committee Vice Chair', subcommittee_vice_chair: 'Subcommittee Vice Chair',
+    committee_ranking_member: 'Committee Ranking Member', subcommittee_ranking_member: 'Subcommittee Ranking Member',
+    committee_ex_officio: 'Committee Ex Officio', subcommittee_ex_officio: 'Subcommittee Ex Officio',
+  };
+
+  // Titel der Quelle (Chair, Chairman, Chairwoman, Cochairman, Vice Chairman, …) → Rolle je Ebene
+  function rolle(titel, level) {
+    const t = (titel || '').toLowerCase();
+    let r = 'member';
+    if (t.startsWith('vice')) r = 'vice_chair';
+    else if (t.includes('chair')) r = 'chair';
+    else if (t.startsWith('ranking')) r = 'ranking_member';
+    else if (t.startsWith('ex officio')) r = 'ex_officio';
+    return r === 'member' ? r : (level === 'subcommittee' ? 'subcommittee_' : 'committee_') + r;
+  }
+
+  function leer(bioguide, name) {
+    return {
+      bioguide_id: bioguide, name,
+      links: { bioguide: `https://bioguide.congress.gov/search/bio/${bioguide}`, congress_gov: `https://www.congress.gov/member/${bioguide}` },
+      terms: [], memberships: [], leadership_roles: [], syncs: [],
+    };
+  }
+
+  const key = m => `${m.committee_id}|${m.role}|${m.side}`;
+
+  // Jahresabgleich: Profil + Quellstand → { profil, log }. Löscht nie etwas.
+  function abgleich(p0, q) {
+    const p = structuredClone(p0), log = [];
+    const ersterImKongress = !p.syncs.some(s => s.congress === q.congress);
+
+    for (const m of p.memberships)
+      if (m.to === null && m.congress < q.congress) {
+        m.to = q.congress_start;
+        log.push(`Kongresswechsel: ${m.committee} (${ROLLEN_LABEL[m.role]}) endet am ${q.congress_start}`);
+      }
+
+    const ab = ersterImKongress ? q.congress_start : q.date;
+    const quelle = q.memberships.map(s => ({ ...s, role: rolle(s.title, s.level) }));
+    const offen = () => p.memberships.filter(m => m.to === null && m.congress === q.congress);
+
+    for (const m of offen())
+      if (!quelle.some(s => key(s) === key(m))) {
+        m.to = q.date;
+        log.push(`Nicht mehr in der Quelle: ${m.committee} (${ROLLEN_LABEL[m.role]}) endet am ${q.date}`);
+      }
+
+    for (const s of quelle) {
+      const o = offen().find(m => key(m) === key(s));
+      if (o) {
+        if (o.rank !== s.rank) { log.push(`Rang in ${o.committee}: ${o.rank} → ${s.rank}`); o.rank = s.rank; }
+        continue;
+      }
+      const korrigiert = p.memberships.find(m => m.congress === q.congress && key(m) === key(s) && m.correction);
+      if (korrigiert) {
+        log.push(`⚠ Widerspruch: Die Quelle führt ${s.name} (${ROLLEN_LABEL[s.role]}) noch, du hast die Mitgliedschaft am ${korrigiert.correction.date} beendet. Deine Korrektur bleibt stehen.`);
+        continue;
+      }
+      p.memberships.push({
+        congress: q.congress, committee_id: s.committee_id, committee: s.name, level: s.level,
+        parent_id: s.parent_id || null, role: s.role, title_raw: s.title || null,
+        side: s.side, rank: s.rank, from: ab, to: null, source: `abgleich ${q.date}`,
+      });
+      log.push(`Neu: ${s.name} (${ROLLEN_LABEL[s.role]}) ab ${ab}`);
+    }
+
+    if (q.term) {
+      const t = p.terms.find(t => t.chamber === q.term.chamber && t.from === q.term.from);
+      if (!t) { p.terms.push({ ...q.term, source: `abgleich ${q.date}` }); log.push(`Neue Amtszeit: ${q.term.chamber} ${q.term.state}${q.term.district ? '-' + q.term.district : ''}, ${q.term.from} bis ${q.term.to}`); }
+      else if (!t.correction && t.to !== q.term.to) { log.push(`Amtszeit-Ende laut Quelle: ${t.to} → ${q.term.to}`); t.to = q.term.to; }
+    } else {
+      log.push('Nicht mehr im Kongress. Das Profil bleibt bestehen.');
+    }
+
+    for (const r of q.leadership_roles || [])
+      if (!p.leadership_roles.some(x => x.title === r.title && x.from === r.from)) {
+        p.leadership_roles.push({ ...r, source: `abgleich ${q.date}` });
+        log.push(`Neue Führungsrolle: ${r.title} ab ${r.from}`);
+      }
+
+    p.syncs.push({ date: q.date, congress: q.congress, source_commit: q.commit });
+    return { profil: p, log };
+  }
+
+  // Korrektur von Hand: Mitgliedschaft unterjährig beenden
+  function mitgliedschaftBeenden(p0, committee_id, date, note) {
+    const p = structuredClone(p0), log = [];
+    const offen = p.memberships.filter(m => m.committee_id === committee_id && m.to === null);
+    if (!offen.length) return { profil: p, log: [`Keine offene Mitgliedschaft in ${committee_id}, nichts geändert.`] };
+    for (const m of offen) { m.to = date; m.correction = { date, note }; log.push(`Von Hand: ${m.committee} endet am ${date} („${note}“)`); }
+    return { profil: p, log };
+  }
+
+  // Rebuild: wer saß am Datum d wo?
+  function standAm(p, d) {
+    const gilt = x => x.from <= d && (x.to === null || d < x.to);
+    return { terms: p.terms.filter(gilt), memberships: p.memberships.filter(gilt), leadership_roles: p.leadership_roles.filter(gilt) };
+  }
+
+  // Minimaler YAML-Schreiber für die Ansicht
+  function alsYaml(p) {
+    const v = x => x === null ? 'null' : (typeof x === 'number' ? x : (/^[\w.\-\/:]+$/.test(x) && !/^\d/.test(x) ? x : JSON.stringify(x)));
+    const obj = (o, ind) => Object.entries(o).filter(([, x]) => x !== undefined).map(([k, x]) =>
+      typeof x === 'object' && x !== null ? `${ind}${k}:\n${obj(x, ind + '  ')}` : `${ind}${k}: ${v(x)}`).join('\n');
+    const liste = (name, arr) => arr.length ? `${name}:\n` + arr.map(e => obj(e, '    ').replace(/^ {4}/, '  - ')).join('\n') : `${name}: []`;
+    return [
+      `bioguide_id: ${p.bioguide_id}`, `name: ${v(p.name)}`, `links:\n${obj(p.links, '  ')}`,
+      liste('terms', p.terms), liste('memberships', p.memberships),
+      liste('leadership_roles', p.leadership_roles), liste('syncs', p.syncs),
+    ].join('\n');
+  }
+
+  return { leer, abgleich, mitgliedschaftBeenden, standAm, alsYaml, ROLLEN_LABEL };
+})();
+</script>
+
+<!-- ===================== Erfundene Quellstände (wie congress-legislators sie je Abgleich liefern würde) ===================== -->
+<script>
+const HOUSE_119 = { chamber: 'house', state: 'TX', district: 7, party: 'Republican', from: '2025-01-03', to: '2027-01-03' };
+const Q = {
+  q2025: { label: 'Jahresabgleich 15.02.2025 (119.)', date: '2025-02-15', congress: 119, congress_start: '2025-01-03', commit: 'a1b2c3d', term: HOUSE_119,
+    memberships: [
+      { committee_id: 'HSBA', name: 'Financial Services', level: 'committee', side: 'majority', rank: 12 },
+      { committee_id: 'HSBA16', name: 'Capital Markets', level: 'subcommittee', parent_id: 'HSBA', side: 'majority', rank: 5 },
+      { committee_id: 'HSAG', name: 'Agriculture', level: 'committee', side: 'majority', rank: 20 },
+    ] },
+  q2026: { label: 'Jahresabgleich 15.02.2026 (119.)', date: '2026-02-15', congress: 119, congress_start: '2025-01-03', commit: 'e4f5a6b', term: HOUSE_119,
+    memberships: [
+      { committee_id: 'HSBA', name: 'Financial Services', level: 'committee', side: 'majority', rank: 9 },
+      { committee_id: 'HSBA16', name: 'Capital Markets', level: 'subcommittee', parent_id: 'HSBA', title: 'Chairman', side: 'majority', rank: 1 },
+    ],
+    leadership_roles: [{ title: 'Chief Deputy Whip', chamber: 'house', from: '2026-01-12', to: '2027-01-03' }] },
+  q2027senat: { label: 'Jahresabgleich 15.02.2027 (120.): jetzt im Senat', date: '2027-02-15', congress: 120, congress_start: '2027-01-03', commit: 'c7d8e9f',
+    term: { chamber: 'senate', state: 'TX', class: 2, party: 'Republican', from: '2027-01-03', to: '2033-01-03' },
+    memberships: [
+      { committee_id: 'SSBK', name: 'Banking, Housing, and Urban Affairs', level: 'committee', side: 'majority', rank: 7 },
+      { committee_id: 'SSBK04', name: 'Securities, Insurance, and Investment', level: 'subcommittee', parent_id: 'SSBK', title: 'Chairman', side: 'majority', rank: 1 },
+    ] },
+  q2027raus: { label: 'Jahresabgleich 15.02.2027 (120.): nicht wiedergewählt', date: '2027-02-15', congress: 120, congress_start: '2027-01-03', commit: 'c7d8e9f', term: null, memberships: [] },
+  q2029: { label: 'Jahresabgleich 15.02.2029 (121.): wiedergewählt ins House', date: '2029-02-15', congress: 121, congress_start: '2029-01-03', commit: 'f0a1b2c',
+    term: { chamber: 'house', state: 'TX', district: 7, party: 'Republican', from: '2029-01-03', to: '2031-01-03' },
+    memberships: [{ committee_id: 'HSBA', name: 'Financial Services', level: 'committee', side: 'majority', rank: 15 }] },
+};
+const HAND = {
+  agRaus: { label: 'Von Hand: Austritt aus Agriculture am 01.07.2025', run: p => Profil.mitgliedschaftBeenden(p, 'HSAG', '2025-07-01', 'Rücktritt aus Agriculture laut Pressemitteilung') },
+  fsRaus: { label: 'Von Hand: Austritt aus Financial Services am 01.09.2025', run: p => Profil.mitgliedschaftBeenden(p, 'HSBA', '2025-09-01', 'Wechsel laut Pressemitteilung') },
+};
+const abg = k => ({ label: Q[k].label, run: p => Profil.abgleich(p, Q[k]) });
+const stand = d => ({ label: `Wer saß am ${d.split('-').reverse().join('.')} wo?`, stand: d });
+
+const SZENARIEN = [
+  { titel: 'Normalfall', text: 'Zwei Jahresabgleiche im 119. Kongress. Achte darauf: Der erste Abgleich datiert alles auf den 03.01.2025. Im zweiten endet Agriculture, und Capital Markets wechselt vom Mitglied zum Subcommittee Chair, also eine alte und eine neue Zeile. Dazu kommt eine Führungsrolle.',
+    schritte: [abg('q2025'), abg('q2026'), stand('2025-06-01'), stand('2026-06-01')] },
+  { titel: 'Wechsel in den Senat', text: 'Die Abgeordnete wird 2027 Senatorin. Dieselbe Datei, dieselbe BioGuide-ID: Die House-Zeilen enden am 03.01.2027 und bleiben stehen, die Senats-Zeilen kommen dazu.',
+    schritte: [abg('q2025'), abg('q2026'), abg('q2027senat'), stand('2026-06-01'), stand('2027-06-01')] },
+  { titel: 'Ausscheiden und Wiederwahl', text: 'Nicht wiedergewählt 2027, wiedergewählt 2029. Das Profil bleibt dazwischen bestehen, der Verlauf hat eine Lücke.',
+    schritte: [abg('q2025'), abg('q2026'), abg('q2027raus'), stand('2028-01-01'), abg('q2029')] },
+  { titel: 'Unterjährig von Hand', text: 'Agriculture wird im Juli 2025 von Hand beendet. Achte darauf: Der Jahresabgleich 2026 ändert daran nichts, und der Rebuild für September 2025 zeigt Agriculture nicht mehr. Ohne die Korrektur stünde dort Agriculture bis 15.02.2026.',
+    schritte: [abg('q2025'), HAND.agRaus, abg('q2026'), stand('2025-09-01')] },
+  { titel: 'Widerspruch', text: 'Du beendest Financial Services von Hand, die Quelle führt die Abgeordnete 2026 aber weiter dort. Achte darauf: Der Abgleich meldet den Widerspruch und überschreibt deine Korrektur nicht. Stimmt das so?',
+    schritte: [abg('q2025'), HAND.fsRaus, abg('q2026')] },
+];
+</script>
+
+<!-- ===================== Seite (Wegwerf-Hülle) ===================== -->
+<script>
+let profil, vorher, log, aktiv = 0, schritt = 0;
+const start = () => { profil = Profil.leer('X000001', 'Jane Doe'); vorher = profil; log = []; document.getElementById('standAusgabe').innerHTML = ''; };
+const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const dt = d => d ? d.split('-').reverse().join('.') : '<span class="leer">offen</span>';
+
+function ausfuehren(a) {
+  if (a.stand) return zeigeStand(a.stand);
+  const r = a.run(profil);
+  vorher = profil; profil = r.profil;
+  log.push({ titel: a.label, zeilen: r.log });
+  render();
+}
+
+function zeilenKlasse(x, liste) {
+  const alt = liste.find(y => y.from === x.from && (y.committee_id ?? y.title ?? y.chamber) === (x.committee_id ?? x.title ?? x.chamber) && (y.role ?? '') === (x.role ?? ''));
+  const neu = !alt || JSON.stringify(alt) !== JSON.stringify(x);
+  const heute = profil.syncs.at(-1)?.date ?? '';
+  return (neu ? 'neu ' : '') + (x.to && x.to <= heute ? 'zu' : '');
+}
+
+function render() {
+  const p = profil;
+  const letzte = p.terms[p.terms.length - 1];
+  const t = (rows, kopf, zelle, alt) => rows.length
+    ? `<table><tr>${kopf.map(k => `<th>${k}</th>`).join('')}</tr>${rows.map(r => `<tr class="${zeilenKlasse(r, alt)}">${zelle(r).map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`
+    : '<p class="leer">keine</p>';
+  document.getElementById('profil').innerHTML = `
+    <div class="kopf"><b>${esc(p.name)}</b><span>BioGuide ${p.bioguide_id}</span>
+      <span>${letzte ? esc(letzte.party) : ''}</span>
+      <a href="${p.links.bioguide}">Bioguide</a><a href="${p.links.congress_gov}">congress.gov</a></div>
+    <h2>Amtszeiten</h2>
+    ${t(p.terms, ['Kammer', 'Staat', 'Distrikt', 'Partei', 'von', 'bis'], r => [r.chamber === 'house' ? 'House' : 'Senate', r.state, r.district ?? '–', r.party, dt(r.from), dt(r.to)], vorher.terms)}
+    <h2>Ausschüsse und Unterausschüsse</h2>
+    ${t(p.memberships, ['Kongr.', 'Ausschuss', 'Ebene', 'Rolle', 'Seite', 'Rang', 'von', 'bis', 'Herkunft'],
+        r => [r.congress, esc(r.committee) + ` <span class="leer">${r.committee_id}</span>`, r.level === 'committee' ? 'Ausschuss' : 'Unterausschuss',
+              Profil.ROLLEN_LABEL[r.role], r.side, r.rank, dt(r.from), dt(r.to), r.correction ? `von Hand: ${esc(r.correction.note)}` : esc(r.source)], vorher.memberships)}
+    <h2>Führungsrollen</h2>
+    ${t(p.leadership_roles, ['Titel', 'Kammer', 'von', 'bis'], r => [esc(r.title), r.chamber, dt(r.from), dt(r.to)], vorher.leadership_roles)}
+    <h2>Was passiert ist</h2>
+    ${log.length ? log.map(e => `<b style="font-size:13px">${esc(e.titel)}</b><ul class="log">${e.zeilen.map(z => `<li class="${z.startsWith('⚠') ? 'warn' : ''}">${esc(z)}</li>`).join('')}</ul>`).join('') : '<p class="leer">Noch nichts. Starte einen Durchlauf oder klicke frei.</p>'}
+    <p class="leer">Gelb = in diesem Schritt neu oder geändert. Grau = beendet, bleibt aber gespeichert.</p>`;
+  document.getElementById('yaml').textContent = Profil.alsYaml(p);
+}
+
+function zeigeStand(d) {
+  const s = Profil.standAm(profil, d);
+  document.getElementById('standAusgabe').innerHTML = `<div class="stand"><b>Rebuild für den ${dt(d)}:</b>
+    ${s.terms.map(t => `${t.chamber === 'house' ? 'House' : 'Senate'} ${t.state}${t.district ? '-' + t.district : ''}`).join(', ') || 'nicht im Kongress'}
+    <ul>${s.memberships.map(m => `<li>${esc(m.committee)}: ${Profil.ROLLEN_LABEL[m.role]}</li>`).join('') || '<li class="leer">keine Ausschüsse</li>'}
+    ${s.leadership_roles.map(r => `<li>Führungsrolle: ${esc(r.title)}</li>`).join('')}</ul></div>`;
+}
+
+function renderSzenario() {
+  document.getElementById('tabs').innerHTML = SZENARIEN.map((s, i) => `<button class="${i === aktiv ? 'aktiv' : ''}" onclick="waehle(${i})">${s.titel}</button>`).join('');
+  const s = SZENARIEN[aktiv];
+  document.getElementById('szenario').innerHTML = `<p>${s.text}</p>
+    <button onclick="waehle(${aktiv})">Neu starten</button><br>
+    ${s.schritte.map((st, i) => `<button ${i !== schritt ? 'disabled' : ''} class="${i < schritt ? 'erledigt' : ''}" onclick="weiter()">${i + 1}. ${esc(st.label)}</button>`).join('<br>')}`;
+}
+function waehle(i) { aktiv = i; schritt = 0; start(); render(); renderSzenario(); }
+function weiter() { ausfuehren(SZENARIEN[aktiv].schritte[schritt]); schritt++; renderSzenario(); }
+
+document.getElementById('frei').innerHTML =
+  [...Object.keys(Q).map(k => `<button onclick="ausfuehren(abg('${k}'))">${esc(Q[k].label)}</button>`),
+   ...Object.keys(HAND).map(k => `<button onclick="ausfuehren(HAND.${k})">${esc(HAND[k].label)}</button>`),
+   `<button onclick="start(); render();">Zurücksetzen</button>`].join('');
+document.getElementById('standBtn').onclick = () => zeigeStand(document.getElementById('datum').value);
+
+waehle(0);
+</script>
+</body>
+</html>
