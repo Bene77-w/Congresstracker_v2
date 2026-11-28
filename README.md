@@ -4,7 +4,7 @@ Neubau des Congress Trade Trackers. Die Architektur und die Konventionen entsteh
 
 **Stand:** Planung, noch kein Code.
 
-**Entschieden (2026-11-27):** Das Dashboard ist öffentlich und hat keinen kommerziellen Zweck. Bei der Trade-Quelle bleibt Quiver möglich, andere Anbieter sind ebenfalls denkbar.
+**Entschieden (2026-11-28):** Release 1 ist ein Werkzeug nur für den Nutzer selbst, nicht öffentlich. Einziger Datenanbieter ist FMP (Financial Modeling Prep), Tarif Starter, für Trades, Kurse und Sektor/Industry. Rückfall ist der Quiver-Export. Die Planung läuft auf der Karte [Congresstracker v2: Release 1 planen](https://github.com/Bene77-w/Congresstracker_v2/issues/1).
 
 ## Altbestand (v1)
 
@@ -26,8 +26,8 @@ Die Kernfragen in dieser Reihenfolge, weil die späteren von den früheren abhä
 
 | # | Frage | Stand |
 |---|---|---|
-| 1 | **Trade-Quelle** | Der Quiver-Export liefert seit 2026-08-03 keine Daten. Besteht das Abo noch? Sonst eigene House/Senate-PTR-Scraper oder nur historische Analyse. Blockiert alles Weitere. |
-| 2 | **Kursquelle** | yfinance (kostenlos, Lücken und Survivorship) oder eine kostenpflichtige Quelle mit Delistings und Symbolhistorie. Nie entschieden. |
+| 1 | **Trade-Quelle** | Entschieden: FMP Starter ([Datenanbieter wählen](https://github.com/Bene77-w/Congresstracker_v2/issues/4)). |
+| 2 | **Kursquelle** | Entschieden: EOD-Kurse von FMP Starter (5 Jahre, US-Börsen). |
 | 3 | **Kongressabdeckung** | Nur ab dem 119. Kongress oder historische Ausschuss-Mitgliedschaften. In v1 war das eine Notlösung (E3). |
 | 4 | **Zweck des Scores** | Auffälligkeit erklärbar markieren oder Rendite vorhersagen. Braucht v2 einen Score oder nur Flags? Nie entschieden. |
 | 5 | **Ausschuss→Industry-Mapping** | Bestehendes Mapping übernehmen und von Hand pflegen (Audit E1) oder den Submapper kompakt neu bauen (`docs/uebernahme/submapper.md`). Dazu: Ist die Abhängigkeit von den Claude-Code-/Codex-CLIs akzeptabel? |
