@@ -90,7 +90,7 @@ const Profil = (() => {
 
   // Titel der Quelle (Chair, Chairman, Chairwoman, Cochairman, Vice Chairman, …) → Rolle je Ebene
   function rolle(titel, level) {
-    const t = (titel || '').toLowerCase();
+    const t = (titel || '').trim().toLowerCase();
     let r = 'member';
     if (t.startsWith('vice')) r = 'vice_chair';
     else if (t.includes('chair')) r = 'chair';
@@ -98,6 +98,9 @@ const Profil = (() => {
     else if (t.startsWith('ex officio')) r = 'ex_officio';
     return r === 'member' ? r : (level === 'subcommittee' ? 'subcommittee_' : 'committee_') + r;
   }
+
+  // Ein Kongress dauert zwei Jahre ab dem 3. Januar (119. = 2025–2027)
+  const kongressEnde = c => `${1789 + 2 * c}-01-03`;
 
   function leer(bioguide, name) {
     return {
@@ -111,18 +114,35 @@ const Profil = (() => {
 
   // Jahresabgleich: Profil + Quellstand → { profil, log }. Löscht nie etwas.
   function abgleich(p0, q) {
+    const letzter = p0.syncs.at(-1);
+    if (letzter && q.date <= letzter.date)
+      return { profil: p0, log: [`⚠ Abgelehnt: Der Quellstand vom ${q.date} ist nicht neuer als der letzte Abgleich vom ${letzter.date}. Nichts geändert.`] };
+
     const p = structuredClone(p0), log = [];
     const ersterImKongress = !p.syncs.some(s => s.congress === q.congress);
 
+    // Kongresswechsel: offene Mitgliedschaften enden mit ihrem eigenen Kongress
     for (const m of p.memberships)
       if (m.to === null && m.congress < q.congress) {
-        m.to = q.congress_start;
-        log.push(`Kongresswechsel: ${m.committee} (${ROLLEN_LABEL[m.role]}) endet am ${q.congress_start}`);
+        m.to = kongressEnde(m.congress);
+        log.push(`Kongresswechsel: ${m.committee} (${ROLLEN_LABEL[m.role]}) endet am ${m.to}`);
       }
 
     const ab = ersterImKongress ? q.congress_start : q.date;
     const quelle = q.memberships.map(s => ({ ...s, role: rolle(s.title, s.level) }));
     const offen = () => p.memberships.filter(m => m.to === null && m.congress === q.congress);
+
+    // Korrekturen von Hand: gesperrt bleibt ein Ausschuss, bis die Quelle den Austritt bestätigt
+    const gesperrt = new Set();
+    for (const m of p.memberships.filter(m => m.congress === q.congress && m.correction && !m.correction.confirmed)) {
+      if (quelle.some(s => s.committee_id === m.committee_id)) {
+        gesperrt.add(m.committee_id);
+        log.push(`⚠ Widerspruch: Die Quelle führt ${m.committee} noch, du hast die Mitgliedschaft am ${m.correction.date} beendet. Deine Korrektur bleibt stehen.`);
+      } else {
+        m.correction.confirmed = true;
+        log.push(`Quelle bestätigt deinen Austritt aus ${m.committee}.`);
+      }
+    }
 
     for (const m of offen())
       if (!quelle.some(s => key(s) === key(m))) {
@@ -131,19 +151,15 @@ const Profil = (() => {
       }
 
     for (const s of quelle) {
+      if (gesperrt.has(s.committee_id)) continue;
       const o = offen().find(m => key(m) === key(s));
       if (o) {
         if (o.rank !== s.rank) { log.push(`Rang in ${o.committee}: ${o.rank} → ${s.rank}`); o.rank = s.rank; }
         continue;
       }
-      const korrigiert = p.memberships.find(m => m.congress === q.congress && key(m) === key(s) && m.correction);
-      if (korrigiert) {
-        log.push(`⚠ Widerspruch: Die Quelle führt ${s.name} (${ROLLEN_LABEL[s.role]}) noch, du hast die Mitgliedschaft am ${korrigiert.correction.date} beendet. Deine Korrektur bleibt stehen.`);
-        continue;
-      }
       p.memberships.push({
         congress: q.congress, committee_id: s.committee_id, committee: s.name, level: s.level,
-        parent_id: s.parent_id || null, role: s.role, title_raw: s.title || null,
+        parent_id: s.parent_id || null, role: s.role, title_raw: s.title ? s.title.trim() : null,
         side: s.side, rank: s.rank, from: ab, to: null, source: `abgleich ${q.date}`,
       });
       log.push(`Neu: ${s.name} (${ROLLEN_LABEL[s.role]}) ab ${ab}`);
@@ -154,25 +170,46 @@ const Profil = (() => {
       if (!t) { p.terms.push({ ...q.term, source: `abgleich ${q.date}` }); log.push(`Neue Amtszeit: ${q.term.chamber} ${q.term.state}${q.term.district ? '-' + q.term.district : ''}, ${q.term.from} bis ${q.term.to}`); }
       else if (!t.correction && t.to !== q.term.to) { log.push(`Amtszeit-Ende laut Quelle: ${t.to} → ${q.term.to}`); t.to = q.term.to; }
     } else {
-      log.push('Nicht mehr im Kongress. Das Profil bleibt bestehen.');
+      const laufend = p.terms.filter(t => t.to > q.date && !t.correction);
+      for (const t of laufend)
+        log.push(`⚠ Die Quelle führt keine Amtszeit mehr, laut Datei läuft sie bis ${t.to}. Das Amtsende fehlt: bitte von Hand eintragen.`);
+      if (!laufend.length) log.push('Nicht mehr im Kongress. Das Profil bleibt bestehen.');
     }
 
-    for (const r of q.leadership_roles || [])
-      if (!p.leadership_roles.some(x => x.title === r.title && x.from === r.from)) {
-        p.leadership_roles.push({ ...r, source: `abgleich ${q.date}` });
-        log.push(`Neue Führungsrolle: ${r.title} ab ${r.from}`);
-      }
+    for (const r of q.leadership_roles || []) {
+      const x = p.leadership_roles.find(x => x.title === r.title && x.from === r.from);
+      if (!x) { p.leadership_roles.push({ ...r, source: `abgleich ${q.date}` }); log.push(`Neue Führungsrolle: ${r.title} ab ${r.from}`); }
+      else if (x.to !== r.to) { log.push(`Ende der Führungsrolle ${r.title} laut Quelle: ${x.to} → ${r.to}`); x.to = r.to; }
+    }
 
     p.syncs.push({ date: q.date, congress: q.congress, source_commit: q.commit });
     return { profil: p, log };
   }
 
-  // Korrektur von Hand: Mitgliedschaft unterjährig beenden
+  // Korrektur von Hand: Mitgliedschaft zum Datum beenden, auch nachträglich nach einem Abgleich
   function mitgliedschaftBeenden(p0, committee_id, date, note) {
     const p = structuredClone(p0), log = [];
-    const offen = p.memberships.filter(m => m.committee_id === committee_id && m.to === null);
-    if (!offen.length) return { profil: p, log: [`Keine offene Mitgliedschaft in ${committee_id}, nichts geändert.`] };
-    for (const m of offen) { m.to = date; m.correction = { date, note }; log.push(`Von Hand: ${m.committee} endet am ${date} („${note}“)`); }
+    const treffer = p.memberships.filter(m => m.committee_id === committee_id && m.from <= date && (m.to === null || date < m.to));
+    if (!treffer.length) return { profil: p, log: [`Keine Mitgliedschaft in ${committee_id} am ${date}, nichts geändert.`] };
+    for (const m of treffer) {
+      const schonZu = m.to !== null;   // der Abgleich hat den Austritt schon gesehen
+      m.to = date; m.correction = { date, note, confirmed: schonZu };
+      log.push(`Von Hand: ${m.committee} endet am ${date} („${note}“)`);
+    }
+    return { profil: p, log };
+  }
+
+  // Korrektur von Hand: Amtszeit vorzeitig beenden (Rücktritt, Tod, Ausschluss)
+  function amtszeitBeenden(p0, date, note) {
+    const p = structuredClone(p0);
+    const t = p.terms.find(t => t.from <= date && date < t.to);
+    if (!t) return { profil: p, log: [`Keine Amtszeit am ${date}, nichts geändert.`] };
+    t.to = date; t.correction = { date, note };
+    const log = [`Von Hand: Amtszeit endet am ${date} („${note}“)`];
+    for (const m of [...p.memberships, ...p.leadership_roles].filter(m => m.from <= date && (m.to === null || date < m.to))) {
+      m.to = date; m.correction = { date, note, confirmed: false };
+      log.push(`Damit endet auch ${m.committee ?? m.title} am ${date}`);
+    }
     return { profil: p, log };
   }
 
@@ -182,9 +219,11 @@ const Profil = (() => {
     return { terms: p.terms.filter(gilt), memberships: p.memberships.filter(gilt), leadership_roles: p.leadership_roles.filter(gilt) };
   }
 
-  // Minimaler YAML-Schreiber für die Ansicht
+  // Minimaler YAML-Schreiber für die Ansicht; Zeichenketten bleiben Zeichenketten
   function alsYaml(p) {
-    const v = x => x === null ? 'null' : (typeof x === 'number' ? x : (/^[\w.\-\/:]+$/.test(x) && !/^\d/.test(x) ? x : JSON.stringify(x)));
+    const reserviert = /^(null|~|true|false|yes|no|on|off|y|n)$/i;
+    const v = x => x === null ? 'null' : typeof x === 'number' || typeof x === 'boolean' ? x
+      : (/^[A-Za-z_][\w.\-\/:]*$/.test(x) && !reserviert.test(x) ? x : JSON.stringify(x));
     const obj = (o, ind) => Object.entries(o).filter(([, x]) => x !== undefined).map(([k, x]) =>
       typeof x === 'object' && x !== null ? `${ind}${k}:\n${obj(x, ind + '  ')}` : `${ind}${k}: ${v(x)}`).join('\n');
     const liste = (name, arr) => arr.length ? `${name}:\n` + arr.map(e => obj(e, '    ').replace(/^ {4}/, '  - ')).join('\n') : `${name}: []`;
@@ -195,7 +234,7 @@ const Profil = (() => {
     ].join('\n');
   }
 
-  return { leer, abgleich, mitgliedschaftBeenden, standAm, alsYaml, ROLLEN_LABEL };
+  return { leer, abgleich, mitgliedschaftBeenden, amtszeitBeenden, standAm, alsYaml, ROLLEN_LABEL };
 })();
 </script>
 
@@ -229,6 +268,7 @@ const Q = {
 const HAND = {
   agRaus: { label: 'Von Hand: Austritt aus Agriculture am 01.07.2025', run: p => Profil.mitgliedschaftBeenden(p, 'HSAG', '2025-07-01', 'Rücktritt aus Agriculture laut Pressemitteilung') },
   fsRaus: { label: 'Von Hand: Austritt aus Financial Services am 01.09.2025', run: p => Profil.mitgliedschaftBeenden(p, 'HSBA', '2025-09-01', 'Wechsel laut Pressemitteilung') },
+  amtRaus: { label: 'Von Hand: Rücktritt aus dem Kongress am 30.06.2026', run: p => Profil.amtszeitBeenden(p, '2026-06-30', 'Rücktritt laut Clerk') },
 };
 const abg = k => ({ label: Q[k].label, run: p => Profil.abgleich(p, Q[k]) });
 const stand = d => ({ label: `Wer saß am ${d.split('-').reverse().join('.')} wo?`, stand: d });
@@ -244,13 +284,17 @@ const SZENARIEN = [
     schritte: [abg('q2025'), HAND.agRaus, abg('q2026'), stand('2025-09-01')] },
   { titel: 'Widerspruch', text: 'Du beendest Financial Services von Hand, die Quelle führt die Abgeordnete 2026 aber weiter dort. Achte darauf: Der Abgleich meldet den Widerspruch und überschreibt deine Korrektur nicht. Stimmt das so?',
     schritte: [abg('q2025'), HAND.fsRaus, abg('q2026')] },
+  { titel: 'Nachträglich korrigiert', text: 'Der Abgleich 2026 hat Agriculture schon zum 15.02.2026 beendet. Danach trägst du den tatsächlichen Austritt am 01.07.2025 nach. Achte darauf: Das Ende wird vorgezogen, und der Rebuild für September 2025 zeigt Agriculture nicht mehr.',
+    schritte: [abg('q2025'), abg('q2026'), HAND.agRaus, stand('2025-09-01')] },
+  { titel: 'Rücktritt', text: 'Rücktritt am 30.06.2026 von Hand. Achte darauf: Amtszeit, Ausschüsse und Unterausschüsse enden am selben Tag. Die Führungsrolle endet ebenfalls.',
+    schritte: [abg('q2025'), abg('q2026'), HAND.amtRaus, stand('2026-08-01')] },
 ];
 </script>
 
 <!-- ===================== Seite (Wegwerf-Hülle) ===================== -->
 <script>
-let profil, vorher, log, aktiv = 0, schritt = 0;
-const start = () => { profil = Profil.leer('X000001', 'Jane Doe'); vorher = profil; log = []; document.getElementById('standAusgabe').innerHTML = ''; };
+let profil, vorher, log, letzterStand = null, aktiv = 0, schritt = 0;
+const start = () => { profil = Profil.leer('X000001', 'Jane Doe'); vorher = profil; log = []; letzterStand = null; document.getElementById('standAusgabe').innerHTML = ''; };
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const dt = d => d ? d.split('-').reverse().join('.') : '<span class="leer">offen</span>';
 
@@ -260,6 +304,7 @@ function ausfuehren(a) {
   vorher = profil; profil = r.profil;
   log.push({ titel: a.label, zeilen: r.log });
   render();
+  if (letzterStand) zeigeStand(letzterStand);
 }
 
 function zeilenKlasse(x, liste) {
@@ -294,6 +339,7 @@ function render() {
 }
 
 function zeigeStand(d) {
+  letzterStand = d;
   const s = Profil.standAm(profil, d);
   document.getElementById('standAusgabe').innerHTML = `<div class="stand"><b>Rebuild für den ${dt(d)}:</b>
     ${s.terms.map(t => `${t.chamber === 'house' ? 'House' : 'Senate'} ${t.state}${t.district ? '-' + t.district : ''}`).join(', ') || 'nicht im Kongress'}
