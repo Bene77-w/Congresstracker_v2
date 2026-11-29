@@ -410,3 +410,42 @@ Es fehlen u. a. Republican Conference Chair, Policy-Ausschuss-Vorsitze und Vice 
 3. **Zusätzlich prüfen (offen):** Congress.gov-API mit kostenlosem Key (Mitglieder/Rollen je Senate-Ausschuss) und Congressional Directory als zweijährliche Gegenprobe.
 4. **Parteiführung vollständig:** Es gibt keine abrufbare amtliche Quelle; Republican Conference Chair u. ä. bleiben vorerst unabgedeckt (Nebenämter sind laut Entscheidung nicht nötig).
 5. Optional: höflich Anfrage an das Senate Help Desk, ob ein Zugang für Programme erlaubt ist (unbelegt, nicht gestellt).
+
+### v1: Ausschüsse, Unterausschüsse und Besetzung (House und Senate)
+
+Belege: v1 = `/home/bene/Nextcloud/Projekte/bmb_trdprg/congress_tracker` (Checkout `main`), `pre-stufe1` = gelöschter Code. Stand der Prüfung gegen den Code, Wegweiser `datenherkunft.md` Nr. 9–20.
+
+**Zeitlinie:** Bis 2026-11-13 speiste ein Roster-CSV-Pfad (PDF bzw. XML, Namensabgleich) die Pipeline (`pre-stufe1:utils/name_matcher.py:57-58`). Mit Commit `be78235` (2026-11-13) ersetzt `scripts/build_reference_data.py` ihn für beide Kammern durch congress-legislators (BioGuide-ID). Der Roster-Pfad blieb als totes Beiwerk (SCR-7, `docs/sanierung/audit.md:192`).
+
+#### Gemeinsamer Hauptpfad (beide Kammern, in Pipeline genutzt)
+| Quelle | Weg | Felder | Ablage | in Pipeline genutzt? | Belege |
+|---|---|---|---|---|---|
+| congress-legislators `committees-current.yaml` (Ausschüsse und Unterausschüsse) | raw.githubusercontent.com an gepinntem Commit; `urllib` (`_http`), manuell per `build_reference_data.py [--source-commit]` | `thomas_id`, `type` (house/senate/joint), `name`; Unterausschuss-ID = Eltern-ID + Sub-ID, `parent_committee_id` | `data/reference/committees.csv` (congress, committee_id, chamber, parent_committee_id, name); Roh-YAML `raw/119/` | ja, `utils/reference_data.py` | `build_reference_data.py:182-191`, `:44`, `utils/reference_data.py:27` |
+| `committee-membership-current.yaml` (Besetzung) | je Kongress alle Git-Commits der Datei über `api.github.com/.../commits?path=` (31 Stände 2025-01-04 bis 2026-11-04), jeder Stand roh geladen, in `data/reference/_cache` | BioGuide-ID, `party` → `side` (majority/minority), `rank`, `title`, `chamber` → `member_chamber`; Unterausschüsse über zusammengesetzte ID | `data/reference/committee_memberships.csv` (4.110 Zeilen, `first_seen`, `last_seen`); nur jüngste YAML in `raw/119/`, Snapshot-Liste im `manifest.json` | ja, Schlüssel `(congress, bioguide_id)`; aber `first_seen`/`last_seen` ignoriert (CM-15) | `build_reference_data.py:95-106`, `:194-207`, `:45`; `utils/reference_data.py:68,85-105`; audit.md:172 |
+
+Rollen: Rohtitel (Chairman, Chairwoman, Chair, Vice Chair/Chairman, Ranking Member, Ex Officio) werden beim Laden ebenenabhängig normalisiert: Ausschuss „Chairman/Vice Chairman“, Unterausschuss „Chair/Vice Chair“ (`reference_data.py:31-38`). Danach Umweg über den F2-String (ID → Name → Parse → ID, CM-11) und `tags/committee_tag.py:18-40` (Cochairman zählt als Chairman, Rollenschlüssel `committee_*`/`subcommittee_*`). Ob die Zeile ein House- oder Senate-Mitglied ist, steht nur in `member_chamber`/Ausschuss-`chamber`.
+Takt: nur manuell, kein Timer. Ein Kongresswechsel braucht neuen Commit-Pin und neue `REFERENCE_CONGRESSES` in `config/settings.py` (CM-2/SCR-6, audit.md:151).
+Verlauf: Vereinigung aller Stände; ein Austritt erscheint nur als `last_seen` < jüngster Stand, die Rolle stammt aus dem letzten Vorkommen (`build_reference_data.py:194-195`). Kein Verlauf der Rollen über die Zeit.
+
+#### House
+| Quelle | Weg | Felder | Ablage | in Pipeline genutzt? | Belege |
+|---|---|---|---|---|---|
+| Clerk `committee_info/scsoal.pdf` (Roster aus PDF) | PDF manuell abgelegt (`scrapers/house_pdf_parsing_tool/`), Parser `pdfplumber` mit Koordinaten und Schriftgrößen; Rohsicherung zusätzlich mit curl_cffi (`--official-snapshot`) | Name (Namensabgleich, keine BioGuide-ID), Partei, Staat, Rolle (Regex), Ausschuss und Unterausschüsse als F2-String; Rang nur implizit | `data/mappings/house_member&(sub)committees.csv` (436 Personen, 2026-06-12); `data/raw/119/official/house_scsoal.pdf` | früher ja (Namensabgleich `name_matcher.py:57`); nach `be78235` nein, nur noch Zeilenzahl im Bericht | `parse_house_committee_pdf.py:30-36` (Rollen-Regex), `:877`; `build_reference_data.py:109-126`; `settings.py:422` |
+| `us_house_all_committees.csv` (Struktur-Orakel, 115 Zeilen) | manuell aus demselben PDF | Ausschuss/Unterausschuss-Namen | `data/mappings/` | nur zur Validierung des Parsers (`validate_house.py`), nicht unabhängig | `datenherkunft.md` Nr. 12 |
+House-Rang und Ranking Member kommen im Hauptpfad aus congress-legislators (`rank`, `title` „Ranking Member“); das PDF-Parsing ist nur Altbestand (SCR-7, Seiten hart 4–56, Parser 4–58).
+
+#### Senate
+| Quelle | Weg | Felder | Ablage | in Pipeline genutzt? | Belege |
+|---|---|---|---|---|---|
+| Senate-PDF „Committee Membership List“ (2026-02-08) | manuell vom Browser gedruckt (Gesamt-PDF und 26 Einzel-PDFs), Parser pdfplumber (Schriftart: Rolle kursiv) | Name „Last, First (ST)“, Rolle, Sub; Namensabgleich | `pre-stufe1:scrapers/senate_pdf_parsing_tool/` und `joint_committees_senators.csv` | früher ja; ersetzt durch XML (`e9380a7`, 2026-06-09), dann gelöscht (`8df141e`) | `pre-stufe1:.../senate_pdf_info.md:1-20`; `datenherkunft.md` Nr. 15 |
+| senate.gov Membership-XML je Ausschuss (`.../committee_memberships_{code}.xml`) | **curl_cffi mit `impersonate="chrome"`** (Akamai prüft TLS-Fingerprint; requests/curl = 403); Discovery der Codes aus Dropdown von `membership_assignments.htm`, Sanity-Gate ≥10, Manifest-Diff (+NEU/−ENTFALLEN); manuell | Name, Staat, `<position>` → Rolle (`Ranking`→Ranking Member, Chairman/Vice, Cochairman, Ex Officio, Sub: Chair), Majority/Minority; kein BioGuide | `scrapers/senate_committee_xml/raw/*.xml` (26, Stand 2026-06-08, committet); `parse_senate_xml.py` → `data/mappings/senate_member&(sub)committees.csv` (100 Personen) | früher ja (Roster); nach `be78235` nein | `fetch_senate_xml.py:1-35,37-45,120-135`; `parse_senate_xml.py:28-50`; `data/reference/raw/119/manifest.json` |
+| `us_senate_all_committees.csv` (71 Zeilen) | Herkunft unbekannt (`8ea4697`) | Namen | `data/mappings/` | nur Parser-Validierung | `datenherkunft.md` Nr. 13 |
+**Sperre:** Der curl_cffi-Weg lief am 2026-06-08 (26 Dateien, Manifest `fetched_at`). Am 2026-11-13 lieferte derselbe Code (`snapshot_official`, `build_reference_data.py:109-126`) HTTP 403; Fehler steht im Manifest (`official_snapshot.senate_xml_error`) und in `pre-stufe1:docs/reviews/t3-1b43496c/entscheidungen.md:11`. Der Weg ist also nicht verlässlich, die Aussage „heute 200 mit curl_cffi“ in `datenherkunft.md` Nr. 11 ist unbelegt. Die Senate-Besetzung im Hauptpfad kommt aus congress-legislators, nicht aus senate.gov.
+
+#### Lehren für v2
+1. Besetzung und Struktur beider Kammern aus einer ID-basierten, lizenzfreien Quelle (BioGuide-ID, CC0); Namensabgleich über PDF/XML nicht übernehmen.
+2. senate.gov hinter Akamai nicht als Pipelinequelle planen: curl_cffi lief einmal, später 403; manuelle PDF-Ausdrucke sind nicht reproduzierbar.
+3. `first_seen`/`last_seen` und Snapshot-Liste von Anfang an in der Auswertung verwenden (Mitgliedschaft zum Handelsdatum, CM-15), nicht nur speichern.
+4. Schlüssel immer `(congress, committee_id)`; ID bedeutet je Kongress etwas anderes. Kongress 120 ab 2027-01-03 vorab einplanen (CM-2).
+5. Rollen einmal normalisieren (Seite, Rang, Rolle als Felder) statt F2-String-Roundtrip (CM-11) und ebenenabhängige Schreibweisen.
+6. Elternausschüsse ohne Branchenzuordnung und fehlende Rangfolge (CM-5/E4) früh klären; Aktualisierung automatisieren statt manueller Commit-Pins.
