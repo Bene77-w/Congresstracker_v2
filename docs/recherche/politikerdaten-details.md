@@ -358,3 +358,55 @@ Ranking Member eines Codes ist das Mitglied, dessen `caucus` gleich `title-info/
 - es gibt genau einen solchen Treffer.
 
 Gibt es keinen Treffer, gilt der Platz als „nicht besetzt / nicht im House“ und es wird nicht geraten. Als Plausibilitätsprüfung sollte zusätzlich gelten: Der Mehrheits-Rang 1 trägt Chair, Chairman oder Chairwoman. Ist das nicht so, den Code zur Prüfung markieren.
+
+### US Senate: Quellen für Stammdaten, Ausschüsse und Parteiführung
+
+Stand 2026-11-29. Abruf mit `curl` und ehrlichem User-Agent `Congresstracker-research/1.0`. Sperren wurden nicht umgangen.
+
+#### 1. Stammdaten
+| Quelle | Inhalt | Format | BioGuide-ID? | Rang/Rolle? | Abruf heute | Belege |
+|---|---|---|---|---|---|---|
+| `senate.gov/general/contact_information/senators_cfm.xml` | 100 `member`: Name, Partei, Staat, Class, Adresse, Web | XML | ja (`bioguide_id`) | nur `leadership_position` (siehe 3.) | 200, `Last-Modified` 2026-11-18 | Eigener Abruf; 100 Einträge gezählt, Felder `member_full, last_name, first_name, party, state, address, phone, email, website, class, bioguide_id` |
+
+Bestätigt. Es gibt keine Austrittsinfo (nur aktuelle Senatoren), Wechsel folgen aus dem Monatsvergleich.
+
+#### 2. Ausschüsse und Unterausschüsse
+| Quelle | Inhalt | Format | BioGuide-ID? | Rang/Rolle? | Abruf heute | Belege |
+|---|---|---|---|---|---|---|
+| `senate.gov/general/committee_membership/committee_memberships_SSFI.xml` | Mitglieder je Ausschuss | XML | laut Skript ja (unbelegt, nicht abrufbar) | ja laut Skript | **403** (AkamaiGHost, „Access Denied“) | curl-Header `Server: AkamaiGHost`, `X-Reference-Error` |
+| dieselbe URL mit `.htm` und `.json` | HTML-Mitgliederseite | HTML | unbelegt | unbelegt | 403 | eigener Abruf |
+| `senate.gov/robots.txt`, `/`, `/committees/`, `/general/committee_assignments/assignments.htm` | Übersichten | HTML | unbelegt | unbelegt | je 403 | eigener Abruf |
+| `finance.senate.gov/` (Ausschuss-Subdomain) | Ausschussseite | HTML | unbelegt | unbelegt | 403 | eigener Abruf |
+| `senate.gov/legislative/LIS_MEMBER/cvc_member_data.xml`, `/legislative/LIS/...` (LIS) | Abstimmungs- und Mitgliederlisten | XML | unbelegt | unbelegt | 403 | eigener Abruf |
+| GovInfo Congressional Directory (`govinfo.gov/app/collection/cdir`) | Verzeichnis inkl. Senate-Ausschüsse | Web-App (SPA), PDF/XML je Paket | unbelegt (Namen) | unbelegt | Seite 200 (nur JS-Hülle); geratene Paket-URL 302 → `/error` | Paket-ID nicht ermittelt, Inhalt **unbelegt** |
+| `api.govinfo.gov/collections/CDIR/...` | Paketliste | JSON | – | – | 200, aber nur HTML-Hülle; API-Key nötig (unbelegt) | eigener Abruf |
+| Congress.gov API `api.congress.gov/v3/committee/senate` | Ausschüsse, Mitglieder | JSON | ja laut Doku (unbelegt) | unbelegt | 401 `API_KEY_MISSING` (Key kostenlos) | eigene Antwort |
+| `congress.gov/committees` (Web) | Ausschussseiten | HTML | – | – | 403 (Challenge) | eigener Abruf |
+
+Ergebnis: Auf senate.gov ist jeder Ausschuss-Pfad für Programme gesperrt (403). Ein anderer amtlicher, ohne Schlüssel abrufbarer Weg ist nicht belegt. Offen bleiben Congress.gov-API (Key nötig, ob Mitglieder mit Rolle enthalten, ungeprüft) und Congressional Directory (Paket-URL ungeprüft, erscheint nur zweijährlich).
+
+#### 3. Parteiführung
+| Quelle | Inhalt | Format | BioGuide-ID? | Rang/Rolle? | Abruf heute | Belege |
+|---|---|---|---|---|---|---|
+| `senators_cfm.xml`, Feld `leadership_position` | 5 Ämter bei 5 Senatoren | XML | ja | Titel als Text | 200 | Werte: `Majority Leader` (Thune T000250), `Majority Whip` (Barrasso B001261), `President Pro Tempore` (Grassley G000386), `Democratic Leader Chair of the Conference` (Schumer S000148, zwei Ämter in einem String), `Democratic Whip` (Durbin D000563) |
+| `senate.gov/senators/leadership.htm`, `/about/origins-foundations/leadership-officers.htm` | vollständigere Liste | HTML | unbelegt | unbelegt | 403 | eigener Abruf |
+
+Es fehlen u. a. Republican Conference Chair, Policy-Ausschuss-Vorsitze und Vice Chairs. Eine vollständigere amtliche Liste ist nicht abrufbar. Der Titel ist kein sauberes Einzelfeld und muss am Leerzeichen/„Chair of“ zerlegt werden.
+
+#### 4. Ausweichquelle `unitedstates/congress-legislators`
+| Punkt | Befund | Beleg |
+|---|---|---|
+| Aktualität | letzter Commit an `committee-membership-current.yaml`: 2026-11-04 („Ran committee_membership.py“); davor 2026-09-02, 2026-07-15 | `gh api repos/unitedstates/congress-legislators/commits?path=committee-membership-current.yaml` |
+| Inhalt | Senate-Ausschüsse (93 Schlüssel `S*`), je Mitglied `bioguide`, `rank`, `party` (majority/minority), `title` (Chairman, Ranking Member, Vice Chairman, Ex Officio) | JSON-Fassung `unitedstates.github.io/.../committee-membership-current.json` 200; yaml auf raw.githubusercontent.com 200 |
+| Lizenz | CC0 | Aufgabenstellung, `LICENSE` im Repo nicht erneut geprüft |
+| Abruf in Skript | `scripts/committee_membership.py` Z. 166: Index `https://www.senate.gov/pagelayout/committees/b_three_sections_with_teasers/membership.htm`; Z. 179: `.../committee_memberships_%s.htm`; Z. 194: `.../committee_memberships_%s.xml` | Quelltext |
+| User-Agent | `scripts/utils.py` Z. 253: `scraper.user_agent = "the @unitedstates project (https://github.com/unitedstates/congress-legislators)"`, scrapelib, 60 Anfragen/Minute, 3 Wiederholungen | Quelltext |
+| Warum es dort funktioniert | **unbelegt**: Im Repo (Python, Markdown) keine Doku zu 403 oder Sperren. Vermutung (unbelegt): Akamai blockt je nach Herkunfts-IP oder Client-Merkmalen; der Lauf geschieht von einem anderen Rechner. | grep nach `403|block|user.?agent` ohne Treffer zu senate.gov |
+| Sonst | Der Sync liegt monatlich bis zweimonatlich; Lauf ist manuell („Ran committee_membership.py“), kein CI | Commit-Abstände |
+
+#### Empfehlung (analog zum House)
+1. **Stammdaten und Führung:** `senators_cfm.xml` monatlich abrufen. Das sind BioGuide-ID, Name, Partei, Staat plus die 5 Führungsämter. Die Wechsel ergeben sich aus dem Vergleich mit dem Vormonat.
+2. **Ausschüsse:** Die amtliche Quelle ist gesperrt, also wird sie nicht umgangen. Als Quelle `committee-membership-current.json` (bzw. yaml) aus congress-legislators nehmen, ein Abruf ohne Sperre, BioGuide-ID, Rang und Titel enthalten. Nachteil: Stand bis zu 2 Monate alt, abhängig von Wartenden. Das Datum des letzten Commits je Lauf mitspeichern.
+3. **Zusätzlich prüfen (offen):** Congress.gov-API mit kostenlosem Key (Mitglieder/Rollen je Senate-Ausschuss) und Congressional Directory als zweijährliche Gegenprobe.
+4. **Parteiführung vollständig:** Es gibt keine abrufbare amtliche Quelle; Republican Conference Chair u. ä. bleiben vorerst unabgedeckt (Nebenämter sind laut Entscheidung nicht nötig).
+5. Optional: höflich Anfrage an das Senate Help Desk, ob ein Zugang für Programme erlaubt ist (unbelegt, nicht gestellt).
