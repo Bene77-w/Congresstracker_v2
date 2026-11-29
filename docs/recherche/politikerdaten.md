@@ -39,17 +39,37 @@ Die Belege (URLs) und alle Einzelheiten stehen in [politikerdaten-details.md](po
 
 ## 3. Wer liefert was
 
-✅ = automatisch und brauchbar · ⚠️ = automatisch, aber mit Einschränkung (Nummer siehe Abschnitt 4) · ✋ = keine Quelle, nur von Hand
+✅ = liefert es vollständig · ⚠️ = liefert es mit Einschränkung (Nummer → Abschnitt 4) · 🚫 = hätte es, sperrt aber Programme (403) · – = liefert es nicht
 
-| Bereich | House | Senate |
-|---|---|---|
-| **BioGuide-ID und Stammdaten** | ✅ congress-legislators, Kontrolle über Clerk `MemberData.xml` | ✅ congress-legislators, Kontrolle über `senators_cfm.xml` |
-| **Amtszeiten** (auch Rücktritt, Tod, Nachwahl) | ✅ congress-legislators, Kontrolle über die Clerk-Liste Vacancies | ⚠️ congress-legislators ohne amtliche Kontrolle (E1) |
-| **Ausschüsse, Rolle, Seite, Rang** | ✅ Clerk `MemberData.xml`; ⚠️ Ranking Member abgeleitet (E2) | ⚠️ nur indirekt über congress-legislators (E3), Rang gezählt (E4) |
-| **Führungsrollen** | ⚠️ congress-legislators, teils verspätet (E5) | ⚠️ wie House (E5); 5 Kernrollen amtlich kontrollierbar |
-| **Rechtliches Datum** | ⚠️ Ausschusswahl über GovInfo (E6); ✅ Eid über Clerk; ✋ Rest (E7) | ⚠️ Ausschusswahl über GovInfo (E6); ✋ Rest (E7) |
-| **Verlauf der Ausschussmitgliedschaften** | ✋ keine Quelle mit Datum (E8) | ✋ wie House (E8) |
-| **Verbindung zu den FMP-Trades** | ⚠️ ungeprüft (E9) | ✅ FMP liefert die BioGuide-ID (`senateID: "M001242"` laut FMP-Doku) |
+### House
+
+| Anbieter | Stammdaten | Amtszeiten | Ausschüsse, Rolle, Seite, Rang | Führungsrollen | Rechtliches Datum |
+|---|---|---|---|---|---|
+| congress-legislators | ✅ | ✅ ⚠️ E14 | ⚠️ E8, E15 | ⚠️ E5 | ✅ Amtsbeginn (= Eid) |
+| Clerk `MemberData.xml` | ⚠️ E11 | ⚠️ E11 (nur Eid, kein Ende) | ✅ ⚠️ E2, E8 | – (nur Ausschuss-Chairs) | ✅ Eid |
+| Clerk Vacancies | – | ⚠️ E12 (nur Wechsel) | – | – | ⚠️ E12 Rücktritt, Tod, Eid |
+| Clerk Abstimmungen (Roll Call) | – | – | – | – | ✅ Speakerwahl |
+| house.gov/leadership | – | – | – | ⚠️ E11, E12 | – |
+| GovInfo | – | – | – | – | ⚠️ E6 Ausschusswahl und Vorsitz |
+| Congress.gov API | ⚠️ E13 | ⚠️ E13 (nur Jahre) | – (nur Struktur, keine Mitglieder) | ⚠️ E13 (ohne Datum) | ⚠️ E6, E13 (wie GovInfo) |
+| Bioguide | 🚫 | 🚫 | – | 🚫 | – |
+| **keine Quelle, nur von Hand** | | | Verlauf (E8) | Wahlkampfkomitees (E10) | Unterausschüsse, Ausschussrücktritte, Parteiämter (E7) |
+
+### Senate
+
+| Anbieter | Stammdaten | Amtszeiten | Ausschüsse, Rolle, Seite, Rang | Führungsrollen | Rechtliches Datum |
+|---|---|---|---|---|---|
+| congress-legislators | ✅ | ✅ ⚠️ E1 | ⚠️ E3, E4, E8 | ⚠️ E5 | ⚠️ E7 Amtsbeginn nicht immer = Eid |
+| senate.gov `senators_cfm.xml` | ⚠️ E11 | – | – | ⚠️ E11 (5 Kernrollen ohne Datum) | – |
+| senate.gov Ausschusslisten, Leadership-Seite, Senatorenlisten | – | 🚫 | 🚫 | 🚫 | – |
+| GovInfo | – | – | – | – | ⚠️ E6 Ausschusswahl und Vorsitz, Präsident pro tempore |
+| Congress.gov API | ⚠️ E13 | ⚠️ E13 (nur Jahre) | – (nur Struktur, keine Mitglieder) | ⚠️ E13 (ohne Datum) | ⚠️ E6, E13 (wie GovInfo) |
+| Bioguide | 🚫 | 🚫 | – | 🚫 | – |
+| **keine Quelle, nur von Hand** | | | Verlauf (E8) | Wahlkampfkomitees (E10) | Amtsbeginn ohne Eid-Datum, Unterausschüsse, Parteiämter (E7) |
+
+### Verbindung zu den FMP-Trades
+
+FMP liefert zu jedem Trade die ID der Person. Im **Senate** ist das die BioGuide-ID (✅, `senateID: "M001242"` laut FMP-Doku), im **House** ist es ungeprüft (⚠️ E9).
 
 Kosten: Alle Quellen außer FMP sind kostenlos.
 
@@ -69,5 +89,8 @@ Gewicht: **gering** = kaum spürbar · **mittel** = braucht eine Prüfung oder e
 | E8 | Kein Verlauf der Ausschussmitgliedschaften | Alle Quellen zeigen nur den heutigen Stand, ohne „Mitglied seit/bis“. | v2 muss den Verlauf selbst führen: Abrufe vergleichen, Datum aus E6 oder von Hand. Dass der Verlauf gespeichert wird, ist in #3 entschieden. | mittel |
 | E9 | FMP-House-ID ungeprüft | Für den Senate ist belegt, dass FMP die BioGuide-ID liefert, für das House nicht. | Liefert FMP im House keine BioGuide-ID, müssen Trades über Name und Staat zugeordnet werden, mit Fehlerrisiko. Ein Probeaufruf mit deinem Key klärt das. | hoch, bis geprüft |
 | E10 | Keine Quelle für Wahlkampfkomitees und „Gang of Eight“ | Die Leiter von NRCC, DCCC, NRSC und DSCC (Wahlkampfkomitees der Parteien) führt keine Quelle. Die Gang of Eight (8 Mitglieder, die über Geheimdienstangelegenheiten unterrichtet werden) ist kein eigener Datensatz. | Wahlkampfkomitees nur von Hand. Die Gang of Eight lässt sich automatisch ableiten (Leader beider Kammern plus Chair und Ranking Member der Geheimdienstausschüsse). | gering |
-
-Kleinigkeit ohne eigenes Gewicht: Enddaten in congress-legislators weichen gelegentlich um einen Tag vom Clerk ab (letzter Diensttag oder Tag des Rücktritts). Die Kontrolle im House fängt das ab.
+| E11 | Amtliche Listen nur mit heutigem Stand | `MemberData.xml`, `senators_cfm.xml` und house.gov/leadership zeigen nur, wer heute im Amt ist. Ausgeschiedene Mitglieder und Enddaten fehlen. | Als Hauptquelle ungeeignet, als Kontrolle gut: Sie zeigen, ob congress-legislators den heutigen Stand richtig hat. | gering |
+| E12 | Nur als Webseite | Die Clerk-Vacancies und house.gov/leadership gibt es nur als Webseite (HTML), nicht als Datendatei. | Ändert sich das Seitenlayout, bricht das Skript. Weil beide nur zur Kontrolle dienen, fällt dann nur die Kontrolle aus. | gering |
+| E13 | Congress.gov: wenig Mehrwert | Braucht einen kostenlosen Key; mit eigenem Key nicht getestet. Laut Doku Amtszeiten nur als Jahre, Führungsrollen ohne Datum, Ausschüsse ohne Mitglieder. | Liefert nichts, was eine andere Quelle nicht genauer hat. | gering |
+| E14 | Enddaten teils um einen Tag versetzt | congress-legislators und Clerk zählen den letzten Tag manchmal unterschiedlich (letzter Diensttag oder Tag des Rücktritts). | Die Kontrolle im House meldet das, du entscheidest einmal, welche Zählung gilt. | gering |
+| E15 | House-Ausschüsse aus zweiter Hand | congress-legislators liest für das House dieselbe Clerk-Datei, aktualisiert sie aber nur gelegentlich. | Der Clerk direkt ist aktueller; congress-legislators liefert im House nur Struktur und Ausschuss-IDs. | gering |
