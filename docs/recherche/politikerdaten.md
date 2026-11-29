@@ -39,22 +39,35 @@ Die Belege (URLs) und alle Einzelheiten stehen in [politikerdaten-details.md](po
 
 ## 3. Wer liefert was
 
-✅ = automatisch und brauchbar · ⚠️ = mit Einschränkung · ✋ = nur von Hand
+✅ = automatisch und brauchbar · ⚠️ = automatisch, aber mit Einschränkung (Nummer siehe Abschnitt 4) · ✋ = keine Quelle, nur von Hand
 
 | Bereich | House | Senate |
 |---|---|---|
-| **BioGuide-ID und Stammdaten** | ✅ congress-legislators; zur Kontrolle ✅ Clerk `MemberData.xml` | ✅ congress-legislators; zur Kontrolle ✅ `senators_cfm.xml` |
-| **Amtszeiten** (auch Rücktritt, Tod, Nachwahl) | ✅ congress-legislators mit Tagesdatum; Kontrolle über die Clerk-Liste Vacancies | ✅ congress-legislators; amtlich gibt es nichts mit Datum |
-| **Ausschüsse, Rolle, Seite, Rang** | ✅ Clerk `MemberData.xml` (amtlich); „Ranking Member“ wird aus Rang 1 der Minderheit abgeleitet | ⚠️ nur congress-legislators, weil senate.gov sperrt; der Rang ist nur aus der Reihenfolge gezählt |
-| **Führungsrollen** | ⚠️ congress-legislators mit Beginn und Ende, aber teils verspätet (119. Kongress erst nach 8 Monaten eingetragen) | ⚠️ wie House; `senators_cfm.xml` kontrolliert 5 Kernrollen |
-| **Rechtliches Datum** | ⚠️ Ausschusswahl über GovInfo (Datum des Beschlusses; Namen ohne ID, müssen zugeordnet werden); ✅ Eid über Clerk; ✋ Unterausschüsse, Rücktritte aus Ausschüssen, Parteiämter | ⚠️ Ausschusswahl über GovInfo; ✋ Amtsbeginn, Unterausschüsse, Parteiämter |
-| **Verbindung zu den FMP-Trades** | ⚠️ unbelegt, ein Probeaufruf von „House Trades By ID“ steht aus | ✅ FMP liefert die BioGuide-ID (`senateID: "M001242"` laut FMP-Doku) |
+| **BioGuide-ID und Stammdaten** | ✅ congress-legislators, Kontrolle über Clerk `MemberData.xml` | ✅ congress-legislators, Kontrolle über `senators_cfm.xml` |
+| **Amtszeiten** (auch Rücktritt, Tod, Nachwahl) | ✅ congress-legislators, Kontrolle über die Clerk-Liste Vacancies | ⚠️ congress-legislators ohne amtliche Kontrolle (E1) |
+| **Ausschüsse, Rolle, Seite, Rang** | ✅ Clerk `MemberData.xml`; ⚠️ Ranking Member abgeleitet (E2) | ⚠️ nur indirekt über congress-legislators (E3), Rang gezählt (E4) |
+| **Führungsrollen** | ⚠️ congress-legislators, teils verspätet (E5) | ⚠️ wie House (E5); 5 Kernrollen amtlich kontrollierbar |
+| **Rechtliches Datum** | ⚠️ Ausschusswahl über GovInfo (E6); ✅ Eid über Clerk; ✋ Rest (E7) | ⚠️ Ausschusswahl über GovInfo (E6); ✋ Rest (E7) |
+| **Verlauf der Ausschussmitgliedschaften** | ✋ keine Quelle mit Datum (E8) | ✋ wie House (E8) |
+| **Verbindung zu den FMP-Trades** | ⚠️ ungeprüft (E9) | ✅ FMP liefert die BioGuide-ID (`senateID: "M001242"` laut FMP-Doku) |
 
 Kosten: Alle Quellen außer FMP sind kostenlos.
 
-## 4. Wichtige Einschränkungen
+## 4. Einschränkungen eingeordnet
 
-- **congress-legislators ist kein amtlicher Dienst.** Wechsel kommen meist nach Tagen, manchmal nach Monaten. Enddaten weichen gelegentlich um einen Tag vom Clerk ab.
-- **Ausschussmitgliedschaften haben in keiner Quelle ein Datum.** Alle Listen zeigen nur den heutigen Stand. Den Verlauf muss v2 selbst führen: Abrufe vergleichen und das rechtliche Datum aus den Beschlüssen (GovInfo) oder von Hand ergänzen.
-- **Widersprüche kommen vor.** Beispiel: Den Policy Chair der Republikaner im House führt congress-legislators als Kevin Hern, house.gov als Jay Obernolte.
-- **Keine Quelle gibt es** für die Leiter der Wahlkampfkomitees der Parteien (NRCC, DCCC, NRSC, DSCC) und für die „Gang of Eight“ (die acht Mitglieder, die über Geheimdienstangelegenheiten informiert werden). Die Gang of Eight lässt sich aber aus Führungsrollen und Geheimdienstausschüssen ableiten.
+Gewicht: **gering** = kaum spürbar · **mittel** = braucht eine Prüfung oder etwas Bauaufwand · **hoch** = kann falsche Profile erzeugen oder blockiert die Planung
+
+| Nr | Einschränkung | Was das konkret heißt | Folge für uns | Gewicht |
+|---|---|---|---|---|
+| E1 | Senate-Amtszeiten ohne amtliche Kontrolle | senate.gov veröffentlicht für Programme keine Liste mit Beginn und Ende. Die Daten kommen nur aus congress-legislators. | Ein falsches Datum fällt uns nicht automatisch auf. Senatswechsel sind selten (2025/26: etwa 5). | gering |
+| E2 | House: „Ranking Member“ abgeleitet | Die Clerk-Datei nennt Chair und Vice Chair, aber nie „Ranking Member“. Wir setzen den Titel für Rang 1 der Minderheit. | Stimmt in aller Regel. Bei einer Ausnahme (z. B. jemand verzichtet) zeigen wir die falsche Person. | gering |
+| E3 | Senate-Ausschüsse nur indirekt | senate.gov sperrt seine Ausschusslisten für Programme (403). Die Freiwilligen von congress-legislators holen genau diese Listen ab und veröffentlichen sie. Wir bekommen also dieselben amtlichen Daten, aber aus zweiter Hand und erst, wenn dort jemand das Skript laufen lässt (2025/26: rund 30-mal). | Wechselt ein Senator den Ausschuss, sehen wir das mit Tagen bis Wochen Verzug. Die meisten Wechsel passieren zum Kongressbeginn, unterjährig trägst du sie ohnehin von Hand ein. | mittel |
+| E4 | Senate-Rang nur gezählt | senate.gov listet die Mitglieder je Seite in Rangfolge, aber ohne Nummer. Das Skript nummeriert sie 1, 2, 3 … in dieser Reihenfolge. | Der Rang stimmt, solange die Liste nach Dienstalter sortiert ist; amtlich bestätigt ist die Zahl nicht. Release 1 zeigt den Rang nur an. | gering |
+| E5 | Führungsrollen verspätet | Leader, Whips usw. trägt congress-legislators von Hand nach. Für den 119. Kongress kamen sie erst 8 Monate nach Beginn. Einmal widersprechen sich Quellen (House Policy Chair: Hern laut congress-legislators, Obernolte laut house.gov). | Ein Profil kann monatelang eine alte Rolle zeigen. Abhilfe: Kontrolle gegen die amtlichen Listen (wo vorhanden) und dein Handeintrag bei Wechseln. | mittel |
+| E6 | Ausschusswahl: Namen ohne ID | GovInfo liefert den Beschluss mit Datum. Darin stehen nur Namen wie „Mr. Wilson of South Carolina“, keine BioGuide-ID. Ein Senatsbeschluss enthielt Lücken (`_______`). | Das Skript muss die Namen den Personen zuordnen. Nicht eindeutige Fälle landen in einer Prüfliste für dich. Zusätzlicher Bauaufwand. | mittel |
+| E7 | Kein rechtliches Datum für: Unterausschüsse, Rücktritte aus Ausschüssen, Parteiämter (Leader, Whips), Amtsbeginn im Senate | Diese Wechsel werden nicht per Kammerbeschluss gefasst oder nicht maschinenlesbar veröffentlicht. | Pflichteintrag von Hand, wie in „Politikerprofile: Inhalte, Quelle und Verlauf der Mitgliedschaften“ (#3) vorgesehen. Ohne Eintrag gilt ersatzweise das Datum, an dem der Abgleich den Wechsel zuerst sieht. | mittel |
+| E8 | Kein Verlauf der Ausschussmitgliedschaften | Alle Quellen zeigen nur den heutigen Stand, ohne „Mitglied seit/bis“. | v2 muss den Verlauf selbst führen: Abrufe vergleichen, Datum aus E6 oder von Hand. Das ist im Prototyp bereits so angelegt. | mittel |
+| E9 | FMP-House-ID ungeprüft | Für den Senate ist belegt, dass FMP die BioGuide-ID liefert, für das House nicht. | Liefert FMP im House keine BioGuide-ID, müssen Trades über Name und Staat zugeordnet werden, mit Fehlerrisiko. Ein Probeaufruf mit deinem Key klärt das. | hoch, bis geprüft |
+| E10 | Keine Quelle für Wahlkampfkomitees und „Gang of Eight“ | Die Leiter von NRCC, DCCC, NRSC und DSCC (Wahlkampfkomitees der Parteien) führt keine Quelle. Die Gang of Eight (8 Mitglieder, die über Geheimdienstangelegenheiten unterrichtet werden) ist kein eigener Datensatz. | Wahlkampfkomitees nur von Hand. Die Gang of Eight lässt sich automatisch ableiten (Leader beider Kammern plus Chair und Ranking Member der Geheimdienstausschüsse). | gering |
+
+Kleinigkeit ohne eigenes Gewicht: Enddaten in congress-legislators weichen gelegentlich um einen Tag vom Clerk ab (letzter Diensttag oder Tag des Rücktritts). Die Kontrolle im House fängt das ab.
