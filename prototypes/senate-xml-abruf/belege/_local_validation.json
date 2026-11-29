@@ -1,0 +1,190 @@
+{
+  "note": "lokale Nachvalidierung der 26 in drei Bloecken geladenen Dateien",
+  "validated_at": "2026-11-29T22:35:30.597125+00:00",
+  "files": 26,
+  "total_bytes": 202663,
+  "committees": [
+    {
+      "code": "JCSE",
+      "bytes": 1462,
+      "sha256": "911d24d2661e6e406209de15cd625cc4c9261b0d5d154cad4581e235a1c8d1b1",
+      "committee_codes": 1,
+      "members": 9
+    },
+    {
+      "code": "JSEC",
+      "bytes": 1566,
+      "sha256": "723d66ae49ec2ad5daa1db2064aa749c07b41efabbb8ed431f5ea80f415d0ae8",
+      "committee_codes": 1,
+      "members": 10
+    },
+    {
+      "code": "JSLC",
+      "bytes": 934,
+      "sha256": "2601c06cecf630a75c8734551ee76dedc03a6b46d73fd1c9a4dcb3f946b7cb2f",
+      "committee_codes": 1,
+      "members": 5
+    },
+    {
+      "code": "JSPR",
+      "bytes": 909,
+      "sha256": "8bc6a965d3096f2565cd244b5d7d11a98da2fefe4104312bfd323dbb5132b143",
+      "committee_codes": 1,
+      "members": 5
+    },
+    {
+      "code": "JSTX",
+      "bytes": 905,
+      "sha256": "02ce1883ad6ab5bbee7938999007bc829ddb4f09ab74d199973d18bb9adc94da",
+      "committee_codes": 1,
+      "members": 5
+    },
+    {
+      "code": "SCNC",
+      "bytes": 1220,
+      "sha256": "5dade2ad02039c853f711d06ff301f2da8da20bdece701586cee98f36626f98e",
+      "committee_codes": 1,
+      "members": 7
+    },
+    {
+      "code": "SLET",
+      "bytes": 1056,
+      "sha256": "bc96fdd15db421a5491bdc6f02ae875838ee69bd40f12578f5047cd7cec1c13b",
+      "committee_codes": 1,
+      "members": 6
+    },
+    {
+      "code": "SLIA",
+      "bytes": 1700,
+      "sha256": "cc88a8dd860f5163dee22d7eb163bf45cc2a7a99dadf293847a3bcfecdbee4a5",
+      "committee_codes": 1,
+      "members": 11
+    },
+    {
+      "code": "SLIN",
+      "bytes": 3014,
+      "sha256": "e3a95621b9a9589a5ecab9d592c17249685b031f3abc7f5588c80c294ab7c87f",
+      "committee_codes": 1,
+      "members": 21
+    },
+    {
+      "code": "SPAG",
+      "bytes": 1966,
+      "sha256": "877d4725384426e7827d65abf4f7cdb916ff5b58f79c7b3d04e7578a4bfd34d2",
+      "committee_codes": 1,
+      "members": 13
+    },
+    {
+      "code": "SSAF",
+      "bytes": 12778,
+      "sha256": "418f43d565fda0a3dccb56b6a163150be60334b08e15c09b1752eb7bb8935170",
+      "committee_codes": 6,
+      "members": 88
+    },
+    {
+      "code": "SSAP",
+      "bytes": 29993,
+      "sha256": "95686b0f065bdcd19ba53262644335ee8434fb2c6ca35edb34fc582a09b8d45d",
+      "committee_codes": 13,
+      "members": 209
+    },
+    {
+      "code": "SSAS",
+      "bytes": 16978,
+      "sha256": "4d16dfb7f129b1a54904a534bba96f881df17672a91fc1ba1e582bf826e232d4",
+      "committee_codes": 8,
+      "members": 120
+    },
+    {
+      "code": "SSBK",
+      "bytes": 14731,
+      "sha256": "382db76e2e47dc03d55988c46e0234e3e5af578ce8780370599ee38f5c0013ab",
+      "committee_codes": 7,
+      "members": 102
+    },
+    {
+      "code": "SSBU",
+      "bytes": 2976,
+      "sha256": "a7f2cdec05e92fd3435c58505afe73a09d197a2c07b1bc39e45b2cecf2b258d1",
+      "committee_codes": 1,
+      "members": 21
+    },
+    {
+      "code": "SSCM",
+      "bytes": 17984,
+      "sha256": "064fa4e2d760ff111945122712eb48fe1a3f8b6bbb5e14e48a437c8a567057c3",
+      "committee_codes": 7,
+      "members": 127
+    },
+    {
+      "code": "SSEG",
+      "bytes": 10630,
+      "sha256": "f43ea0a013a4266d74a46986e35c9b55aa349c06f1dce61b14fc407882ccc75e",
+      "committee_codes": 5,
+      "members": 74
+    },
+    {
+      "code": "SSEV",
+      "bytes": 11222,
+      "sha256": "54adaf547399673b009aca8a207dd7471ae240ab3bfb774814a11f59b8fa142d",
+      "committee_codes": 5,
+      "members": 77
+    },
+    {
+      "code": "SSFI",
+      "bytes": 15858,
+      "sha256": "adc9d5e32579f66d3e82b0b20156c045e7f11799c1af10b52d44d8258f5b1498",
+      "committee_codes": 7,
+      "members": 111
+    },
+    {
+      "code": "SSFR",
+      "bytes": 14737,
+      "sha256": "f8b6bac4c40e4933515ac5bb6aa97a2f88fde02ca13ce29522f97b67acdd5565",
+      "committee_codes": 8,
+      "members": 99
+    },
+    {
+      "code": "SSGA",
+      "bytes": 6852,
+      "sha256": "5cc8cb2bb56dd199d199fe9c5bfb4a033c22bf9c295e84a02a359b55d989ed4f",
+      "committee_codes": 4,
+      "members": 46
+    },
+    {
+      "code": "SSHR",
+      "bytes": 10253,
+      "sha256": "6c7aa9847ef1fb566a1a7bb9ffad0c55e0d5803cd0e9db54a1a06843132e20a6",
+      "committee_codes": 4,
+      "members": 72
+    },
+    {
+      "code": "SSJU",
+      "bytes": 14942,
+      "sha256": "5d301532a82f663abee73fe2a8924afc91e8b06f247dd32f39c69d11b94b93e0",
+      "committee_codes": 8,
+      "members": 103
+    },
+    {
+      "code": "SSRA",
+      "bytes": 2494,
+      "sha256": "581e89679c10e4a8c836eea4237aebb2ca3cce0620bc8a31199f047455c1012e",
+      "committee_codes": 1,
+      "members": 17
+    },
+    {
+      "code": "SSSB",
+      "bytes": 2758,
+      "sha256": "d9a62b83a76a08f14b48c1865fed7e4ea337983f3933482fc4f7113c62104a2a",
+      "committee_codes": 1,
+      "members": 19
+    },
+    {
+      "code": "SSVA",
+      "bytes": 2745,
+      "sha256": "d09a72adf1e1182ff4453e122db471db49ec1e21348df09781756079bcb02d63",
+      "committee_codes": 1,
+      "members": 19
+    }
+  ]
+}

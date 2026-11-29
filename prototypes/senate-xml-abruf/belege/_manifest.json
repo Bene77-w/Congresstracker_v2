@@ -1,0 +1,74 @@
+{
+  "fetched_at": "2026-11-29T22:31:44.714250+00:00",
+  "source": "https://www.senate.gov/committees/membership_assignments.htm",
+  "engine": "http",
+  "requests": 8,
+  "seconds": 70.1,
+  "committees": [
+    {
+      "code": "JSTX",
+      "name": "",
+      "bytes": 905,
+      "committee_codes": 1,
+      "sha256": "02ce1883ad6ab5bbee7938999007bc829ddb4f09ab74d199973d18bb9adc94da",
+      "transport": "http"
+    },
+    {
+      "code": "JSLC",
+      "name": "",
+      "bytes": 934,
+      "committee_codes": 1,
+      "sha256": "2601c06cecf630a75c8734551ee76dedc03a6b46d73fd1c9a4dcb3f946b7cb2f",
+      "transport": "http"
+    },
+    {
+      "code": "JSEC",
+      "name": "",
+      "bytes": 1566,
+      "committee_codes": 1,
+      "sha256": "723d66ae49ec2ad5daa1db2064aa749c07b41efabbb8ed431f5ea80f415d0ae8",
+      "transport": "http"
+    },
+    {
+      "code": "SLET",
+      "name": "",
+      "bytes": 1056,
+      "committee_codes": 1,
+      "sha256": "bc96fdd15db421a5491bdc6f02ae875838ee69bd40f12578f5047cd7cec1c13b",
+      "transport": "http"
+    },
+    {
+      "code": "SLIN",
+      "name": "",
+      "bytes": 3014,
+      "committee_codes": 1,
+      "sha256": "e3a95621b9a9589a5ecab9d592c17249685b031f3abc7f5588c80c294ab7c87f",
+      "transport": "http"
+    },
+    {
+      "code": "SPAG",
+      "name": "",
+      "bytes": 1966,
+      "committee_codes": 1,
+      "sha256": "877d4725384426e7827d65abf4f7cdb916ff5b58f79c7b3d04e7578a4bfd34d2",
+      "transport": "http"
+    },
+    {
+      "code": "SCNC",
+      "name": "",
+      "bytes": 1220,
+      "committee_codes": 1,
+      "sha256": "5dade2ad02039c853f711d06ff301f2da8da20bdece701586cee98f36626f98e",
+      "transport": "http"
+    },
+    {
+      "code": "JCSE",
+      "name": "",
+      "bytes": 1462,
+      "committee_codes": 1,
+      "sha256": "911d24d2661e6e406209de15cd625cc4c9261b0d5d154cad4581e235a1c8d1b1",
+      "transport": "http"
+    }
+  ],
+  "failures": []
+}
