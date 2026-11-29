@@ -449,3 +449,67 @@ House-Rang und Ranking Member kommen im Hauptpfad aus congress-legislators (`ran
 4. Schlüssel immer `(congress, committee_id)`; ID bedeutet je Kongress etwas anderes. Kongress 120 ab 2027-01-03 vorab einplanen (CM-2).
 5. Rollen einmal normalisieren (Seite, Rang, Rolle als Felder) statt F2-String-Roundtrip (CM-11) und ebenenabhängige Schreibweisen.
 6. Elternausschüsse ohne Branchenzuordnung und fehlende Rangfolge (CM-5/E4) früh klären; Aktualisierung automatisieren statt manueller Commit-Pins.
+
+### congress-legislators (CL) als einzige Quelle für House und Senate? Prüfung vom 2026-11-29
+
+**Antwort:** Inhaltlich deckt CL alle vier Bedarfe für beide Kammern ab, und heute stimmen die House-Daten fast vollständig mit dem Clerk überein (2523/2523 Ausschusssitze, 0 Abweichungen bei Rang und Titel). Die Schwäche liegt bei der Aktualität: Ein- und Austritte kommen meist nach 1 Tag, Ausschüsse aber nur alle 36 Tage (Median, max. 86), und Parteiämter werden kaum gepflegt (House-Policy-Chair seit mindestens 7 Monaten falsch). Im Senate ist CL für Amtsdaten und Ausschüsse ohnehin die einzige maschinenlesbare Quelle; als alleinige Quelle für beide Kammern verfehlt CL aber den Abgleich alle 14 Tage, an 67 % der Tage waren die Ausschussdaten älter als 14 Tage.
+
+Belege: CL-Commits unter `github.com/unitedstates/congress-legislators/commit/<hash>`, Skript `scripts/committee_membership.py` in Stand `2b1fe72` (main, 2026-11-22). Amtlich abgerufen am 2026-11-29: `MemberData.xml` (publish-date „November 3, 2026“), `ViewLeadership`, `senators_cfm.xml`. Ältere Clerk-Stände stammen aus der Wayback Machine (web.archive.org, Zeitstempel genannt).
+
+| Bedarf | House: CL vs. amtlich | Senate: CL vs. amtlich |
+|---|---|---|
+| 1 Stammdaten (ID, Name, Partei, Kammer, Staat, Distrikt/Klasse) | ✅ 439/439 gleich, 2 Formabweichungen | ✅ 100/100 gleich, 1 Namensabweichung |
+| 2 Ein-/Austritte, Parteiwechsel | ✅ Median 1 Tag Verzug (23 Fälle); ⚠️ Grund (Tod/Rücktritt) fehlt, 4 Enddaten ±1 Tag | ⚠️ nur CL hat Daten; 0–2 Tage Verzug (7 Fälle), amtliches Datum nicht prüfbar |
+| 3 Ausschüsse, Rolle, Seite, Rang | ✅ heute identisch; ⚠️ nur alle 36 Tage aktualisiert | ⚠️ nicht prüfbar (403); Rang nur gezählt; eine Senatorin fehlte 113 Tage |
+| 4 Parteiführung | ⚠️ 8/9 richtig, Policy Chair falsch | ✅ 5/5 richtig; ⚠️ 249 Tage verspätet eingetragen |
+
+#### A. Vollständigkeit heute
+- **House, Stammdaten:** 439 Mitglieder in CL (`type: rep`) = 439 IDs in MemberData, dazu 2 Vakanzen (FL20, TX23) in beiden. Partei, `caucus`, Staat und Distrikt stimmen bei allen; auch Kiley (K000401) steht beidseitig auf `I`/Caucus `R`. Abweichungen:
+  - R000600, Staat: CL `AS`, Clerk `AQ` (unterschiedliches Kürzel für American Samoa)
+  - W000832, `official_full`: CL fehlt, Clerk „Aisha Wahab“
+- **House, Ausschüsse:** 2523 Sitze in beiden Quellen, Schnittmenge 2523, 0 Abweichungen bei Rang, Seite und Titel. 131 Titel „Ranking Member“ gibt es nur in CL, sie werden dort abgeleitet (siehe C). Die Übereinstimmung ist erwartbar, denn CL liest dieselbe Datei (Skript L66) und lief am 2026-11-04 (`9726171`), einen Tag nach dem Clerk-Stand.
+- **Senate, Stammdaten:** 100 = 100 BioGuide-IDs, Partei, Staat und Klasse sind alle gleich. Abweichung: G000608, Nachname: CL „Graham Nordone“, senate.gov „Graham“.
+- **Senate, Ausschüsse:** CL hat 21 Ausschüsse, 72 Unterausschüsse und 1362 Sitze; jeder der 100 Senatoren hat mindestens einen. Ein amtlicher Abgleich ist nicht möglich, weil die Ausschuss-XML von senate.gov 403 liefert (nicht umgangen).
+- **Parteiführung:** House: H001082 (Hern) ist in CL Republican Policy Committee Chair, der Clerk nennt O000019 (Obernolte). Die übrigen 8 Ämter stimmen. Senate: alle 5 stimmen (Thune, Barrasso, Grassley, Schumer, Durbin).
+
+#### B. Aktualität
+- **`legislators-current.yaml`:** 75 Commits an 47 Tagen (2025-01-01 bis 2026-11-29); Abstand Median 7,5 Tage, max. 68 Tage (2025-05-21 bis 07-28).
+- **`committee-membership-current.yaml`:** 31 Commits an 28 Tagen, davon 17 echte Skriptläufe; der Rest sind Handlöschungen ausgeschiedener Mitglieder. Abstände zwischen den Läufen: Median 36,5 Tage, max. 86 (2025-06-17 `65259e4` bis 2025-09-11 `5de69ba`). An 459 von 682 Tagen (67 %) war der letzte Lauf älter als 14 Tage.
+- **Ein- und Austritte im House**, Clerk-Datum (`sworn-date` / `pred-vacate-date`) gegen CL-Commit, Verzug in Tagen: Waltz 9 (`46eea11`), Turner 0 (`141c39d`), R. Grijalva 1 (`7a88eb0`), Patronis und Fine je 2 (`697832d`), Connolly 0 (`6ac17cb`), M. Green 8 (`3c7c72d`), Walkinshaw 1 (`9e26acf`), A. Grijalva 2 (`b5e8d42`), **Sherrill 47** (`dbcec15`), Van Epps 1 (`82b1eac`), Greene 1 (`6530e8d`), LaMalfa 0 (`c8a3b6a`), Menefee 1 (`5bbfc5d`), Swalwell 0 (`7473925`), Fuller 1 (`d518626`), Gonzales 1 (`5ff3dc2`), Mejia 1 (`4861ba4`), Cherfilus-McCormick 1 und D. Scott 0 (`a9ee69e`), Gallagher 1 (`8a54982`), Blair 1 (`2cf2dad`), Wahab 0 (`811bf44`). Ergebnis: 23 Fälle, Median 1 Tag, 20 von 23 innerhalb von 2 Tagen.
+  - Enddaten ±1 Tag (CL gegen Clerk): T000489 03-04 / 03-05, G000590 07-21 / 07-20, L000578 2026-01-05 / 01-06, S001157 2026-04-21 / 04-22.
+  - Parteiwechsel Kiley: CL-Datum 2026-03-09, eingetragen am 2026-03-24 (`8acd897`), also 15 Tage später. Ein amtliches Datum gibt es nicht (unbelegt).
+  - Blair stand rund 5 Stunden mit falscher Partei in CL (`2cf2dad`, korrigiert in `811bf44`).
+  - Den Grund des Ausscheidens kennt CL nicht. Issue #15 („reason for a term ending“) ist seit 2013 offen, und `how` ist nur bei 1 von 11 House-Nachwahlen gesetzt. Der Clerk führt den Grund in `predecessor-info cause`.
+- **Senate**, Datum aus CL (amtlich nicht prüfbar): Vance 0 (`06566df`), Justice 2 (`41bb6e8`), Rubio 2 (`c9f7c34`), Husted und Moody 1 (`f3da29c`), Mullin/Armstrong 1–2 (`239e0c0`), Graham 1 (`d0fa668`), Graham Nordone 1 (`f6438c0`); Moodys Sieg in der Nachwahl am 2026-11-03 folgte nach 11 Tagen (`51aa716`).
+- **Ausschüsse zu Beginn des 119. Kongresses**, Clerk (Wayback) gegen CL, jeweils House-Sitze:
+  - Hauptausschüsse: Clerk 762 Sitze am 2025-01-17, CL 754 am 2025-01-21 (`c9550e5`), also **4 Tage** später.
+  - Erste 16 Unterausschüsse: Clerk am 2025-02-14, CL am 2025-03-04 (`7a6f065`), **18 Tage** später.
+  - Unterausschüsse vollständig (1554 Sitze, 107): Clerk am 2025-03-13, CL am 2025-04-04 (2420 Sitze, `c56f57e`), **22 Tage** später.
+  - Senate: 413 Hauptsitze ab 2025-01-17 (`9fb206b`), Unterausschüsse ab 2025-01-28 und vollständig erst am 2025-04-04.
+
+#### C. Rang und Rollen (Skript `scripts/committee_membership.py`, Stand `2b1fe72`)
+- **House:** Rang und Titel stammen 1:1 aus MemberData, `membership["rank"] = int(cm.attrib["rank"])` (L147), Titel aus `leadership` (L149–150). Nur wenn dieses Attribut fehlt, wird abgeleitet (L151–156): `#xml doesn't contain ranking member titles` → Rang 1 der Mehrheit = „Chair“, der Minderheit = „Ranking Member“. Die Seite ergibt sich aus `caucus`, verglichen mit dem Caucus des ersten Chair-Inhabers (L114, L129–130). Das ist dieselbe Regel wie im Teilentscheid zu #13. „Ex Officio“ kommt im House in keiner der beiden Quellen vor.
+- **Senate:** Der Titel kommt aus `<position>` (L266–268). Der Rang wird gezählt, `count_by_party[party] += 1; entry["rank"] = count_by_party[party]` (L285–286), und zwar in der Reihenfolge der XML. Laut Kommentar ist das „a rough seniority order“ (L259); auch das README nennt den Rang „essentially approximate“ (README L316).
+  - Rang 1 passt zum Titel: Bei der Mehrheit ist es überall „Chairman“, bei der Minderheit 87-mal „Ranking Member“ und 4-mal ein Sonderfall (Vice Chairman bzw. Co-Chair in SLIA, SLET, SLIN, SCNC).
+  - Die 118 Ex-officio-Sitze erhalten einen gezählten Rang am Listenende (z. B. SSAF13: B001236, Rang 7).
+  - Ränge ab 2 sind damit nicht amtlich belegt.
+- **Senate, Zuordnung:** Senatoren werden über (Staat, Nachname) zugeordnet (L52–53, L273–275). Wer nicht passt, fällt still heraus. G000608 fehlte so vom Amtsantritt (2026-07-14) bis zum 2026-11-04, also **113 Tage** in 2 Läufen (`f9e4eda`, `46b3d14`). Behoben hat das PR #1065 mit einer Sonderregel (L272).
+
+#### D. Parteiführung (`leadership_roles`)
+- **Abdeckung:** House 9/9, dazu ein Nebenamt (Assistant Minority Leader N000191). Senate 5/5, dazu 13 Nebenämter. Die Titel sind CL-eigene Bezeichnungen, etwa „Senate Minority Leader“ statt „Democratic Leader Chair of the Conference“ (PR #1015: „Titles match what's used for previous positions … not the official titles“).
+- **Verspätung:** Für den 119. Kongress kamen alle Ämter erst am 2025-09-09 (`59e569d`, PR #1015 eines Freiwilligen), **249 Tage** nach dem 2025-01-03. Seitdem gab es keine Änderung an Parteiämtern.
+- **Hern oder Obernolte:** Der Clerk zeigte Hern noch am 2026-02-06 und Obernolte ab dem 2026-04-22 (Wayback). CL führt Hern bis heute ohne Enddatum, also seit mindestens 221 Tagen falsch.
+
+#### E. Risiken
+- **Pflege:** 185 Commits seit 2025 von 24 Autoren, davon 64 (35 %) von Joshua Tauberer (`JoshData`), der die meisten Wechsel einträgt. README L28: „manual edits by volunteers“. JoshData in #1026: „the files are maintained substantially by hand“.
+- **Zustand:** Nicht archiviert, letzter Push 2026-11-22, 78 offene Issues und PRs. Datenbezogen:
+  - PR #1010 „Run committee_membership.py“ ist seit 2025-07-15 offen.
+  - #1066: Der Clerk selbst hinkte um 11 Unterausschuss-Sitze hinterher.
+  - #1072: Die JSON/YAML-Kopien auf `unitedstates.github.io` sind veraltet; man sollte `main` direkt lesen.
+  - PR #1068 (Senate-Nachwahlen) ist noch ein Entwurf.
+  - Hinweise auf eine geplante Einstellung habe ich nicht gefunden (unbelegt).
+- **Abhängigkeit:** Ruht CL, bleiben die Daten auf dem alten Stand, ohne Fehlermeldung und ohne Datumsangabe in der Datei (README L291: „as of the date of the last update“). Unser Abgleich sähe dann einfach „keine Änderung“. Erkennen ließe sich das nur am Commit-Datum oder an einem Vergleich mit den amtlichen Listen. Für Senate-Ausschüsse und Senate-Amtsdaten gibt es keinen maschinenlesbaren Ersatz.
+
+#### Empfehlung (ohne Entscheidung)
+- **Variante 1, CL allein für beide Kammern:** Das ist am einfachsten, ein Format und ein Abruf. Der Preis: Ausschüsse sind im Mittel 5 Wochen alt, die Parteiämter unzuverlässig, und der Grund des Ausscheidens fehlt.
+- **Variante 2, amtlich plus CL (naheliegend):** Fürs House bleiben MemberData.xml und ViewLeadership wie beschlossen (aktueller, mit Grund und vollständigem Rang). Für den Senate dient CL als Quelle für Amtszeiten und Ausschüsse. `senators_cfm.xml` kontrolliert dabei Stammdaten und die 5 Parteiämter, eine Kontrolle meldet Senatoren ohne Ausschuss, und das Alter des letzten CL-Commits wird überwacht.
