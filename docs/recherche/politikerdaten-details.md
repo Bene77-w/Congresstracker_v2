@@ -287,3 +287,74 @@ Alle Abrufe mit `curl -A "Congresstracker-research/0.1 (research script)"`. Erge
 2. **Ergänzend:** congress-legislators `leadership_roles` für Datum und Nebenämter (Assistant Leader, Vice Chair); bei Konflikt gilt der Clerk, Abweichung als Prüfhinweis melden (Policy Chair).
 3. **Wechseldatum:** keine Quelle liefert es zuverlässig; als „erstmals beobachtet am“ im eigenen Datenbestand führen, bei Bedarf nachtragen.
 4. **Offen:** CDIR (GovInfo) wegen Key und unbekannter Ausgaben-IDs nicht geprüft; weitere Parteiämter (Neguse u. a.) haben keine maschinenlesbare ID-Quelle außer congress-legislators/Congress.gov.
+
+### Ranking Member aus MemberData.xml ableiten
+
+Stand: Abruf 2026-11-29, `MemberData.xml` mit `publish-date="November 3, 2026"`, 119. Kongress, `majority`=R, `minority`=D.
+
+**Antwort:** Ja, für alle 20 Standing Committees, 2 von 3 Select Committees und alle 109 Unterausschüsse liefert „Minderheit (nach `caucus`) mit `rank="1"`“ genau eine Person. Wo ich das gegen die Ausschuss-Websites geprüft habe (22 Ausschüsse, 44 Unterausschüsse), stimmt sie ohne Ausnahme. Die Regel versagt nur dort, wo das House gar keinen Ranking Member stellt oder der Platz frei ist: bei den 4 Joint Committees (der Ranking Member sitzt dort im Senat) und beim Select Subcommittee QJ00 (Platz 1 der Minderheit fehlt). Ex-officio-Mitglieder und die Parteiführung stören die Regel nicht, weil sie in den Daten nicht als Ausschussmitglieder auftauchen.
+
+#### 1. Definition von `rank`
+- Der User Guide definiert `rank` nicht eigenständig. `<committee>` heißt dort „Element indicating current member’s committee assignment and member’s rank in committee“, `<subcommittee>` „… member’s rank in subcommittee“, `@leadership` „Title of position, if the Member has a committee or subcommittee leadership position.“ Zur Frage, ob der Rang je Seite gezählt wird, sagt der Guide nichts (https://clerk.house.gov/member_info/MemberData_UserGuide.pdf, S. 4).
+- Die Daten zeigen es: Die Ränge laufen je Seite getrennt von 1 bis n. In 131 von 136 Codes ist das für beide Seiten lückenlos und ohne Doppelungen erfüllt.
+- 5 Abweichungen, alle auf der D-Seite: EC00 Ränge 7–10, IT00/JL00/JP00 je Ränge 4–5, QJ00 Ränge 2–3. In Joint Committees wird also durchgehend gezählt, erst R, dann D.
+- Ein leerer `rank=""` kommt 6-mal vor, immer als `<committee rank=""/>` ohne `comcode`, also ohne jede Ausschusszuordnung: J000299 Johnson, S001176 Scalise, J000294 Jeffries, C001101 Clark, P000197 Pelosi, W000832 Wahab.
+- In 32 Fällen weicht die Zahl der Mitglieder von `<ratio>` ab, etwa AG00 D mit 24 statt 25. Die Ränge sind trotzdem lückenlos, offene Plätze werden also nachnummeriert.
+
+#### 2. Mehrheit Rang 1 = Chair?
+- Ja in 131 von 136 Codes: Genau eine Person trägt Chair, Chairman oder Chairwoman, und sie hat R-Rang 1.
+- Kein D-Mitglied trägt überhaupt ein `leadership`-Attribut.
+- Ausnahmen (Joint Committees): IT00 R1 S001195 Jason Smith ist „Vice Chairman“, JP00 R1 S001213 Steil „Vice Chair“; der Chair sitzt jeweils im Senat (Crapo bzw. McConnell laut `committee-membership-current.yaml`).
+- Bei EC00, JL00 und QJ00 ist R1 zwar Chair, aber es gibt keinen D-Rang 1.
+
+#### 3. Parteiführung (ViewLeadership, 9 Personen)
+| Amt | BioGuide | Einträge (Code Rang leadership) |
+|---|---|---|
+| Speaker Johnson | J000299 | keine (`rank=""`) |
+| Majority Leader Scalise | S001176 | keine (`rank=""`) |
+| Majority Whip Emmer | E000294 | BA00 8; BA21 2 Vice Chairman |
+| Conference Chair McClain | M001136 | BA00 26; BA10 9; BA16 11; ED00 10; ED02 7; ED13 7 |
+| Policy Chair Obernolte | O000019 | BU00 14; IF00 19; IF14 11; IF16 11; IF17 5; SY00 5; SY15 1 Chair |
+| Minority Leader Jeffries | J000294 | keine (`rank=""`) |
+| Minority Whip Clark | C001101 | keine (`rank=""`) |
+| Caucus Chair Aguilar | A000371 | AP00 13; AP02 4; AP20 5 |
+| Caucus Vice Chair Lieu | L000582 | FA00 7; JU00 6; JU03 3 |
+
+- Im Geheimdienstausschuss IG00 stehen weder Johnson noch Jeffries. Dort ist D-Rang 1 H001047 Himes, R-Rang 1 C001087 Crawford (Chairman).
+- Dass Speaker und Minority Leader nach House Rule X ex officio Mitglieder sind, habe ich nicht selbst an der Regel geprüft (unbelegt). Wichtig ist hier nur: In den Daten tauchen sie nicht auf.
+- Kein Mitglied der Parteiführung erhält durch die Regel einen falschen Rang-1-Treffer.
+
+#### 4. Ex officio
+- Der Text `com-header-text` (in 10 Varianten) kündigt an, dass Chair und Ranking Member Mitglieder aller Unterausschüsse sind. In den Daten stehen sie dort aber nicht:
+  - Der Chair des Hauptausschusses fehlt in allen 109 Unterausschüssen, der Ranking Member in 105.
+- In den 4 übrigen Fällen ist er regulär eingeteilt: AP07 D000216 DeLauro Rang 1 von 7 (dort tatsächlich Ranking Member, Website bestätigt), HA27 Morelle 2 von 2, RU04 McGovern 2 von 2, II06 Huffman 7 von 10.
+- Es gibt also keine Fehltreffer durch Ex-officio-Einträge.
+
+#### 5. Gegenprobe
+- `committee-membership-current.yaml` (Commit 2026-11-04): Bei allen 136 Codes stimmt der Ranking Member mit der Regel überein. Das ist aber keine unabhängige Bestätigung: `scripts/committee_membership.py`, Z. 151–156, setzt „Ranking Member“ selbst aus `rank == 1` und Minderheit (über `caucus`).
+- Ausschuss-Websites, abgerufen per curl mit eigenem User-Agent (`research-check/1.0 (curl)`), ohne Sperren: 22 Hauptausschüsse, alle mit Treffer.
+  - Agriculture Craig, Appropriations DeLauro, Armed Services Smith, Financial Services Waters, Budget Boyle
+  - Education and Workforce Scott, Foreign Affairs Meeks, Oversight Garcia, Homeland Security Thompson, Energy and Commerce Pallone
+  - Natural Resources Huffman, Judiciary Raskin, Transportation Larsen, Rules McGovern, Small Business Velázquez
+  - Ethics DeSaulnier (ethics.house.gov/about/committee-members), Science Lofgren, Veterans Takano, Ways and Means Neal
+  - Intelligence Himes, China-Ausschuss Khanna, House Administration Morelle
+- 44 Unterausschüsse, alle mit Treffer (Quelle `democrats-<ausschuss>.house.gov/subcommittees/…`): alle 12 AP (z. B. AP02 McCollum, AP20 Clyburn), je 6 IF, HM, JU, je 5 VR, II, 4 ED. Bei HM08 ist Ramirez nur als Erste gelistet, ohne den Titel „Ranking Member“.
+
+#### 6. Sonderfälle
+- **Ethics SO00** hat 5:5 Sitze, trotzdem trägt die Mehrheit den Chair. D-Rang 1 ist D000623 DeSaulnier, laut Website „Ranking Member“. Die Regel greift also auch hier.
+- **Joint Committees** (EC00, IT00, JL00, JP00): Es gibt keinen D-Rang 1, und der Ranking Member ist laut YAML ein Senator (EC00 Hassan H001076; IT00 Wyden und JL00/JP00 Padilla sind dort Rang 1 der Minderheit, aber ohne Titel).
+- **Select Committees:** IG00 und ZS00 verhalten sich normal. QJ00 hat 3 D-Sitze, aber nur Crockett (Rang 2) und Moskowitz (Rang 3). Rang 1 ist frei; warum, ist unbelegt.
+- **Co-Chairs:** In der XML gibt es keine. In der YAML steht einmal „Cochairman“, das stammt aus dem Senat und ist nicht geprüft.
+- **Unabhängige:** K000401 Kiley mit `party`=I und `caucus`=R gehört zur R-Seite. Er ist ED14 Rang 1 „Chairman“ und wird in den R-Rängen fortlaufend mitgezählt. Die Seite muss deshalb über `caucus` bestimmt werden, nicht über `party`.
+
+#### Alle Ausnahmen
+- EC00, IT00, JL00, JP00: kein Ranking Member im House; D-Ränge laufen ab 4 bzw. 7 weiter.
+- IT00, JP00: R-Rang 1 ist Vice Chair, nicht Chair.
+- QJ00: D-Rang 1 nicht besetzt.
+
+#### Verlässliche Regel
+Ranking Member eines Codes ist das Mitglied, dessen `caucus` gleich `title-info/minority` ist und das `rank="1"` hat, aber nur unter zwei Bedingungen:
+- der Ausschuss bzw. der übergeordnete Ausschuss ist nicht `type="joint"`,
+- es gibt genau einen solchen Treffer.
+
+Gibt es keinen Treffer, gilt der Platz als „nicht besetzt / nicht im House“ und es wird nicht geraten. Als Plausibilitätsprüfung sollte zusätzlich gelten: Der Mehrheits-Rang 1 trägt Chair, Chairman oder Chairwoman. Ist das nicht so, den Code zur Prüfung markieren.
