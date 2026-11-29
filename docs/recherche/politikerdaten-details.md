@@ -253,3 +253,37 @@ Ausnahme: api.congress.gov wurde mit dem öffentlichen `DEMO_KEY` geprüft. Dess
 **House:** Rechtliches Datum der Ausschusswahl aus BILLSTATUS (Aktion „On agreeing to the resolution“, `actionCode H37100` bzw. 8000) der H.Res. mit Titel „Electing Members …“, Mitgliederliste aus BILLS-XML (`committee-appointment-paragraph`) mit Namensauflösung gegen Clerk-MemberData bzw. congress-legislators. Amtszeitbeginn aus `sworn-date` (MemberData) bzw. Vacancies-Seite (Ende, Nachfolger-Eid). Speakerwahl aus Roll-Call-XML. Rücktritte aus Ausschüssen und Unterausschüsse als Handeintrag oder Record-Prüfung. Alles ohne Key über GovInfo/Clerk abrufbar. Die Congress.gov-API nur als bequemere Alternative, mit Key.
 
 **Senate:** Datum der Ausschussbesetzung aus BILLSTATUS der S.Res. („agreed to“, nur Tagesgenauigkeit), Mitglieder aus BILLS-XML (`ats`), mit Platzhalter-Prüfung. Amtszeitbeginn aus congress-legislators `terms.start` (Vereidigung, wenn bekannt), sonst Handeintrag. Parteiämter und Unterausschüsse als Handeintrag. senate.gov selbst ist per curl heute 403 und daher keine Basis, bis das geklärt ist.
+
+### Parteiführungsrollen im US House (Stand 2026-11-29)
+
+Alle Abrufe mit `curl -A "Congresstracker-research/0.1 (research script)"`. Ergebnis: Es gibt **keine** offizielle Datei (XML/JSON) mit Parteiämtern. Die beste First-Party-Quelle ist eine HTML-Seite des Clerk mit BioGuide-ID im Link.
+
+| Quelle | Ämter | Format | BioGuide-ID? | Datum? | Abruf heute | Belege |
+|---|---|---|---|---|---|---|
+| Clerk `/Members/ViewLeadership` (Fallback des Nutzers) | Speaker, Majority Leader/Whip, Republican Conference Chair, Republican Policy Committee Chair, Minority Leader/Whip, Democratic Caucus Chair und Vice Chair (9 Personen) | HTML-Fragment | ja, Link `/members/J000299` usw. | nein | HTTP 200, 14 460 Byte | `https://clerk.house.gov/Members/ViewLeadership` |
+| Clerk `MemberData.xml` | keine Parteiämter | XML | ja | nein | HTTP 200, 557 204 Byte | https://clerk.house.gov/member_info/MemberData_UserGuide.pdf (vom Auftrag übernommen) |
+| Clerk Verzeichnis `/xml/lists/` | nicht auflistbar | – | – | – | HTTP 403 | `https://clerk.house.gov/xml/lists/`; weitere Listendateien unbelegt |
+| Clerk Official List of Members `olm-119.pdf` (Stand 2026-11-02) | keine (0 Treffer für Speaker/Whip/Majority Leader) | PDF | nein | – | HTTP 200 | `https://clerk.house.gov/member_info/olm-119.pdf`, `pdftotext` |
+| house.gov/leadership | wie Clerk plus Assistant Democratic Leader (Neguse) | HTML, Namen ohne ID | nein (0 Treffer „bioguide“, kein JSON-LD) | nein | HTTP 200, 30 653 Byte | `https://www.house.gov/leadership` |
+| GovInfo Congressional Directory (CDIR) | Verzeichnis enthält Leitung, aber nicht geprüft | PDF/XML laut Paketstruktur | unbelegt | Ausgabedatum | API HTTP 401 (Key nötig); Content-URLs mit geratenen Ausgaben liefern HTML-Fehlerseite; Bulk `/bulkdata/CDIR` HTTP 404 | `https://api.govinfo.gov/collections/CDIR/...` 401; Ausgaben-IDs des 119. Kongresses nicht ermittelt (RSS `govinfo.gov/rss/cdir.xml` zeigt nur Ausgaben von 1913-1916) |
+| Parteiseiten gop.gov, majorityleader.gov, democraticleader.gov, dems.gov | je eigene Ämter | HTML, Marketingseiten | nein | nein | alle HTTP 200; Feed nur `gop.gov/feed/` (200, Nachrichten), `majorityleader.gov/feed` 404, `democraticleader.gov/feed` 404, `dems.gov/feed` 410 | je `curl`; kein JSON-LD mit Personen, kein „bioguide“ im HTML |
+| congress-legislators `leadership_roles` | Ämter, auch Assistant/Deputy | YAML | ja | ja (Start/Ende) | laut Auftrag bestätigt | Widerspruch Policy Chair (YAML Hern, Clerk Obernolte) laut Auftrag |
+| Congress.gov `/member/{id}` `leadership` | Ämter | JSON | ja | nein (type, congress, current) | Key fehlt | laut Auftrag bestätigt |
+
+#### Clerk-Seite #Leadership (Punkt 4)
+
+- **Abruf:** `https://clerk.house.gov/Members` HTTP 200 (97 404 Byte), ohne Browser, ohne Login.
+- **Nachladen:** Der Tab `#leadership1` ist im ausgelieferten HTML **leer** (`<div ... id="leadership1" ...></div>`, Zeile 709). Das Script setzt `MyAppUrlSettings.ViewLeadership = '/Members/ViewLeadership'` (Zeile 721). Das Fragment kommt per Nachladen von diesem Endpunkt; er liefert direkt HTTP 200 `text/html`, ohne Cookie oder Header (Antwortheader `cache-control: no-cache`, kein Datumsfeld).
+- **Zusätzlich im Quelltext** von `/Members`: Das Hauptmenü (Zeilen ca. 274-320) enthält dieselben 9 Personen als Namens-Liste, **ohne** BioGuide-Link (nur Link auf Amtsseite). Für den Abgleich daher `ViewLeadership` nutzen.
+- **Felder je Amt:** Anzeigename („Rep. Steve Scalise“), Amtstitel (`<p class="title">`), Partei nur über Spalte (`leadership-col republican` / `democratic`), Link `/members/<BioGuide-ID>`, Foto `/images/members/<ID>.jpg`, Website des Amts. **Kein Staat, kein Datum, keine Partei als Feld.** Staat und Partei kommen per ID aus `MemberData.xml`.
+- **Ämter heute:** Speaker Johnson (J000299), Majority Leader Scalise (S001176), Majority Whip Emmer (E000294), Conference Chair McClain (M001136), Policy Chair **Obernolte (O000019)**, Minority Leader Jeffries (J000294), Minority Whip Clark (C001101), Caucus Chair Aguilar (A000371), Vice Chair Lieu (L000582).
+- **Lücken:** Nicht enthalten sind Assistant Democratic Leader (Neguse steht auf house.gov), Republican Conference Vice Chair/Secretary, weitere Parteiämter (Chief Deputy Whip usw.). Der Clerk zeigt nur die Spitzenämter.
+- **Nutzungsbedingungen/robots:** `clerk.house.gov/robots.txt` HTTP 404 (keine Vorgaben). Die gefundene `Terms_of_Service.pdf` ist eine Liste der Dienstzeiten, keine Nutzungsbedingungen. Eine Seite mit Nutzungsbedingungen: unbelegt (`/PrivacyPolicy` im Footer verlinkt, nicht gelesen). `/xml/lists/` blockt mit 403. Es erfolgte keine Umgehung.
+- **Aufwand/Robustheit:** Gering (ein GET, 9 `<li class="leadership-box">`, ID per Regex aus `href="/members/…"`). Risiken: Klassen-/Markup-Änderung, Wechsel nur an Stand der Seite erkennbar (Datum selbst aus dem Diff-Datum des Abgleichs ableiten), Endpunkt ist undokumentiert und kann ohne Ankündigung wechseln. Mit Checks absicherbar: genau 1 Speaker, je Partei Leader/Whip, jede ID existiert in `MemberData.xml`.
+
+#### Empfehlung
+
+1. **Primär:** Clerk `/Members/ViewLeadership` monatlich abrufen (ehrlicher User-Agent, 1 Request). Die BioGuide-ID ist eindeutig, die Seite ist die amtliche Referenz und widerspricht house.gov nicht beim Policy Chair.
+2. **Ergänzend:** congress-legislators `leadership_roles` für Datum und Nebenämter (Assistant Leader, Vice Chair); bei Konflikt gilt der Clerk, Abweichung als Prüfhinweis melden (Policy Chair).
+3. **Wechseldatum:** keine Quelle liefert es zuverlässig; als „erstmals beobachtet am“ im eigenen Datenbestand führen, bei Bedarf nachtragen.
+4. **Offen:** CDIR (GovInfo) wegen Key und unbekannter Ausgaben-IDs nicht geprüft; weitere Parteiämter (Neguse u. a.) haben keine maschinenlesbare ID-Quelle außer congress-legislators/Congress.gov.
