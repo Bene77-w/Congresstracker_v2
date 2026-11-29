@@ -46,7 +46,7 @@ Die Belege (URLs) und alle Einzelheiten stehen in [politikerdaten-details.md](po
 | Anbieter | Stammdaten | Amtszeiten | Ausschüsse, Rolle, Seite, Rang | Führungsrollen | Rechtliches Datum |
 |---|---|---|---|---|---|
 | congress-legislators | ✅ | ✅ ⚠️ E14 | ⚠️ E8, E15 | ⚠️ E5 | ✅ Amtsbeginn (= Eid) |
-| Clerk `MemberData.xml` | ⚠️ E11 | ⚠️ E11 (nur Eid, kein Ende) | ✅ ⚠️ E2, E8 | – (nur Ausschuss-Chairs) | ✅ Eid |
+| Clerk `MemberData.xml` | ✅ | ✅ Eid; Austritt über Vorgänger (E16) | ✅ ⚠️ E2, E8 | – (nur Ausschuss-Chairs, Vice Chairs) | ✅ Eid, Austritt mit Grund |
 | Clerk Vacancies | – | ⚠️ E12 (nur Wechsel) | – | – | ⚠️ E12 Rücktritt, Tod, Eid |
 | Clerk Abstimmungen (Roll Call) | – | – | – | – | ✅ Speakerwahl |
 | house.gov/leadership | – | – | – | ⚠️ E11, E12 | – |
@@ -94,3 +94,4 @@ Gewicht: **gering** = kaum spürbar · **mittel** = braucht eine Prüfung oder e
 | E13 | Congress.gov: wenig Mehrwert | Braucht einen kostenlosen Key; mit eigenem Key nicht getestet. Laut Doku Amtszeiten nur als Jahre, Führungsrollen ohne Datum, Ausschüsse ohne Mitglieder. | Liefert nichts, was eine andere Quelle nicht genauer hat. | gering |
 | E14 | Enddaten teils um einen Tag versetzt | congress-legislators und Clerk zählen den letzten Tag manchmal unterschiedlich (letzter Diensttag oder Tag des Rücktritts). | Die Kontrolle im House meldet das, du entscheidest einmal, welche Zählung gilt. | gering |
 | E15 | House-Ausschüsse aus zweiter Hand | congress-legislators liest für das House dieselbe Clerk-Datei, aktualisiert sie aber nur gelegentlich. | Der Clerk direkt ist aktueller; congress-legislators liefert im House nur Struktur und Ausschuss-IDs. | gering |
+| E16 | Clerk: Austritte nur über den Sitz | Laut [User Guide](https://clerk.house.gov/member_info/MemberData_UserGuide.pdf) enthält die Datei nur aktuelle Mitglieder. Für jeden im laufenden Kongress neu besetzten oder freien Sitz nennt `predecessor-info` aber den Vorgänger mit BioGuide-ID, Grund (Rücktritt, Tod, Ausschluss) und Austrittsdatum. Stand 2026-11-03: 13 Fälle, darunter die 2 freien Sitze. Wird ein Sitz zweimal im Kongress frei, steht nur der letzte Vorgänger da; mit Beginn des nächsten Kongresses verschwinden die Einträge. | Wer regelmäßig abruft, verpasst keinen Austritt. Parteiwechsel (z. B. Kiley) zeigt `party` nur als heutigen Stand, das Datum ergibt sich aus dem Abruf. Zu Kongressbeginn können die Ausschussdaten leer sein, bis die Ausschüsse sich konstituiert haben (User Guide). | gering |
