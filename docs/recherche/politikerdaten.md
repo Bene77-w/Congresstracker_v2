@@ -1,288 +1,60 @@
-# Datenquellen für Politikerprofile (Recherche zu #11)
+# Datenquellen für Politikerprofile
 
-Stand 2026-11-28. Recherche zum Ticket „Datenquellen für Politikerprofile recherchieren“ (#11). Je Bereich hat ein eigener Subagent (Sonnet 5.5, medium) gearbeitet, die Teilberichte stehen unverändert ab Abschnitt „Teilberichte“. Alle Abrufe liefen mit curl und Standard- oder ehrlichem eigenem User-Agent. Sperren (403) wurden nicht umgangen.
+Stand 2026-11-29. Recherche zu „Datenquellen für Politikerprofile recherchieren“ (#11). Die Entscheidung fällt in „Datenquellen für Politikerprofile wählen“ (#13).
+Die Belege (URLs) und alle Einzelheiten stehen in [politikerdaten-details.md](politikerdaten-details.md).
 
-**Das sind Empfehlungen, keine Entscheidungen.** Die Wahl der Quellen trifft der Nutzer in „Ablauf des jährlichen Abgleichs der Politikerprofile“ (#12) oder in einem eigenen Ticket.
+**Kurz gesagt:** Eine kostenlose Gemeinschaftsdatenbank (congress-legislators) liefert fast alles für beide Kammern. Die amtlichen Listen von House und Senate taugen gut zur Kontrolle. Das rechtliche Datum eines Wechsels gibt es nur teilweise maschinenlesbar, der Rest ist Handarbeit.
 
-## Kernbefunde
+## 1. Begriffe
 
-1. **`unitedstates/congress-legislators` (CC0) ist die einzige Quelle, die alle fünf Bereiche wenigstens teilweise abdeckt.** Das gilt für beide Kammern im selben Schema, schlüsselfrei abrufbar und mit BioGuide-ID als Primärschlüssel. Amtszeiten und Führungsrollen haben echte Start- und Enddaten. Die Ausschussmitgliedschaften haben dort **keine** Daten (nur aktueller Stand). Gepflegt wird es von Freiwilligen ohne SLA. Die Ämter des 119. Kongresses kamen erst am 2025-09-09 ins Repo, Wechsel bei Ämtern meist binnen Tagen.
-2. **Amtliche Quellen, die heute per curl erreichbar sind:** House Clerk `MemberData.xml`, Clerk Vacancies (HTML), Clerk Roll-Call-XML, senate.gov `senators_cfm.xml` sowie GovInfo Bulk `BILLSTATUS` und `BILLS`. Keine davon braucht einen Key.
-3. **Gesperrt (403, nicht umgangen):** die Ausschuss-XML von senate.gov (`committee_memberships_{code}.xml`), dessen Leadership-Seiten, `cvc_member_data.xml` und `robots.txt`; außerdem bioguide.congress.gov (Cloudflare-Challenge) und die FMP-Doku. Gegengeprüft am 2026-11-28: `senators_cfm.xml` antwortet mit 200, die Ausschuss-XML (z. B. `SSFI`) mit 403, egal welcher User-Agent. Die Angaben der Teilberichte 1 und 3 widersprechen sich also nicht, sie betreffen verschiedene Dateien.
-4. **Congress.gov API v3** braucht einen kostenlosen Key (5.000 Anfragen/h). Getestet wurde nur mit `DEMO_KEY` (10/h, schnell erschöpft), belegt ist sie also vor allem über die Doku. Laut Doku liefert sie Amtszeiten nur als Jahre, Ausschüsse ohne Mitglieder und `leadership` ohne Daten. Für Profile bringt sie damit wenig Neues.
-5. **Das rechtliche Datum** gibt es maschinenlesbar nur für Wahlen per Resolution (Ausschussbesetzung und Vorsitz per H.Res./S.Res. über GovInfo `BILLSTATUS`, Speaker über Roll Call) und für die Vereidigung im House (`sworn-date`). Für Unterausschüsse, Ausschussrücktritte, Parteiämter (Leader, Whips, Conference) und den Amtsbeginn im Senate fehlt es. Diese Fälle brauchen einen Handeintrag mit Beleg.
-6. **FMP:** Ob FMP eine eigene Politiker-ID führt und wie sie zur BioGuide-ID steht, ist **unbelegt**. Die Doku lehnt automatische Abrufe mit 403 ab. Ohne Key antwortet jeder API-Pfad mit 401, auch ein Unsinnspfad, das belegt also nichts. Nötig ist ein Probeaufruf mit dem Starter-Key (`senate-latest`, `house-latest`). Bis dahin ist ein Namensabgleich über normalisierten Namen plus Staat und Kammer anzunehmen.
+| Begriff | Bedeutung |
+|---|---|
+| **BioGuide-ID** | Lebenslange Kennung jedes Kongressmitglieds, z. B. `M001242`. Sie wird vom Kongress vergeben, gilt für beide Kammern und bleibt bei einem Kammerwechsel gleich. Sie ist der Schlüssel unserer Profildateien. |
+| **Stammdaten** | Die Grunddaten einer Person, die sich selten ändern: BioGuide-ID, Name und Partei. |
+| **Amtszeit** (term) | Ein zusammenhängender Zeitraum als Abgeordneter oder Senator, mit Kammer, Staat, Distrikt (nur House), Partei, Beginn und Ende. Ein Rücktritt, Tod oder eine Nachwahl beendet oder beginnt eine Amtszeit mitten im Kongress. |
+| **Seite** | Mehrheit (majority) oder Minderheit (minority) in einem Ausschuss. |
+| **Rang** | Platz einer Person auf ihrer Seite im Ausschuss (1 = dienstältestes Mitglied). |
+| **Chair / Ranking Member** | Chair ist der Vorsitz eines Ausschusses (Mehrheitspartei). Ranking Member ist das ranghöchste Mitglied der Minderheit. |
+| **Ex Officio** | Mitglied kraft Amtes, z. B. ist der Chair eines Ausschusses automatisch Mitglied aller seiner Unterausschüsse. |
+| **Führungsrolle** | Amt in der Kammer oder Partei, etwa Speaker, Majority/Minority Leader, Whip (organisiert die Abstimmungen der Fraktion) oder Conference Chair (leitet die Fraktion). |
+| **Rechtliches Datum** | Der Tag, ab dem ein Wechsel rechtlich gilt, etwa die Wahl in einen Ausschuss durch Beschluss der Kammer, die Vereidigung (Eid) oder ein Rücktritt. |
+| **H.Res. / S.Res.** | Beschluss des House bzw. des Senate. Mit solchen Beschlüssen werden unter anderem Ausschüsse besetzt. |
+| **CC0** | Lizenz „gemeinfrei“: Die Daten dürfen ohne Bedingungen genutzt werden. |
+| **SLA** | Service Level Agreement, eine vertragliche Zusage, wie schnell und verlässlich ein Anbieter liefert. „Ohne SLA“ heißt: Niemand garantiert, dass ein Wechsel bis zu einem bestimmten Tag eingetragen ist. |
+| **API, Key** | Schnittstelle für Programme. Ein Key ist ein persönlicher Zugangsschlüssel, oft kostenlos und mit einem Limit an Abrufen pro Stunde. |
+| **403** | Der Server verweigert den Abruf, hier, weil er automatische Abrufe blockiert. Wir umgehen das nicht. |
+| **XML, YAML** | Maschinenlesbare Textformate; ein Skript kann sie ohne Aufwand einlesen. |
 
-## Empfehlung je Bereich
+## 2. Die Anbieter
+
+| Anbieter | Was es ist | Zugang |
+|---|---|---|
+| **congress-legislators** | Gemeinschaftsprojekt auf GitHub (`unitedstates/congress-legislators`). Freiwillige werten die amtlichen Quellen aus und pflegen Dateien mit allen Mitgliedern, Amtszeiten, Führungsrollen und Ausschüssen. | frei, CC0, ohne Key |
+| **House Clerk** | Die Verwaltung des House (clerk.house.gov). Sie veröffentlicht `MemberData.xml` mit allen aktuellen Abgeordneten und ihren Ausschüssen, eine Liste der frei gewordenen Sitze (Vacancies) und die Abstimmungsergebnisse. | frei, ohne Key; Lizenz nicht ausdrücklich angegeben, als Werk der US-Bundesregierung vermutlich gemeinfrei |
+| **senate.gov** | Die offizielle Website des Senate. Die Senatorenliste `senators_cfm.xml` ist abrufbar, die Ausschusslisten sind für Programme gesperrt (403). | teilweise |
+| **GovInfo** | Veröffentlichungsportal der Druckerei der US-Regierung (GPO). Es enthält den Text und den Verlauf jedes Beschlusses als XML, also auch die Beschlüsse zur Ausschussbesetzung. | frei, gemeinfrei, ohne Key |
+| **Congress.gov API** | Schnittstelle der Library of Congress. Sie liefert für Profile wenig Neues: Amtszeiten nur als Jahre, Ausschüsse ohne Mitglieder. | kostenloser Key nötig |
+| **Bioguide** | Biografisches Verzeichnis des Kongresses und Herkunft der BioGuide-ID. | für Programme gesperrt (403) |
+| **FMP** | Financial Modeling Prep, unser bezahlter Anbieter für die Trades (gewählt in „Datenanbieter wählen“, #4). Er liefert keine Ausschüsse oder Rollen, nur die ID der Person je Trade. | Starter-Abo |
+
+## 3. Wer liefert was
+
+✅ = automatisch und brauchbar · ⚠️ = mit Einschränkung · ✋ = nur von Hand
 
 | Bereich | House | Senate |
 |---|---|---|
-| 1. BioGuide-ID und Stammdaten | `legislators-current/-historical.yaml` als Basis (auch ausgeschiedene Mitglieder), `MemberData.xml` als amtlicher Abgleich des aktuellen Stands (Vakanzen erkennbar). Die `main`-YAML nehmen, nicht das veraltete GitHub-Pages-JSON. | YAML als Basis, `senators_cfm.xml` als amtlicher Abgleich (100 von 100 mit BioGuide-ID). |
-| 2. Amtszeiten | YAML `terms[]` mit `start` (Eid), `end`, `party_affiliations`; regelmäßig aktualisieren statt Commit-Pin. Gegenprobe gegen Clerk Vacancies und `sworn-date`; Abweichungen von einem Tag beim Enddatum einplanen. | YAML ist die einzige belegt brauchbare Quelle für Beginn, Ende und Ernennung (`how`, `end-type`). Erwartete Enddaten ernannter Senatoren sind vorläufig. `senators_cfm.xml` nur als Gegenprobe. |
-| 3. Ausschüsse und Unterausschüsse | `MemberData.xml` direkt (BioGuide-ID, `comcode`/`subcomcode`, Rang je Seite). „Ranking Member“ ergibt sich aus Rang 1 der Minderheit, „Ex Officio“ aus dem Ausschuss-Freitext. Struktur und IDs gegen `committees-current.yaml` abgleichen. `scsoal.pdf` nicht nutzen. | `committee-membership-current.yaml` (CC0), weil die amtliche XML gesperrt ist. Titel (9 Freitextwerte) auf ein Enum normalisieren. Den Senate-Rang zählt das Skript selbst, er ist kein amtlicher Wert. Aktualität vor der Entscheidung per Stichprobe im Browser gegen senate.gov prüfen. |
-| 4. Führungsrollen | YAML `leadership_roles` (Titel, Start, Ende) als Basis, Plausibilitätsprüfung gegen house.gov/leadership. Offener Widerspruch: Policy Chair ist in der YAML Hern, auf house.gov Obernolte. | YAML als Basis, `senators_cfm.xml` als Abgleich der fünf Kernrollen. |
-| 5. Rechtliches Datum | Ausschusswahl und Vorsitz: GovInfo `BILLSTATUS` (Aktion „On agreeing to the resolution“, `H37100`, mit Uhrzeit) plus `BILLS`-XML (`committee-appointment-paragraph`, nur Nachnamen, gegen BioGuide auflösen). Amtsbeginn: `sworn-date`. Speaker: Roll-Call-XML. Unterausschüsse und Rücktritte: Handeintrag. | Ausschussbesetzung: `BILLSTATUS` der S.Res. (nur Tag) plus `BILLS`-XML (Platzhalter `_______` prüfen). Amtsbeginn: YAML `terms.start`, sonst Handeintrag. Parteiämter und Unterausschüsse: Handeintrag. |
-
-Für beide Kammern über alle Bereiche: Die BioGuide-ID bleibt Primärschlüssel. Ausschüsse laufen über die `thomas_id`, `systemCode` von Congress.gov kommt als Querverweis dazu; die Zuordnung ist noch ungeprüft. Verläufe der Ausschussmitgliedschaften gibt keine Quelle her, v2 muss sie aus eigenen Snapshots und den Resolutionen selbst führen.
-
-## Offene Lücken
-
-- FMP: ID-Feld und Lizenz des Starter-Plans fehlen, ein Test mit Key ist nötig (siehe Kernbefund 6).
-- Congress.gov: kein Test mit eigenem Key.
-- Lizenz und Nutzungsbedingungen von House Clerk, senate.gov und Congress.gov sind nicht ausdrücklich belegt. Als Werke der US-Bundesregierung sind sie vermutlich gemeinfrei (17 U.S.C. § 105), aber ungeprüft.
-- senate.gov-Ausschuss-XML: automatisierter Abruf gesperrt, ob eine Nutzung erlaubt ist, bleibt ungeklärt.
-- Keine Quelle für die Chairs von NRCC, DCCC, NRSC und DSCC sowie für die Gang of Eight als Rolle. Die Gang of Eight lässt sich aus den Führungsrollen und den Intelligence-Ausschüssen ableiten.
-- Wortlaut von House Rule X cl. 5 und aktuelle Fassung der Senate Rules nicht direkt geprüft.
-- Wie stark congress-legislators bei Ausschusswechseln nachhinkt, ist nur an wenigen Commits geschätzt.
-
-## Teilberichte
-
-
-### Bereich 1: BioGuide-ID und Stammdaten (Ticket #11)
-
-Stand 2026-11-28. Abrufe mit Standard-curl-UA, keine Browser-Kennungen. Belege sind URLs; „heute geprüft“ = HTTP-Antwort vom 2026-11-28.
-
-#### Quellen
-
-| Quelle | Felder | Lizenz | Abruf heute | Aktualität | Parse-Aufwand | House/Senate | Belege |
-|---|---|---|---|---|---|---|---|
-| `unitedstates/congress-legislators` (`legislators-current/-historical`.yaml/.json/.csv) | `id.bioguide` („best field to use as a primary key“), `bioguide_previous`, weitere IDs (thomas, lis, govtrack, opensecrets, fec, icpsr, wikidata …), `name` (first/last/official_full), `bio`, `terms[]` (type rep/sen, start, end, state, district/class, party, `how`) | CC0 1.0 | `main`-YAML 200 (raw.githubusercontent.com); JSON auf GitHub Pages 200. Mit curl 539 Einträge (439 House inkl. Delegierte, 100 Senat) | Letzter Commit 2026-11-22 (z. B. Senatswechsel „Moody/Husted“ am 2026-11-14 eingepflegt). Pages-JSON zuletzt gebaut 2026-09-24 (`Last-Modified`) und damit veraltet gegenüber `main`. README: current/historical-Trennung „somewhat arbitrary“, nicht sofort aktualisiert, beide Dateien laden | gering (YAML/JSON, 1 Datei, bekanntes Schema). Frei von Auth | einheitlich; Kammer über `terms[].type`, Senat `class`, House `district` | [README](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/README.md), [LICENSE](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/LICENSE), [YAML](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/legislators-current.yaml), [Commits](https://api.github.com/repos/unitedstates/congress-legislators/commits?per_page=3) |
-| House Clerk `MemberData.xml` | `bioguideID`, `statedistrict` (z. B. AK00), `namelist`, first/middle/last/suffix, `official-name`, `party`, `caucus`, `state`, `district`, `elected-date`, `sworn-date`, `prior-congress`, Ausschüsse mit `comcode`/rank/`leadership` | Keine Nutzungsbedingungen gefunden (unbelegt); Clerk-Disclaimer-URL 404 | 200, 557 KB, `text/xml`, ohne Auth. Lesbar per curl | `publish-date` 2026-11-03 (`Last-Modified` gleich). Nur aktuelle Mitglieder je Sitz plus Vakanzen: 441 Sitze, 439 mit BioGuide, 2 leer (FL20, TX23, leere Tags). Ausgeschiedene Mitglieder der 119. fehlen. Aktualisierungsrhythmus nicht dokumentiert (unbelegt) | gering (flaches XML, Leerfelder bei Vakanz beachten). Kein XSD (`MemberData.xsd` 404) | nur House (inkl. 6 Delegierte/Resident Commissioner) | [Datei](https://clerk.house.gov/xml/lists/MemberData.xml) |
-| senate.gov `senators_cfm.xml` | `bioguide_id`, `last_name`, `first_name`, `party`, `state`, `class`, `member_full` (z. B. „Alsobrooks (D-MD)“), Adresse, Website | Keine Bedingungen gefunden (unbelegt); Regierungswerk vermutet, nicht belegt | 200 ohne Auth, 52 KB (Altbestand meldete 403: heute nicht reproduziert). 100 Einträge, alle 100 mit BioGuide | `Last-Modified` 2026-11-18, enthält neuen Senator Armstrong (OK). Nur aktuelle Senatoren. Wechselrhythmus unbelegt | sehr gering (flaches XML, 100 Einträge) | nur Senat; kein Vorname/Nachname-Normalisierung (`first_name` mit Initial, z. B. „Angela D.“) | [Datei](https://www.senate.gov/general/contact_information/senators_cfm.xml) |
-| Congress.gov API v3 `/member` | List: `bioguideId`, `name` (invertiert), `state`, `district`, `partyName`, `terms` (nur Jahre), `depiction`; Item: `currentMember`, `terms[]` je Kongress (chamber, memberType, stateCode, partyCode, startYear, endYear, district), Namensteile, `officialUrl`. Hinweis: `party` „does not currently reflect party changes“ | API-Key (api.data.gov, kostenlos), Rate-Limit 5.000/h, Limit max. 250; Nutzungsbedingungen von congress.gov per 403 (Cloudflare) nicht abrufbar: unbelegt | Ohne Key 403 `API_KEY_MISSING` (Endpunkt existiert). Mit Key nicht getestet, kein Key vorhanden | Daten kommen von den Kammern („what has been delivered by chambers“); Update-Frequenz unbelegt. Doku verweist für House-Vakanzen/Wechsel auf Clerk | mittel (Paging, 2 Aufrufe: Liste + Detail je Mitglied für Terms/Details; Filter `currentMember`, `/member/congress/{n}`) | einheitlich über `chamber`; Delegierte als `memberType` | [Doku](https://raw.githubusercontent.com/LibraryOfCongress/api.congress.gov/main/Documentation/MemberEndpoint.md), [README](https://raw.githubusercontent.com/LibraryOfCongress/api.congress.gov/main/README.md) |
-| Bioguide (bioguide.congress.gov) | Quelle der BioGuide-ID, Biografie; Such-/Bulk-API laut Site vorhanden, Details unbelegt | unbelegt | 403 mit Cloudflare-Challenge (`cf-mitigated: challenge`), auch `robots.txt`. Nicht umgangen. Automatisierter Abruf damit **nicht** möglich | n/a | n/a | n/a | `curl -sI https://bioguide.congress.gov/` (403); Rolle als ID-Quelle: [congress-legislators README](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/README.md) und [Congress.gov-Doku](https://raw.githubusercontent.com/LibraryOfCongress/api.congress.gov/main/Documentation/MemberEndpoint.md) |
-| FMP (Starter) | Siehe Befund unten: **unbelegt** | unbelegt (ToS nicht abrufbar) | Alle Pfade (auch ein Unsinnspfad `/stable/xyz-nonsense`) 401 „Invalid API KEY“: kein Existenzbeleg | unbelegt | unbelegt | unbelegt | siehe unten |
-
-#### Befund FMP-ID ↔ BioGuide
-
-- **Nicht belegbar.** FMP-Doku (site.financialmodelingprep.com) lehnt Automaten mit 403 ab (nicht umgangen). FMP-Endpunkte ohne Key liefern für jeden Pfad 401; ein Unsinnspfad liefert dasselbe, die Fehlermeldung zeigt also **keine** Existenz. `github.com/FinancialModelingPrepAPI` antwortet 200, ein OpenAPI-/Schema-Repo wurde über die GitHub-API nicht auffindbar gefunden (Org-Repo-Liste 404).
-- Das Feld einer FMP-Politiker-ID oder eines BioGuide-Feldes in Senate-/House-Trades ist daher **unbelegt**. Kein Treffer in `legislators-current.yaml` für „fmp“ (`grep`: 0), die Gemeinschaftsdatenbank führt keinen FMP-Schlüssel.
-- Konsequenz: Annahme „Namensabgleich nötig“, bis ein Aufruf mit Starter-Key ein Feld belegt. Dafür **einen Probeaufruf mit Key** (`senate-latest`, `house-latest`, ein Name) nötig; Empfehlung an Bene, den Test selbst zu fahren.
-
-#### Querprüfung heute (Primärdaten)
-
-- BioGuide-Mengen: House-XML 439 IDs, Senate-XML 100 IDs; **alle 539** liegen in `legislators-current.yaml`, und umgekehrt hat die YAML keine zusätzlichen. Die drei Quellen sind zum Stichtag konsistent.
-- 2026 neu vereidigt im House laut Clerk: 6 Sitze (`sworn-date` 2026); in der YAML tragen 8 Personen eine Term-Start ≥ 2026-01-01 (Senat und House zusammen).
-- Altbestand `datenherkunft.md` Nr. 6/7 (Commit-Pin YAML): Pin verhindert Aktualisierung; die YAML ändert sich laufend (Commit 2026-11-22), „nur letzte Amtszeit je Person“ stimmt nicht für die YAML selbst (alle `terms[]` stehen drin), wohl aber für v1-members.csv. Nr. 8 (former_members.csv): Namensquelle unbekannt, `legislators-historical.yaml` (9 MB, 200) enthält BioGuide-IDs aller früheren Mitglieder, ersetzt die Handliste.
-
-#### Offene Lücken
-
-1. FMP: Feld/ID und Lizenz (Starter) unbelegt; braucht Key-Test.
-2. Bioguide-Direktabruf: 403-Challenge; Bulk-/API-Nutzungsbedingungen unbelegt.
-3. Congress.gov: Key-Test (Antwortgröße, `partyName`-Aktualität bei Parteiwechseln) und Nutzungsbedingungen fehlen.
-4. House Clerk und Senate.gov: Lizenz und Aktualisierungsrhythmus nicht dokumentiert (nur `Last-Modified` beobachtet).
-5. Unterjährige Wechsel: Zeitverzug der Quellen nach Rücktritt/Tod/Nachwahl nur punktuell beobachtet (Senatswechsel 2026-11-14 → YAML-Commit 2026-11-14/15; Senate-XML 2026-11-18; House-XML 2026-11-03), kein belastbarer Verzug je Quelle.
-6. Ausgeschiedene Mitglieder der 119.: weder House- noch Senate-XML führt sie; nur YAML (current oder historical) und Congress.gov (`currentMember=false`).
-
-#### Empfehlung (kein Beschluss)
-
-- **Senate:** Stammdaten (BioGuide-ID, Name, Partei, Staat, Klasse) aus `senators_cfm.xml` (First-Party, 100 Einträge, sehr einfach) als Aktualitätsquelle; `legislators-current/-historical.yaml` für Amtszeitverlauf und ausgeschiedene Mitglieder (CC0). Gegenprobe der ID-Mengen je Lauf.
-- **House:** `MemberData.xml` (First-Party, Vakanzen mit leerem Tag erkennen, `sworn-date` nützlich) als Aktualitätsquelle; `legislators-*.yaml` für Amtszeiten, Delegierte und ausgeschiedene Mitglieder (CC0).
-- **Beide Kammern:** BioGuide-ID als Primärschlüssel (laut README bester Schlüssel); YAML als Basis, Kammer-XML als tagesaktueller Abgleich. Congress.gov nur ergänzend (Key nötig, Parteiangabe „reflektiert Wechsel nicht“); Bioguide-Site nicht automatisierbar, nicht planen. FMP-Zuordnung: erst nach Key-Test festlegen, bis dahin Namensabgleich über normalisierten Namen plus Staat/Kammer mit Prüfliste für Nichttreffer.
-
-### Bereich 2: Amtszeiten (Stand 2026-11-28, geprüft mit curl, UA „Congresstracker-research/1.0 (research script)“)
-
-Frage: Liefern die Quellen tatsächliche Start-/Enddaten bei unterjährigen Wechseln, oder nur reguläre Termgrenzen?
-Kurzantwort: Nur `congress-legislators` liefert je Amtszeit tatsächliche Datumswerte (Beginn, Ende, Partei mit Zeitraum) für beide Kammern. Alle anderen Quellen liefern nur den Ist-Zustand, nur Jahre oder sind nicht automatisch abrufbar.
-
-#### Tabelle je Quelle
-
-| Quelle | Felder | Lizenz | Abruf heute | Aktualität | Parse-Aufwand | House/Senate | Belege |
-|---|---|---|---|---|---|---|---|
-| `unitedstates/congress-legislators` (`legislators-current.yaml` 1,1 MB, `legislators-historical.yaml` 9 MB) | je `terms[]`: `type` (rep/sen), `start`, `end`, `state`, `district`, `class`, `party`, `party_affiliations[]` (Zeitraum + Partei/Caucus), `how` (`appointment`/`special-election`, „nur haphazardly“ gepflegt), `end-type` | CC0 1.0 (GitHub-API: `CC0-1.0`) | 200 per `raw.githubusercontent.com`, Standard-UA, ohne Key | Letzter Commit 2026-11-22; Nachzug meist Tage bis ca. 2 Wochen (siehe Befunde) | niedrig: YAML, stabile bioguide-ID als Schlüssel; Person wandert zwischen current und historical | einheitliches Schema, `class` nur Senat, `district` nur House | Doku: https://github.com/unitedstates/congress-legislators#readme (Abschnitt „terms“, Zeilen zu start/end/how/party_affiliations), Daten: https://raw.githubusercontent.com/unitedstates/congress-legislators/main/legislators-current.yaml, Lizenz: https://github.com/unitedstates/congress-legislators/blob/main/LICENSE, Commits: https://github.com/unitedstates/congress-legislators/commits/main |
-| Congress.gov API v3 `/member/{bioguideId}` | `terms.item[]` je Kongress: `memberType`, `congress`, `chamber`, `stateCode`, `partyCode`, `district`, `startYear`, `endYear`; zudem `partyHistory`, `currentMember`, `updateDate` | API-Doku nennt keine Datenlizenz (unbelegt); US-Bundesbehörde (17 U.S.C. § 105 gemeinfrei, https://www.law.cornell.edu/uscode/text/17/105) | Key nötig (ohne Key `API_KEY_MISSING`). Mit öffentlichem `DEMO_KEY` 200, aber 10 Anfragen/h (`x-ratelimit-limit: 10`); eigener Key: 5.000/h | Nicht prüfbar (Rate-Limit erschöpft); `updateDate` je Mitglied vorhanden | niedrig (JSON), aber unbrauchbar für Datumsgenauigkeit | einheitlich | Doku: https://github.com/LibraryOfCongress/api.congress.gov/blob/main/Documentation/MemberEndpoint.md, Limits/Key: https://github.com/LibraryOfCongress/api.congress.gov#readme |
-| House Clerk `MemberData.xml` (557 KB) | je Sitz (`statedistrict`): `bioguideID`, Name, `party`, `caucus`, `state`, `district`, `elected-date`, `sworn-date`, Ausschüsse; Vakante Sitze als leerer Eintrag (FL20, TX23). Kein Enddatum, keine früheren Mitglieder | keine Lizenzangabe (unbelegt); US-Behörde, siehe oben | 200, `text/xml`, Standard-UA; `Last-Modified: 2026-11-03`, `publish-date="November 3, 2026"` | Stand 3. Nov., enthält Mitglieder bis Wahab/Blair (Sept.) | niedrig (XML, flach) | nur House | https://clerk.house.gov/xml/lists/MemberData.xml |
-| House Clerk „Vacancies of the 119th Congress“ (HTML) | je Vakanz: Staat/Distrikt, Grund (Resigned/Passed Away) + Datum, Nachfolger, „Succeeded“-Datum (= Wahl), „Oath of Office“-Datum, offene Sondernwahlen | wie oben (unbelegt) | 200 HTML, Standard-UA; kein Feed, kein XML | Aktuell inkl. Wahab (Eid 2026-09-02), Blair (2026-09-01) | mittel (HTML-Scraping, Layoutabhängig) | nur House | https://clerk.house.gov/Members/ViewVacancies |
-| senate.gov `senators_cfm.xml` | 100 aktuelle Senatoren: Name, `party`, `state`, `class`, `bioguide_id`, Kontakt. Kein Start/Ende | keine Angabe (unbelegt) | 200, Standard-UA; `Last-Modified: 2026-11-18` | Enthält Armstrong (OK, ernannt 2026-03), Husted, Moody | niedrig (XML) | nur Senat | https://www.senate.gov/general/contact_information/senators_cfm.xml |
-| senate.gov „Senators Who Served/Appointed“, `cvc_member_data.xml` | unbekannt (nicht lesbar) | unbelegt | 403 auf `/senators/Senators_Appointed.htm`, `/legislative/Senators_Who_Served.htm`, `/legislative/LIS_MEMBER/cvc_member_data.xml` mit Standard-UA; nicht umgangen | unbelegt | – | nur Senat | die genannten URLs (403 am 2026-11-28) |
-| BioGuide (bioguide.congress.gov) | Biografie inkl. Dienstzeiten (Inhalt unbelegt) | unbelegt | 403 auf Startseite mit Standard-UA; nicht umgangen | unbelegt | – | beide | https://bioguide.congress.gov/ |
-| FMP | Lücke: Doku lehnt automatische Abrufe mit 403 ab, nicht umgangen; keine belegte Aussage zu Amtszeiten | – | – | – | – | – | – |
-
-#### Befunde zu Sonderfällen (legislators-yaml, Stand main 2026-11-22, gegen House-Clerk-Vakanzenliste geprüft)
-
-- **Unterjährige Enddaten sind real, nicht Termgrenzen.** Rücktritt: Waltz FL-06 `end 2025-01-20`, Green TN-07, Sherrill NJ-11 `2025-11-20`, Swalwell CA-14 `2026-04-14`, Gonzales TX-23 `2026-04-14`, Cherfilus-McCormick FL-20 `2026-04-21`. Tod: Turner TX-18, Grijalva AZ-07 `2025-03-13`, Connolly VA-11 `2025-05-21`, LaMalfa CA-01, Scott GA-13. Dem 119. Kongress steht damit je Person ein eigener Term mit Startdatum 2025-01-03.
-- **Datum weicht teils um 1 Tag von der Clerk-Angabe ab:** Turner (Clerk: 2025-03-05, yaml `2025-03-04`), Green (Clerk 2025-07-20, yaml `2025-07-21`), LaMalfa (Clerk 2026-01-06, yaml `2026-01-05`), Scott (Clerk 2026-04-22, yaml `2026-04-21`). Das Repo korrigiert solche Fälle nachträglich (Commits 2026-10-05 „Correct two House resignation dates that were one day off“). Eine Konvention (letzter Diensttag vs. Todestag) ist in der README nicht belegt; die README sagt nur „last date on which the legislator served“.
-- **Nachwahl-Sitze:** `start` = Eid, nicht Wahltag (README: „sworn in“). Passt zur Clerk-Liste: Gallagher CA-01 gewählt 2026-06-02, Eid 2026-06-10, yaml `2026-06-10`; Wahab 2026-09-02; Fuller GA-14 2026-04-14; Mejia NJ-11 2026-04-20; Menefee TX-18 2026-02-02; Van Epps TN-07 2025-12-04; Grijalva AZ-07 2025-11-12. Blair GA-13 yaml `2026-09-01` = Eid-Datum der Clerk-Liste; `how: special-election` ist nur bei Blair gesetzt, bei den übrigen Nachwahl-Mitgliedern fehlt `how` (README: „haphazardly“).
-- **Senat, ernannt:** Husted (OH) `start 2025-01-21`, `how: appointment`, `end-type: special-election`, `end 2026-12-15` als erwartetes Ende (Commit 2026-11-14: er verlor die Nachwahl, Ende wird noch verschoben). Moody (FL): Ernennungsterm endet `2026-11-03`, Folgeterm ab `2026-11-04` (`how: special-election`). Der Commit vermerkt selbst „Unclear if there's a swearing in date“, d. h. Beginn ist nicht der Eid. Armstrong (OK) ernannt `2026-03-24`, Vorgänger Mullin `end 2026-03-23` (Rücktritt, Mullin kein Kammerwechsel). Vance `end 2025-01-09`, Rubio `end 2025-01-20`.
-- **Kammerwechsel:** Banks, Curtis (rep bis 2025-01-03, dann sen `start 2025-01-03`); Kim NJ erscheint mit zwei Senatsterms (2024-12-09 bis 2025-01-03 und ab 2025-01-03). Kammer ergibt sich aus `terms[].type`.
-- **Parteiwechsel:** Kiley (CA-03): `party: Independent`, `party_affiliations` Republican bis `2026-03-08`, Independent (`caucus: Republican`) ab `2026-03-09`. Nur dieses Feld hält Wechsel innerhalb eines Terms fest. Congress.gov führt Partei nur je Kongress-Item (`partyCode`); `partyHistory` ist laut Doku vorhanden, Inhalt nicht geprüft.
-- **Aktualität:** Eid-Nachzug: Wahab Eid 2026-09-02, Commit „Rep. Wahab sworn in“ vom 2026-09-02 (am selben Tag; Commit-Datum aus der GitHub-API). Moody-Sieg (Wahl 2026-11-03) am 2026-11-14 eingepflegt. Abhängig von Freiwilligen; kein SLA belegt. Die Datei `legislators-current.yaml` enthält 539 Personen (Kongress-Mitglieder inkl. Delegierter, Stand main), historical 12.231.
-- **Clerk-`MemberData.xml`** enthält nur den derzeitigen Sitzinhaber je Sitz; für ausgeschiedene Mitglieder (Waltz, Greene, LaMalfa, Swalwell) kein Eintrag. Stand 2026-11-03: neue Mitglieder bis Blair vorhanden. Zwei vakante Sitze leer. Nur die Vakanzenseite listet Austritte und Eid-Daten, aber als HTML.
-- **Senat-XML** liefert weder Beginn noch Ende; ernannte Senatoren sind darin nicht gekennzeichnet.
-- **Congress.gov:** Doku nennt nur `startYear`/`endYear` je Kongress-Item, damit weder Austritts- noch Eid-Datum. Eintrag für unterjähriges Ausscheiden lässt sich nur als Jahr abbilden (Livecheck nicht möglich: DEMO_KEY auf 10/h begrenzt, erschöpft).
-
-#### Lücken
-
-- Congress.gov-API live gegen Sonderfälle (Mullin, Waltz, Wahab) nicht prüfbar ohne eigenen Key; Antwortform mit Datumsfeldern unbelegt.
-- senate.gov-Listen („Appointed“, „Who Served“, `cvc_member_data.xml`) und BioGuide: 403, Inhalt/Format unbelegt. Senat hat damit keine geprüfte amtliche Quelle für Start-/Enddaten.
-- FMP: Doku 403, Lücke.
-- Lizenz von Clerk, senate.gov, Congress.gov nicht ausdrücklich belegt; nur gemeinfrei als US-Bundeswerk anzunehmen.
-- Zeitliche Latenz von congress-legislators nur anhand weniger Commits geschätzt, keine systematische Auswertung.
-- Vorarbeit Nr. 6/7: Hinweis „Nur letzte Amtszeit je Person“ ist für den Prototyp-Importer relevant; yaml enthält aber alle Terms (siehe oben). Nr. 16 (Kongress 119 Start/Ende manuell) bleibt unberührt, `end 2027-01-03` steht in den Terms.
-
-#### Empfehlung (keine Entscheidung)
-
-**House:** `congress-legislators` (current + historical) als Hauptquelle für Terms mit Start, Ende, Distrikt, Partei und `party_affiliations`, gepinnt per Commit und regelmäßig aktualisiert. Abgleich gegen Clerk `ViewVacancies` (Eid- und Austrittsdaten, Wahl vs. Eid) bei Aktualisierung als Prüfung, nicht als Datenquelle (HTML). `MemberData.xml` kann als maschinenlesbare Gegenprobe für „wer sitzt heute auf welchem Sitz“ dienen (`sworn-date`). Ein-Tages-Abweichungen bei Enddaten einplanen (Regel: yaml `end` = Dienstende laut README).
-**Senat:** `congress-legislators` als einzige belegt brauchbare Quelle für Beginn/Ende/Ernennung (`how: appointment`, `end-type`). `senators_cfm.xml` nur als Gegenprobe der 100 aktuellen Sitze mit Partei, Klasse, bioguide. Erwartete Enddaten ernannter Senatoren (Husted) sind vorläufig und müssen nach der Nachwahl geprüft werden. Congress.gov nur ergänzend (Jahre) und erst nach Test mit eigenem Key.
-
-### Bereich 3: Ausschüsse und Unterausschüsse (Ticket #11)
-
-Stand der Prüfung: 2026-11-28, alle Abrufe mit `curl` und ehrlichem eigenem User-Agent (`Congresstracker-research/1.0`), ohne Browser-Kennung. Quellen, die ich nicht selbst belegen konnte, sind als „unbelegt“ markiert.
-
-#### Quellenübersicht
-
-| Quelle | Felder | Lizenz | Abruf heute | Aktualität | Parse-Aufwand | House/Senate | Belege |
-|---|---|---|---|---|---|---|---|
-| `unitedstates/congress-legislators`: `committees-current.yaml` | Je Ausschuss `type` (house/senate/joint), `name`, `thomas_id` (z. B. HSAG, SSAF), `house_committee_id`/`senate_committee_id`, `subcommittees[]` (`name`, `thomas_id` zweistellig), Adresse, Telefon, URL, `jurisdiction`. 230 Ausschüsse/Unterausschüsse im Membership-Index; 49 Ausschüsse (23 House, 21 Senate, 5 Joint) | CC0-1.0 (GitHub-Lizenzfeld `CC0-1.0`) | 200 (raw.githubusercontent.com und unitedstates.github.io, YAML/JSON) | Mit jedem Lauf von `committee_membership.py` (Metadaten werden dort aktualisiert) | Gering: YAML, stabile IDs; Unterausschuss-ID = Eltern-`thomas_id` + Sub-ID | Struktur beider Kammern und Joint in einem Format | [Repo-Lizenz](https://github.com/unitedstates/congress-legislators/blob/main/LICENSE), [README, Abschnitt Committees](https://github.com/unitedstates/congress-legislators/blob/main/README.md), [Datei](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/committees-current.yaml) |
-| `unitedstates/congress-legislators`: `committee-membership-current.yaml` (auch JSON/CSV) | Je Ausschuss-/Unterausschuss-ID Liste mit `name` (nur zum Debuggen), `bioguide`, `party` (nur `majority`/`minority`), `rank` (Position je Seite), `title` (Freitext, optional), bei Joint `chamber`. Keine Start-/Enddaten (0 Treffer für `start_date`/`source` in der Datei) | CC0-1.0 | 200; 3.919 Einträge | Commits an der Datei seit 2025-01-03: 30, u. a. 5 im Jan. 2025, 4 im Apr. 2026, zuletzt 2026-11-04 („Ran committee_membership.py“). Läuft manuell/unregelmäßig, kein festes Intervall belegt | Gering: Mapping ID → Liste. Titel müssen normalisiert werden | Gleiches Schema; Senate-Rang wird vom Skript nur gezählt (siehe Befunde) | [README Data Dictionary](https://github.com/unitedstates/congress-legislators/blob/main/README.md), [Datei](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/committee-membership-current.yaml), [Commit-Liste](https://github.com/unitedstates/congress-legislators/commits/main/committee-membership-current.yaml) |
-| `unitedstates/congress-legislators`: `committees-historical.yaml` | `type`, `name`, `thomas_id`, `house_committee_id`, `congresses[]`, teils `names{Kongress: Name}`, Unterausschüsse. 512 `thomas_id`-Einträge | CC0-1.0 | 200 | Nur „möglicherweise unvollständig“: enthält nur Ausschüsse mit zugewiesenen Gesetzen (THOMAS-Daten) | Gering | Nur Struktur, **keine Mitglieder** | [README Data Dictionary](https://github.com/unitedstates/congress-legislators/blob/main/README.md) (Abschnitt „Committees Data Dictionary“) |
-| Scraper `scripts/committee_membership.py` | Erzeugt die beiden Current-Dateien aus House Clerk `MemberData.xml` und senate.gov (`committee_memberships_{id}.htm/.xml`); Ausgabe überschreibt alles bis auf manuell gepflegte House-Mitglieder der Joint Committees | Code im selben CC0-Repo | Quellcode gelesen (347 Zeilen) | Läuft manuell (siehe oben) | Fehleranfällig: Senatoren werden über Staat + Nachname gesucht, Sonderfälle fest verdrahtet (NM/Lujan, SC/Graham) | House: bioguide direkt aus XML; Senate: Namensabgleich über `legislators-current` | [committee_membership.py](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/scripts/committee_membership.py) |
-| House Clerk `https://clerk.house.gov/xml/lists/MemberData.xml` | Je Mitglied `bioguideID`, `caucus`, `committee-assignments` mit `<committee comcode rank>` und `<subcommittee subcomcode rank [leadership]>`; Block `<committees>` mit `comcode`, `subcomcode`, Name, `<ratio>` Mehrheit/Minderheit, Raum, Telefon, Textfeld `com-header-text`. Kopf: `congress-num` 119, `session` 2, `majority` R, `publish-date` | Nicht ausdrücklich belegt; US-Regierungswerk, aber kein Nutzungshinweis geprüft (unbelegt) | 200, 557 KB, `text/xml`, ohne Schlüssel. `publish-date` heute: 3. Nov. 2026 | Wird vom Clerk fortgeschrieben (Datum im Kopf); Wechselrhythmus unbelegt | Mittel: Codes `comcode` vierstellig (`AG00`), Sub-Code `AG03`; Titel nur über `leadership` und Rang-1-Heuristik (siehe unten) | Nur House (inkl. House-Seite der Joint Committees) | Datei selbst: <https://clerk.house.gov/xml/lists/MemberData.xml>; Auswertung im [Scraper](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/scripts/committee_membership.py) |
-| House Clerk `scsoal.pdf` (Ausschuss-/Unterausschuss-Liste) | Namen, Mitglieder je Ausschuss als PDF | Unbelegt | `curl` 200, `application/pdf`, 298 KB | Datei wurde vom Clerk ersetzt (Vorarbeit: ältere Kopie weicht ab) | Hoch (PDF-Layout, Namensfehler laut Vorarbeit); Textextraktion nicht geprüft (kein Werkzeug im Lauf) | Nur House | <https://clerk.house.gov/committee_info/scsoal.pdf>; Vorarbeit `docs/uebernahme/datenherkunft.md` Nr. 10, 18 |
-| House Clerk Webseiten `https://clerk.house.gov/committees` und `/committees/{comcode}` | Link-Liste aller Ausschüsse/Unterausschüsse (z. B. `/committees/AG00`, `/AG03`). Seiteninhalt nicht ausgewertet | Unbelegt | 200 (`/committees`); `/committee_info/index.aspx` und `/xml/lists/` jeweils 404/403; `robots.txt` 404 | Unbelegt | Mittel (HTML) | Nur House | <https://clerk.house.gov/committees> |
-| senate.gov `committee_memberships_{code}.xml` | Laut Scraper je Mitglied `name/last`, `state`, `party`, `position` (Member, Ranking, Chairman, Vice Chairman, Ex Officio …); Unterausschüsse als Untereinträge | Unbelegt | **403 Access Denied** (Akamai) mit eigenem UA für `.xml`, `.htm`, `/committees/membership/` und `robots.txt`. Nicht umgangen | Unbelegt (Scraper holt die Seiten bei jedem Lauf) | Gering, falls erreichbar; keine bioguide-ID im XML, Zuordnung über Staat + Nachname | Nur Senate | Abruf-Ergebnis heute; Feldnutzung im [Scraper](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/scripts/committee_membership.py) |
-| Congress.gov API v3 `/committee` | Liste/Item: `systemCode` (z. B. `hspw00`, `ssaf13`), `name`, `chamber`, `type` (Standing, Select, Joint, Subcommittee …), `parent`, `subcommittees`, `updateDate`, `history[]` (`officialName`, `startDate`, `endDate`, `establishingAuthority`, z. B. „79 H.Res. 5“), Verweise auf Bills, Reports, Nominations. **Keine Mitglieder**: die Doku nennt kein Mitglieder-/Besetzungs-Element | Nutzung per api.data.gov-Schlüssel; Nutzungsbedingungen-Datei im Repo 404; Lizenz unbelegt | `curl` ohne Schlüssel: 403 `API_KEY_MISSING`. Mit Schlüssel nicht geprüft (kein Schlüssel angelegt) | Laufend (`updateDate`); Kongressstart-Verzug unbelegt | Gering (JSON/XML, OpenAPI) | Beide Kammern + Joint, ID mit Kammerbuchstabe | [CommitteeEndpoint.md](https://github.com/LibraryOfCongress/api.congress.gov/blob/main/Documentation/CommitteeEndpoint.md), [openapi.yaml](https://github.com/LibraryOfCongress/api.congress.gov/blob/main/Documentation/openapi.yaml) (Pfade `/committee…`), [MemberEndpoint.md](https://github.com/LibraryOfCongress/api.congress.gov/blob/main/Documentation/MemberEndpoint.md) (`leadership`, nicht Ausschüsse) |
-| FMP | Nicht geprüft | Unbelegt | Doku antwortet 403 auf automatischen Abruf (`site.financialmodelingprep.com/developer/docs`); nicht umgangen | – | – | – | Lücke |
-
-#### Befunde: Rollen-Kodierung
-
-- **Congress-legislators: Freitext, kein Enum.** Die README sagt ausdrücklich „not normalized, … be prepared to accept any string“ ([README](https://github.com/unitedstates/congress-legislators/blob/main/README.md)). Werte heute in der Membership-Datei (Zählung eigene Auswertung): `Chairman` 145, `Chair` 79, `Chairwoman` 4, `Cochairman` 1, `Vice Chair` 36, `Vice Chairman` 12, `Vice Chairwoman` 1, `Ranking Member` 219, `Ex Officio` 118. Genderformen und Synonyme müssen auf ein Enum (Chair, Vice Chair, Ranking Member, Ex Officio, Co-Chair) abgebildet werden.
-- **Ausschuss- vs. Unterausschuss-Ebene** ergibt sich nur aus der ID: Unterausschuss = Eltern-`thomas_id` + Zahl (z. B. `SSAF13`). Rollen sind darüber getrennt zuordenbar. Beispiel Senate: `Ex Officio` kommt 4-mal auf Ausschuss-Ebene und 114-mal auf Unterausschuss-Ebene vor; `Vice Chairman` im Senate nur auf Ausschuss-Ebene (3).
-- **Seite:** `party` ist nur `majority`/`minority` (README: „Committee work is divided strictly by party“), nicht die Parteizugehörigkeit. Die Partei des Mitglieds kommt aus Bereich 1/2. Mehrheit wird im Scraper aus dem Kopf von `MemberData.xml` (`majority` R) bzw. der Senate-XML abgeleitet.
-- **Rang:** Laut README „apparent rank … within his or her party“, aus der Reihenfolge der Webseiten; „essentially approximate“. In `MemberData.xml` ist `rank` je Seite bis 1 durchnummeriert (geprüft für `AG00`: D 1–24, R 1–29). Einzelne Einträge haben `rank=""` (Scraper würde daran scheitern; Verhalten dort nicht geprüft). Im Senate vergibt das Skript den Rang selbst als Zähler je Seite in XML-Reihenfolge ([Skript, `scrape_senate_member`](https://raw.githubusercontent.com/unitedstates/congress-legislators/main/scripts/committee_membership.py)), also keine amtliche Rangzahl.
-- **House-Titel sind teils abgeleitet:** `MemberData.xml` kodiert nur `leadership="Chair|Chairman|Chairwoman|Vice Chair|Vice Chairman|Vice Chairwoman"`; „Ranking Member“ steht nicht im XML, das Skript setzt es für Rang 1 der Minderheit (Kommentar „xml doesn’t contain ranking member titles“). **Ex officio** steht im House nur im Freitext `com-header-text` des Ausschusses („The chairman and ranking minority member are ex officio members of all subcommittees“), nicht pro Mitglied; die Datei enthält daher für House keine `Ex Officio`-Titel (0 in der Auswertung).
-- **Senate:** Titel aus `<position>` (Member, Ranking → „Ranking Member“, sonst unverändert). Damit sind Chairman, Vice Chairman, Ex Officio direkt vorhanden.
-- **Congress.gov** kodiert keine Mitgliederrollen am Ausschuss (nur `leadership` je Mitglied, das Kammerführung betrifft, Bereich 4).
-
-#### Befunde: Verlauf
-
-- `committee-membership-current.yaml` ist **nur aktueller Stand** (README: „current only“, Datei hält kein Start-/Enddatum). Verlauf ist nur über die Git-Historie der Datei rekonstruierbar (30 Commits seit 2025-01-03), also pro Commit-Zeitpunkt, nicht nach rechtlichem Datum. Wechsel zwischen zwei Commits sind nicht datierbar.
-- `MemberData.xml` hat nur den aktuellen Stand (`publish-date`), ebenfalls ohne Enddaten.
-- **Ausschuss-Struktur** hat Verlauf: `committees-historical.yaml` (Kongressliste je Ausschuss, nur Ausschüsse mit Gesetzen) und Congress.gov `history[]` mit Start-/Enddatum und `establishingAuthority`.
-- Ein **rechtliches Datum** der Mitgliedschaft (H.Res./S.Res.) liefert keine geprüfte Quelle. Die Congress.gov-Doku nennt es nur für die Gründung des Ausschusses. Das gehört zu Bereich 5.
-
-#### Lücken
-
-- senate.gov direkt: 403 für automatisierten Abruf (mit ehrlichem UA). Lizenz/Nutzungshinweis nicht ermittelbar; `robots.txt` ebenfalls 403.
-- Congress.gov API: Schlüssel nicht beantragt, daher keine Live-Antwort gesehen; Bedingungen/Lizenz unbelegt (Terms-Datei im Repo 404).
-- Clerk-Nutzungsbedingungen für `MemberData.xml` und `scsoal.pdf` unbelegt; Aktualisierungsrhythmus unbelegt.
-- Wie schnell Mitgliedswechsel (z. B. nach Rücktritt/Tod) in `MemberData.xml` erscheinen, wurde nicht gemessen. Im Repo sind Commits wie 2026-04-22 („Rep. Cherfilus-McCormick resigned, Rep. David Scott died“) und 2026-07-12 nur Hinweise auf manuelle Pflege.
-- Senate-Mapping über Staat + Nachname (kein bioguide im Senate-XML) ist ein Fehlerrisiko bei gleichen Nachnamen/Sonderzeichen.
-- FMP: Doku nicht abrufbar; ob FMP Ausschussdaten liefert, ist unbelegt.
-- Vorarbeit Nr. 11, 13, 19: Senate-XML 403 bestätigt; die dort genannten 200 mit `curl_cffi` wurden bewusst nicht wiederholt.
-
-#### Empfehlung (keine Entscheidung)
-
-**House:** `MemberData.xml` als amtliche Primärquelle direkt auslesen (kostenlos, ohne Schlüssel, bioguide-ID je Mitglied, `comcode`/`subcomcode`, Rang je Seite, `leadership`; Ranking-Member über Regel Rang 1 der Minderheit und Ex Officio über `com-header-text` selbst ableiten). Struktur und IDs zusätzlich gegen `committees-current.yaml` (CC0) abgleichen. `scsoal.pdf` nicht verwenden. Verlauf selbst führen (Snapshots mit Abrufdatum), rechtliches Datum aus Bereich 5.
-
-**Senate:** Mangels erlaubtem Direktabruf (403) zunächst `committee-membership-current.yaml` plus `committees-current.yaml` aus `congress-legislators` (CC0, bioguide-ID, `Chairman`/`Vice Chairman`/`Ex Officio`/`Ranking Member` direkt, Unterausschuss-Ebene getrennt) nutzen und Titel auf ein Enum normalisieren. Aktualität ist von Maintainern abhängig (30 Commits seit Jan. 2025); die Lücke bei unterjährigen Wechseln ist offen und wäre vor der Entscheidung mit einem Stichprobenvergleich gegen senate.gov (manuell im Browser) zu prüfen. Alternativ: Congress.gov-API nur für Struktur und Verlauf der Ausschüsse (`systemCode`, `history`), da sie keine Mitglieder liefert.
-
-**Beide Kammern:** Als stabile Ausschuss-ID `thomas_id` (congress-legislators) verwenden und `systemCode` (Congress.gov) als Querverweis mitführen; eine Zuordnung `thomas_id` ↔ `systemCode` wurde nicht geprüft (z. B. HSAG ↔ `hsag00`, unbelegt).
-
-### Bereich 4: Führungsrollen (House/Senate, ab 119. Kongress)
-
-Stand der Prüfung: 2026-11-28. Abruf per curl mit ehrlichem UA `Congresstracker-research/0.1` (Standard-curl-UA gleiches Ergebnis); keine Browser-Kennungen, keine Umgehung von Sperren.
-
-#### Quellen im Vergleich
-
-| Quelle | Abgedeckte Rollen | Felder | Lizenz | Abruf heute | Aktualität | Parse-Aufwand | House/Senate | Belege |
-|---|---|---|---|---|---|---|---|---|
-| unitedstates/congress-legislators `legislators-current.yaml` | Speaker, Pro tempore, Leader, Whip, Assistant Leader, Conference/Caucus Chair/Vice/Secretary, Policy Committee Chair, Senate Steering/Outreach/Strategic-Communications-Chair u. a. (33 Titel im Bestand, nur Parteispitzen, keine NRCC/DCCC/NRSC/DSCC, keine Gang of Eight als Rolle) | je Person `leadership_roles[]`: `title`, `chamber`, `start`, `end` (end fehlt = aktuell) | CC0 | 200, 1,08 MB, kein Schlüssel | 119. Kongress erst am 2025-09-09 nachgetragen (#1015, ca. 8 Monate nach Beginn); Gesamtdatei laufend gepflegt (letzter Commit 2026-11-14) | niedrig (YAML/JSON, ein Feld je Person); Titel sind Freitext, Titelmenge muss normalisiert werden | beide Kammern im selben Schema | README https://github.com/unitedstates/congress-legislators#leadership-roles ; Daten https://raw.githubusercontent.com/unitedstates/congress-legislators/main/legislators-current.yaml ; Lizenz https://github.com/unitedstates/congress-legislators/blob/main/LICENSE ; Historie per `git log` des Repos (Clone) |
-| Congress.gov API v3 `/member/{bioguideId}` | nur die auf Congress.gov geführten Leadership-Positionen (Beispiel der Doku: President Pro Tempore) | `leadership.item[]`: `type`, `congress`, `current`; **keine Start-/Enddaten** | laut API-Repo keine eigene Lizenzdatei (LICENSE.md/LICENSE: 404), Nutzungsbedingungen unbelegt; Rate-Limit 5.000/h | ohne Schlüssel 403 `API_KEY_MISSING` (Schlüssel kostenlos beantragbar, hier keiner vorhanden, Antwortinhalt daher **ungeprüft**) | laut Doku `current` kann sich unterjährig ändern; tatsächliche Aktualität unbelegt | niedrig (JSON/XML), aber ein Aufruf je Mitglied | Doku nennt Feld nur im Detail-Endpoint; Kammerunterschied unbelegt | https://github.com/LibraryOfCongress/api.congress.gov/blob/main/Documentation/MemberEndpoint.md ; https://github.com/LibraryOfCongress/api.congress.gov#rate-limit |
-| House Clerk `MemberData.xml` | **keine** Parteiführung; nur `leadership="Chair"/"Vice Chair"` bei Ausschuss-/Unterausschusszuweisungen | `committee-assignments` mit `rank`, `leadership`; Stammdaten inkl. `bioguideID`; ohne Daten je Rolle | Public Domain/Nutzungsbedingungen unbelegt (US-Regierungswerk, keine Lizenzaussage gefunden) | 200, 557 KB, kein Schlüssel | Stand `publish-date` 2026-11-03 | niedrig (XML) | nur House | https://clerk.house.gov/xml/lists/MemberData.xml (Header `last-modified` 2026-11-03) |
-| senate.gov `senators_cfm.xml` | nur 5 Rollen: Majority Leader, Majority Whip, Democratic Leader (Titel dort „Democratic Leader Chair of the Conference“), Democratic Whip, President Pro Tempore | `leadership_position` je Senator; `bioguide_id`, `last_updated`; **keine Daten** | unbelegt | 200, kein Schlüssel | `last_updated` 2026-11-18 | niedrig (XML), Titel uneinheitlich | nur Senate; Conference-/Policy-Ämter fehlen | https://www.senate.gov/general/contact_information/senators_cfm.xml |
-| senate.gov Leadership-Seite, `cvc_member_data.xml`, robots.txt | – | – | – | **403 Access Denied** (beide UAs); nicht umgangen | – | – | – | `https://www.senate.gov/senators/leadership.htm` u. a.; Lücke |
-| Bioguide (bioguide.congress.gov, JSON-Suche) | laut Seitenstruktur Biografie-Texte, Leadership-Positionen unbelegt | – | – | **403** (Bot-Schutz); nicht umgangen, Inhalt ungeprüft | – | – | – | https://bioguide.congress.gov/ |
-| house.gov/leadership (HTML) | Speaker, Majority/Minority Leader, Whips, Conference/Caucus Chair, Policy Chair, Caucus Vice Chair, Assistant Democratic Leader | nur Anzeigetext, keine Daten, kein Maschinenformat | unbelegt | 200 | aktuell (zeigt Obernolte als Policy Chair) | hoch (HTML-Scraping, Layout-abhängig) | nur House | https://www.house.gov/leadership |
-| speaker.gov | nicht tiefer geprüft (nur Speaker-Marketingseite, 200) | – | – | 200 | – | – | – | https://www.speaker.gov/ |
-| FMP | **nicht geprüft**: Doku lehnt automatische Abrufe mit 403 ab, nicht umgangen. Lücke: ob FMP Leadership-Rollen liefert, ist unbelegt | – | – | 403 | – | – | – | – |
-
-#### Stichprobenbefund (aktuell, 2026-11-28)
-
-| Rolle | congress-legislators | senate.gov XML | Clerk XML | house.gov HTML |
-|---|---|---|---|---|
-| Speaker Mike Johnson (seit 2023-10-25, neu ab 2025-01-03) | ja, start 2025-01-03 | n. a. | nein | ja |
-| Majority Leader Scalise / Whip Emmer / Minority Leader Jeffries / Whip Clark | ja | n. a. | nein | ja |
-| Senate Majority Leader Thune (start 2025-01-03) | ja | ja | n. a. | n. a. |
-| Majority Whip Barrasso, Minority Leader Schumer, Minority Whip Durbin | ja | ja | n. a. | n. a. |
-| President Pro Tempore Grassley | ja | ja | n. a. | n. a. |
-| House Republican Policy Chair | **Kevin Hern** (start 2025-01-03, kein end) | n. a. | nein | **Jay Obernolte** |
-
-- Abweichung House Policy Chair: congress-legislators und house.gov widersprechen sich. Welche Angabe stimmt und ab wann, ist aus Primärquellen hier nicht geklärt (unbelegt); Hinweis auf unterjährigen Wechsel, der im YAML fehlt oder nachhängt.
-- Vorgängerrollen (Ende 2025-01-03 bei Wechsel) sind in congress-legislators mit `end` sauber erfasst (z. B. Thune: Minority Whip bis 2025-01-03, dann Majority Leader).
-- Nachlauf: Ämter des 119. Kongresses kamen erst 2025-09-09 ins Repo; unterjährige Wechsel hängen vom Pflegeaufwand der Maintainer ab.
-
-#### Lücken (keine maschinenlesbare Quelle mit Beginn/Ende gefunden)
-
-- Campaign-Committee-Chairs (NRCC, DCCC, NRSC, DSCC): keine geprüfte Quelle; wären nur über Parteiseiten/FEC bzw. Presse belegbar (nicht untersucht).
-- Gang of Eight: keine Rolle als Datensatz; ableitbar aus Titeln (Leader/Whips/Speaker) plus Vorsitz/Ranking Member der Intelligence Committees (Clerk-Ausschussdaten, Senate-Ausschuss-XML wurde mit 403 abgewiesen).
-- Steering-Committee-Mitglieder (Leadership-Gremien) und Ämter unterhalb der Chairs: nicht enthalten; zudem sind House-Titel wie Assistant Speaker nur teilweise erfasst.
-- Congress.gov-Daten ohne Datum und ohne Prüfung mangels Schlüssel; Bioguide, FMP, senate.gov-Leadership-Seite nicht abrufbar.
-
-#### Empfehlung (keine Entscheidung)
-
-House: `legislators-current.yaml` (CC0) als Hauptquelle für Parteispitzen mit Start/Ende; Abgleich gegen house.gov/leadership als Plausibilitätsprüfung für unterjährige Wechsel (Beispiel Policy Chair). Ausschuss-Chairs aus Clerk-`MemberData.xml` ergänzen. Congress.gov-API optional als zweite Meinung, sobald Schlüssel vorhanden und Inhalt geprüft.
-
-Senate: ebenfalls `legislators-current.yaml` (deckt mehr Ämter ab als senate.gov); `senators_cfm.xml` als täglich aktueller Abgleich der fünf Kernrollen (Leader, Whips, Pro tempore), da Pflegeverzug im YAML möglich. NRSC/DSCC und Gang of Eight bleiben offen.
-
-Allgemein: Titel normalisieren (Freitext, z. B. „Democratic Leader Chair of the Conference“ beim Senat-XML), Lücken im Produkt als „nicht abgedeckt“ ausweisen statt zu raten.
-
-### Bereich 5: Rechtliches Datum von Wechseln (Ticket #11)
-
-Stand 2026-11-28. Abrufe mit curl, ehrlicher UA `Congresstracker-research/0.1 (research)`. Keine Browser-Kennung.
-Ausnahme: api.congress.gov wurde mit dem öffentlichen `DEMO_KEY` geprüft. Dessen Limit (10 Anfragen/h) war nach ca. 35 Aufrufen erschöpft (HTTP 429). Die Bill-Daten wurden deshalb über GovInfo Bulk gelesen. Für die Congress.gov-API gelten nur Doku-Belege.
-
-#### 1. Rechtliche Grundlage je Wechselart
-
-| Wechsel | House | Senate |
-|---|---|---|
-| Ausschussbesetzung | Standing Committees und ihre Vorsitzenden werden vom House gewählt. Die Listen kommen per H.Res. von der Mehrheits- bzw. Minderheitspartei nach Rule X cl. 5, sobald sie fertig sind. [House Rules and Manual 119](https://www.govinfo.gov/content/pkg/HMAN-119/pdf/HMAN-119.pdf) (Kommentar zu Rule X, Textstelle „standing committees and their respective chairs are elected by the House“). Der Wortlaut von Rule X cl. 5 wurde nicht separat geprüft. | Das Senate ernennt Vorsitzende und Mitglieder per Resolution. Auf Verlangen wird getrennt abgestimmt. Nachbesetzungen laufen ebenfalls per Resolution. [Standing Rules, Rule XXIV Abs. 1](https://www.govinfo.gov/content/pkg/CDOC-113sdoc18/pdf/CDOC-113sdoc18.pdf). Das ist der Wortlaut der 113. Fassung. Die aktuelle Fassung wurde nicht geprüft (unbelegt). Rule XXV regelt die Ausschüsse selbst. |
-| Ausscheiden aus Ausschuss | Rücktritt aus einem Ausschuss ist eine Privileges-of-the-House-Frage (Speaker Albert 1975, O'Neill 1977). [House Rules and Manual 119](https://www.govinfo.gov/content/pkg/HMAN-119/pdf/HMAN-119.pdf). Eine Pflicht zum Brief an den Speaker ist dort nicht belegt (unbelegt). Wirksamkeit ist nach meiner Lesart die Mitteilung auf dem Floor, d. h. das Record-Datum (Annahme). | Nachbesetzung per S.Res. (Rule XXIV Abs. 1, 4). Ein Rücktritt als Rechtsakt ist nicht belegt. |
-| Vorsitz / Ranking Member | Vorsitz wird mit der Besetzungs-H.Res. gewählt. Beispiel: H.Res. 38, „Ms. Foxx, Chair“ im Rules Committee. Ranking Member steht in der Minderheits-H.Res. Die Parteikonferenz entscheidet intern und ist nicht öffentlich maschinenlesbar. | Chair und Ranking Member stehen in der S.Res. („Mr. Boozman (Chair)“, S.Res. 16). |
-| Unterausschüsse | Die Ausschüsse besetzen sie selbst nach Committee Rules. Eine zentrale Veröffentlichung wurde nicht gefunden (unbelegt). Clerk-MemberData listet Unterausschuss-Zuordnungen mit Rang, aber ohne Datum. | Wie House: eigene Committee Rules. Eine zentrale maschinenlesbare Quelle wurde nicht gefunden (unbelegt). |
-| Amtszeit | Beginn mit der Vereidigung. Der Clerk führt `sworn-date` und `elected-date`. Ende bei Rücktritt, Tod oder Ablauf. Die Vacancies-Seite nennt „Resigned/Passed Away“ plus Datum und Nachfolge mit „Oath of Office on …“. | Die Amtszeit beginnt mit der Vereidigung und bei Ernennung durch den Gouverneur mit deren Datum. Ob das in einer Primärquelle maschinenlesbar steht, ist unbelegt. |
-| Führungsrolle | Speaker: Wahl per Roll Call. 119. Kongress: Roll Call 2 am 3.1.2025, Johnson (LA) 218, Jeffries 215. Das Datum steht in `action-date`. Floor Leader und Whip sind Parteiämter und erscheinen in keiner amtlichen Resolution (Parteikonferenz, unbelegt als Datenquelle). | Präsident pro tempore per S.Res. (S.Res. 3, Grassley, 119. Kongress). Die Parteiführung (Leader, Whip) ist Parteikonferenzwahl, ohne amtliche Quelle (unbelegt). |
-
-#### 2. Quellen im Vergleich
-
-| Quelle | liefert Datum für | Felder | Lizenz | Abruf heute | Verzögerung | Parse-Aufwand |
-|---|---|---|---|---|---|---|
-| GovInfo Bulk BILLSTATUS (`/bulkdata/BILLSTATUS/119/hres/BILLSTATUS-119hres38.xml`) | Annahmedatum von H.Res./S.Res. (Floor-Aktion „agreed to“) | `actions/item`: `actionDate`, `actionTime` (nur House), `text`, `actionCode` (H37100 = „On agreeing to the resolution“, 8000/17000 = Passed in House/Senate), Quelle der Aktion; `sponsors/bioguideId`; `textVersions` mit URL | Public Domain (17 U.S.C. §105, vermerkt in den XML-Metadaten der Bills) | HTTP 200 ohne Key, geprüft | Datei-`updateDate` 2025-01-22, Last-Modified 2026-09-28 (Batch-Neugenerierung). Tagesaktualität nicht belegt | gering (XML), Aktion über `actionCode`/Text erkennen |
-| GovInfo Bulk BILLS (`/bulkdata/BILLS/119/1/hres/BILLS-119hres38eh.xml`, `.../sres/BILLS-119sres16ats.xml`) | Text der Resolution (gewählte Personen, Ausschüsse) | `committee-appointment-paragraph` mit `header` (Ausschussname) und `text` (Namensliste); `dc:date`; `action-date` | Public Domain | HTTP 200 ohne Key, geprüft. Verzeichnislisting nur als HTML-Seite, Dateien per bekanntem Namen | Version „eh“/„ats“ erst nach Annahme und Druck (Verzögerung unbelegt) | mittel bis hoch: nur Nachnamen, siehe Beispiel |
-| Congress.gov API v3 (`/bill/119/hres/{n}`, `/actions`, `/text`, `/committee`, `/member`, `/congressional-record`, `/daily-congressional-record`, `/house-roll-call-vote`) | wie BILLSTATUS (Daten stammen aus denselben Kammer-Lieferungen); Mitglieder-Amtszeiten nur als Jahr (`startYear`/`endYear`) | siehe [Doku-Repo](https://github.com/LibraryOfCongress/api.congress.gov/tree/main/Documentation) (u. a. CommitteeEndpoint, MemberEndpoint, HouseRollCallVoteEndpoint); Committee-Endpoint nennt Namen, `systemCode`, Eltern-Ausschuss, keine Mitglieder-Zuordnung (in der Doku nicht gefunden) | Doku-Repo ohne Lizenzdatei laut GitHub-API; Nutzungsbedingungen unbelegt | Key nötig, kostenlos; 5.000 Anfragen/h ([README](https://github.com/LibraryOfCongress/api.congress.gov)). Mit DEMO_KEY 10/h, erschöpft | Chambers liefern an Congress.gov, Fehlermeldung über Congress.gov (README); Latenz unbelegt | gering (JSON) |
-| GovInfo API / Bulk CREC | Congressional Record als Beleg (Seite, Rücktrittsmitteilungen) | `api.govinfo.gov/published/...`, Key nötig (api.data.gov, 36.000/h, [usgpo/api](https://github.com/usgpo/api)). CREC-HTML-Seite per `govinfo.gov/content/pkg/CREC-2025-01-14/...` HTTP 200 | Public Domain (Annahme für GPO-Daten; im Record nicht separat geprüft) | Seiten ohne Key abrufbar; `/bulkdata/CREC` 404 (kein Bulk-Verzeichnis, nur API) | Daily Edition am Folgetag (unbelegt) | hoch: Freitext, kein Schema für Rücktritte |
-| Clerk Roll-Call-XML (`clerk.house.gov/evs/2025/roll002.xml`) | Speakerwahl, jede Abstimmung | `action-date` (Format `3-Jan-2025`), `action-time`, `vote-question`, `candidate`/`candidate-total`; Wähler mit `name-id` = BioGuide | Public Domain (Regierungsdokument, nicht separat belegt) | HTTP 200, UA nicht gesperrt | zeitnah (nicht gemessen) | gering |
-| Clerk MemberData (`clerk.house.gov/xml/lists/MemberData.xml`) | Vereidigung/Wahltag je Mitglied; Ausschusszuordnung aktuell | `bioguideID`, `elected-date`, `sworn-date`, `committee-assignments` (`comcode`, `rank`, `leadership`) ohne Datum | wie oben | HTTP 200, `publish-date` 2026-11-03 | Stand des Veröffentlichungsdatums, nicht tagesgenau | gering |
-| Clerk Vacancies (`clerk.house.gov/Members/ViewVacancies`) | Rücktritt/Tod mit Datum, Nachfolger, „Oath of Office“-Datum | nur HTML (Text), pro Sitz: Grund + Datum, Nachfolger + Datum | wie oben | HTTP 200, HTML-Scraping | aktuell (Eintrag 2026-04-22 vorhanden) | mittel (HTML) |
-| Clerk Floor Summary | nicht prüfbar: `clerk.house.gov/floorsummary/floor-summary.xml` liefert 301 auf `/floor/floor-summary.xml` (404). Quelle nicht belegt | – | – | – | – | – |
-| senate.gov (Committee Assignments, Roll-Call-Listen) | – | – | – | HTTP 403 auf Standard-UA und auf `robots.txt`. Nicht umgangen. Nutzbarkeit für Automatisierung heute unbelegt | – | – |
-| `unitedstates/congress-legislators` (CC0) | Beginn Amtszeit: `terms[].start` = Vereidigung, wenn bekannt, sonst Terminbeginn ([README](https://github.com/unitedstates/congress-legislators)); `end` = Ende | `committee-membership-current.yaml`: `name`, `party`, `rank`, `title`, `bioguide`, **kein** Start-/Enddatum (0 Treffer auf „date“/„start“). Nur aktuell. `committees-historical` nur Ausschüsse, nicht Mitglieder | CC0 1.0 | HTTP 200 auf raw.githubusercontent.com | Pflege durch Freiwillige, Aktualität unbelegt | gering |
-| `unitedstates/congress` (CC0, Scraper) | Bill-/Vote-Daten, kein Ausschussmitglieder-Datum (nicht belegt, nur Repo-Lizenz geprüft) | – | CC0 1.0 | Scraper-Repo | – | – |
-
-#### 3. Konkretes Beispiel 119. Kongress
-
-**House: H.Res. 38 „Electing Members to certain standing committees“ (Engrossed 2025-01-14)**
-- Text: `https://www.govinfo.gov/bulkdata/BILLS/119/1/hres/BILLS-119hres38eh.xml`. Je Ausschuss ein `<committee-appointment-paragraph>` mit `<header>Committee on Rules:</header>` und `<text>Ms. Foxx, Chair, Mrs. Fischbach, …</text>`. Der Nachname trägt das Anredepräfix (Ms./Mr.), bei Namensgleichheit den Staat („Mr. Wilson of South Carolina“). Positionshinweise wie „(to rank immediately after Mr. Strong)“ und „Chair“ stehen im Fließtext.
-- Es gibt keine BioGuide-IDs im Text. Für die Zuordnung braucht man MemberData (Clerk, `formal-name` = „Mr. Begich“) oder legislators-current (`last`), und danach Auflösung der Namensgleichheit „of State“.
-- Datum: `BILLSTATUS-119hres38.xml`: Aktion `H37100` „On agreeing to the resolution Agreed to without objection. (text: CR H125)“, `actionDate` 2025-01-14, `actionTime` 12:11:47. Das ist das rechtliche Datum der Wahl in den Ausschuss. Die Seitenangabe im Record (CR H125) ist der Beleg.
-- Kein Parsing nötig für das Datum, Parsing nötig für die Mitgliederliste.
-
-**Senate: S.Res. 16 „To constitute the majority party's membership on certain committees for the 119th Congress“ (2025-01-07)**
-- Text: `https://www.govinfo.gov/bulkdata/BILLS/119/1/sres/BILLS-119sres16ats.xml` (Version `ats`, `is` liefert 404). Gleiche Struktur wie House: `committee-appointment-paragraph`, Namen mit Präfix, „(Chair)“ im Text. Die Liste enthält Platzhalter `_______`: Der Text bildet nicht jede Besetzung ab.
-- Datum: `BILLSTATUS-119sres16.xml`: „Submitted in the Senate, considered, and agreed to without amendment by Unanimous Consent“, `actionDate` 2025-01-07, keine `actionTime`. Antragsteller `T000250` (Thune).
-- Minderheit: S.Res. 17 (gleiche Form). Weitere Besetzungen: S.Res. 26, 38 (gleicher Titel, Nachträge).
-
-#### 4. Lücken (Handeintrag oder Annahme)
-
-- Unterausschuss-Mitgliedschaften mit Datum: keine amtliche Quelle gefunden, nur aktuelle Zuordnung ohne Datum (MemberData). Handeintrag oder Beobachtung über Snapshot-Diffs (Datum = Erstbeobachtung, nicht rechtlich).
-- Ausschussrücktritt im House: Datum nur im Congressional Record (Freitext). Ob Congress.gov dafür eine Aktion führt, ist unbelegt.
-- Ranking Members und Parteiämter (Leader, Whip): Wahl in der Parteikonferenz, keine amtliche Quelle. Handeintrag mit Beleg (Pressemitteilung).
-- Senat-Amtszeitbeginn (Vereidigung, Gouverneurs-Ernennung): kein maschinenlesbares Datum gefunden. Offizielle Senate-Seiten waren heute per curl nicht erreichbar (403).
-- Namensauflösung: Resolutionen nennen nur Nachnamen, keine BioGuide-IDs.
-- Auswahlen mit Platzhaltern (`_______`) und Versionen ohne Text (vorläufig) benötigen manuelle Prüfung.
-
-#### 5. Empfehlung (keine Entscheidung)
-
-**House:** Rechtliches Datum der Ausschusswahl aus BILLSTATUS (Aktion „On agreeing to the resolution“, `actionCode H37100` bzw. 8000) der H.Res. mit Titel „Electing Members …“, Mitgliederliste aus BILLS-XML (`committee-appointment-paragraph`) mit Namensauflösung gegen Clerk-MemberData bzw. congress-legislators. Amtszeitbeginn aus `sworn-date` (MemberData) bzw. Vacancies-Seite (Ende, Nachfolger-Eid). Speakerwahl aus Roll-Call-XML. Rücktritte aus Ausschüssen und Unterausschüsse als Handeintrag oder Record-Prüfung. Alles ohne Key über GovInfo/Clerk abrufbar. Die Congress.gov-API nur als bequemere Alternative, mit Key.
-
-**Senate:** Datum der Ausschussbesetzung aus BILLSTATUS der S.Res. („agreed to“, nur Tagesgenauigkeit), Mitglieder aus BILLS-XML (`ats`), mit Platzhalter-Prüfung. Amtszeitbeginn aus congress-legislators `terms.start` (Vereidigung, wenn bekannt), sonst Handeintrag. Parteiämter und Unterausschüsse als Handeintrag. senate.gov selbst ist per curl heute 403 und daher keine Basis, bis das geklärt ist.
+| **BioGuide-ID und Stammdaten** | ✅ congress-legislators; zur Kontrolle ✅ Clerk `MemberData.xml` | ✅ congress-legislators; zur Kontrolle ✅ `senators_cfm.xml` |
+| **Amtszeiten** (auch Rücktritt, Tod, Nachwahl) | ✅ congress-legislators mit Tagesdatum; Kontrolle über die Clerk-Liste Vacancies | ✅ congress-legislators; amtlich gibt es nichts mit Datum |
+| **Ausschüsse, Rolle, Seite, Rang** | ✅ Clerk `MemberData.xml` (amtlich); „Ranking Member“ wird aus Rang 1 der Minderheit abgeleitet | ⚠️ nur congress-legislators, weil senate.gov sperrt; der Rang ist nur aus der Reihenfolge gezählt |
+| **Führungsrollen** | ⚠️ congress-legislators mit Beginn und Ende, aber teils verspätet (119. Kongress erst nach 8 Monaten eingetragen) | ⚠️ wie House; `senators_cfm.xml` kontrolliert 5 Kernrollen |
+| **Rechtliches Datum** | ⚠️ Ausschusswahl über GovInfo (Datum des Beschlusses; Namen ohne ID, müssen zugeordnet werden); ✅ Eid über Clerk; ✋ Unterausschüsse, Rücktritte aus Ausschüssen, Parteiämter | ⚠️ Ausschusswahl über GovInfo; ✋ Amtsbeginn, Unterausschüsse, Parteiämter |
+| **Verbindung zu den FMP-Trades** | ⚠️ unbelegt, ein Probeaufruf von „House Trades By ID“ steht aus | ✅ FMP liefert die BioGuide-ID (`senateID: "M001242"` laut FMP-Doku) |
+
+Kosten: Alle Quellen außer FMP sind kostenlos.
+
+## 4. Wichtige Einschränkungen
+
+- **congress-legislators ist kein amtlicher Dienst.** Wechsel kommen meist nach Tagen, manchmal nach Monaten. Enddaten weichen gelegentlich um einen Tag vom Clerk ab.
+- **Ausschussmitgliedschaften haben in keiner Quelle ein Datum.** Alle Listen zeigen nur den heutigen Stand. Den Verlauf muss v2 selbst führen: Abrufe vergleichen und das rechtliche Datum aus den Beschlüssen (GovInfo) oder von Hand ergänzen.
+- **Widersprüche kommen vor.** Beispiel: Den Policy Chair der Republikaner im House führt congress-legislators als Kevin Hern, house.gov als Jay Obernolte.
+- **Keine Quelle gibt es** für die Leiter der Wahlkampfkomitees der Parteien (NRCC, DCCC, NRSC, DSCC) und für die „Gang of Eight“ (die acht Mitglieder, die über Geheimdienstangelegenheiten informiert werden). Die Gang of Eight lässt sich aber aus Führungsrollen und Geheimdienstausschüssen ableiten.
