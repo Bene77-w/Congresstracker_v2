@@ -1,0 +1,9 @@
+# Architekturentscheidungen
+
+## Politikerprofile speichern Änderungen, Zeiträume werden berechnet
+
+Fortgeschriebene Zeiträume erzeugten im Prototyp Fehler, wenn Abgleich und Handkorrektur nacheinander denselben Zeitraum änderten. Die Profil-JSONs speichern deshalb nur Änderungen je Quellstand, Korrekturen liegen getrennt als Zeitfenster, und Zeiträume entstehen erst beim Lesen. Folge: Ein Rebuild spielt alle Quellstände neu ab und muss dasselbe Ergebnis liefern ([Ticket](https://github.com/Bene77-w/Congresstracker_v2/issues/12)).
+
+## Quelle ist das YAML in congress-legislators `main`, nicht das JSON in `gh-pages`
+
+Das JSON in `gh-pages` wird per CI gebaut und hat Lücken (seit 2025 fehlen 4 von 33 Ständen der Mitgliedschaften und 28 von 80 der Mitglieder). Das Skript liest daher das YAML aus `main` über eine lokale Git-Kopie und verarbeitet jeden Commit; eigene Dateien bleiben JSON.
