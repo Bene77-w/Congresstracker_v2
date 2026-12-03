@@ -7,3 +7,11 @@ Fortgeschriebene Zeiträume erzeugten im Prototyp Fehler, wenn Abgleich und Hand
 ## Quelle ist das YAML in congress-legislators `main`, nicht das JSON in `gh-pages`
 
 Das JSON in `gh-pages` wird per CI gebaut und hat Lücken (seit 2025 fehlen 4 von 33 Ständen der Mitgliedschaften und 28 von 80 der Mitglieder). Das Skript liest daher das YAML aus `main` über eine lokale Git-Kopie und verarbeitet jeden Commit; eigene Dateien bleiben JSON.
+
+## FMP-Antworten werden unverändert gespeichert, alles andere daraus berechnet
+
+FMP liefert keine Historie zurückliegender Stände, und ein erneuter Abruf ergibt nicht zwingend dasselbe Ergebnis. Jede Antwort wird deshalb mit Abrufdatum unverändert abgelegt, und ein Rebuild arbeitet nur damit ([Ticket](https://github.com/Bene77-w/Congresstracker_v2/issues/5)).
+
+## Trade-ID ist ein Hash über Meldung, Zeile und laufende Nummer
+
+FMP vergibt keine Trade-ID, und gleiche Käufe am selben Tag stehen als identische Zeilen in derselben Meldung. Die ID ist deshalb ein Hash über `link`, alle Felder der Zeile und eine laufende Nummer für identische Zeilen, damit sie eindeutig ist und bei jedem Abruf gleich bleibt ([Ticket](https://github.com/Bene77-w/Congresstracker_v2/issues/5)).
