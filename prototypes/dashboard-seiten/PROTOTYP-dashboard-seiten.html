@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYP – Seiten des Dashboards</title>
+<!--
+  PROTOTYP, Wegwerf-Code. Entscheidungsticket „Seiten des Dashboards“ (#6), Karte #1.
+  Drei strukturell verschiedene Varianten des ganzen Dashboards von Release 1,
+  umschaltbar über ?variant=A|B|C und die Leiste unten (Pfeiltasten ← →).
+  Seiten in jeder Variante: Start, Trades (Liste mit Filtern), Trade-Detail, Abgeordnete + Profil,
+  Wertpapier, Ausschuss, Meldungen. Kurschart mit Rendite ab Handelsdatum (30/90/180 Tage, gegen SPY).
+  Alle Daten erfunden (data.js). Start: Datei im Browser öffnen, kein Server nötig.
+-->
+<style>
+  #proto-switcher { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 99999;
+    display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: 999px;
+    background: #111; color: #fff; font: 600 13px/1 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+  #proto-switcher button { all: unset; cursor: pointer; padding: 6px 10px; border-radius: 999px; }
+  #proto-switcher button:hover, #proto-switcher button:focus-visible { background: #333; outline: 2px solid #fbbf24; }
+  #proto-switcher .label { padding: 0 8px; white-space: nowrap; }
+  #proto-switcher .tag { color: #fbbf24; font-weight: 700; margin-right: 6px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="data.js"></script>
+<script>window.VARIANTS = {};</script>
+<script src="variant-a.js"></script>
+<script src="variant-b.js"></script>
+<script src="variant-c.js"></script>
+<script>
+(function () {
+  const keys = Object.keys(window.VARIANTS).sort();
+  const params = new URLSearchParams(location.search);
+  let current = keys.includes(params.get('variant')) ? params.get('variant') : keys[0];
+  const app = document.getElementById('app');
+
+  function render() {
+    app.replaceChildren();
+    document.body.removeAttribute('style'); document.body.className = '';
+    const v = window.VARIANTS[current];
+    if (!v) { app.textContent = 'Variante fehlt: ' + current; return; }
+    v.render(app, CT.parseRoute());
+    label.innerHTML = `<span class="tag">PROTOTYP</span>${current} (${CT.esc(v.name)})`;
+  }
+  function setVariant(k) {
+    current = k;
+    const p = new URLSearchParams(location.search); p.set('variant', k);
+    history.replaceState(null, '', '?' + p + location.hash);
+    // Variante darf eigene Styles mitbringen; alte entfernen
+    document.querySelectorAll('style[data-variant]').forEach((s) => s.remove());
+    render(); window.scrollTo(0, 0);
+  }
+  const step = (d) => setVariant(keys[(keys.indexOf(current) + d + keys.length) % keys.length]);
+
+  const bar = document.createElement('nav');
+  bar.id = 'proto-switcher'; bar.setAttribute('aria-label', 'Prototyp-Variante wechseln');
+  bar.innerHTML = '<button type="button" aria-label="Vorherige Variante">←</button><span class="label" aria-live="polite"></span><button type="button" aria-label="Nächste Variante">→</button>';
+  const [prev, label, next] = bar.children;
+  prev.onclick = () => step(-1); next.onclick = () => step(1);
+  document.body.appendChild(bar);
+  addEventListener('keydown', (e) => {
+    const t = e.target;
+    if (t.closest && t.closest('input, textarea, select, [contenteditable]')) return;
+    if (e.key === 'ArrowLeft' && !e.metaKey && !e.ctrlKey) step(-1);
+    if (e.key === 'ArrowRight' && !e.metaKey && !e.ctrlKey) step(1);
+  });
+  addEventListener('hashchange', render);
+  setVariant(current);
+})();
+</script>
+</body>
+</html>
