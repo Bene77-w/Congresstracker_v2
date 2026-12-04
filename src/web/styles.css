@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+/*
+ * Design-Tokens (Spec #20, Variante D): warme Sand- und Steintöne, Akzent Blau,
+ * Grundschrift 15,5 px, Tabellen mindestens 14 px. Die Standardpalette von Tailwind ist
+ * abgeschaltet, damit nur diese Tokens verwendet werden können.
+ */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-canvas: #f4efe8;
+  --color-surface: #fffdf9;
+  --color-surface-muted: #f9f5ee;
+  --color-sidebar: #ece4d6;
+  --color-sidebar-hover: #e3d9c8;
+  --color-line: #e3dacb;
+  --color-line-subtle: #eee7db;
+  --color-control-line: #cfc5b5;
+
+  --color-ink: #2b2622;
+  --color-ink-muted: #524b43;
+  --color-ink-subtle: #625a50;
+
+  --color-accent: #1f5fd1;
+  --color-accent-strong: #174aa6;
+  --color-accent-soft: #e8effc;
+  --color-accent-softer: #d4e2f8;
+  --color-on-accent: #ffffff;
+
+  --color-buy: #13693a;
+  --color-buy-soft: #e3f1e8;
+  --color-sell: #b03a1e;
+  --color-sell-soft: #fbe8e0;
+  --color-warn: #6a4300;
+  --color-warn-soft: #f4dfae;
+  --color-danger: #b42318;
+  --color-danger-soft: #fbe4e1;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-base: 0.96875rem;
+  --text-base--line-height: 1.55;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+
+  --shadow-card: 0 1px 2px rgb(80 58 28 / 0.08), 0 1px 3px rgb(80 58 28 / 0.05);
+}
+
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+  }
+  body {
+    @apply bg-canvas font-sans text-base text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}

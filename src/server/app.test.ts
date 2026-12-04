@@ -1,0 +1,602 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeAll, describe, expect, test } from "vitest";
+import type {
+  Committee,
+  CommitteeDetail,
+  CommitteeSummary,
+  MemberDetail,
+  MemberSummary,
+  OperationsStatus,
+  Problem,
+  PtrFiling,
+  SecurityDetail,
+  Trade,
+  TradeContext,
+  TradeDetail,
+} from "../shared/api.ts";
+import type { ProfileValue } from "../shared/legislators.ts";
+import { dataLayout } from "../shared/paths.ts";
+import type { SavedFilter } from "../shared/trade-filter.ts";
+import { appendJobStatus } from "../storage/job-status.ts";
+import { publishReadCopy } from "../storage/read-copy.ts";
+import { type AppOptions, createApp } from "./app.ts";
+
+const NO_PRICES = { series: new Map(), changes: new Map() };
+
+let webRoot: string;
+const image = { tag: "main", sha: "abc123" };
+const newDataRoot = () => mkdtempSync(join(tmpdir(), "ct-data-"));
+const NOW = new Date("2026-12-04T08:00:00Z");
+const app = (dataRoot = newDataRoot(), options: Partial<AppOptions> = {}) =>
+  createApp({ webRoot, dataRoot, userId: "ich", image, now: () => NOW, ...options });
+
+beforeAll(() => {
+  webRoot = mkdtempSync(join(tmpdir(), "ct-web-"));
+  writeFileSync(join(webRoot, "index.html"), "<!doctype html><title>SPA</title>");
+  mkdirSync(join(webRoot, "assets"));
+  writeFileSync(join(webRoot, "assets", "app.js"), "console.log('app')");
+});
+
+describe("Dashboard-Server", () => {
+  test("liefert die SPA unter der Wurzel aus", async () => {
+    const res = await app().request("/");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("<title>SPA</title>");
+  });
+
+  test("liefert unbekannte Seitenpfade als SPA aus, damit Direktlinks funktionieren", async () => {
+    const res = await app().request("/abgeordnete/X000001?tab=trades");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(await res.text()).toContain("<title>SPA</title>");
+  });
+
+  test("liefert statische Dateien der SPA aus", async () => {
+    const res = await app().request("/assets/app.js");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("console.log('app')");
+  });
+
+  test("antwortet auf unbekannte API-Pfade mit 404 als JSON", async () => {
+    const res = await app().request("/api/gibt-es-nicht");
+    expect(res.status).toBe(404);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(await res.json()).toEqual({ fehler: "Unbekannter API-Pfad: /api/gibt-es-nicht" });
+  });
+
+  test("liefert fehlende statische Dateien nicht als SPA aus", async () => {
+    const res = await app().request("/assets/fehlt.js");
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("Betriebsstatus", () => {
+  test("ohne Joblauf gibt es keinen vollständigen Abruf und keine Lesekopie", async () => {
+    const res = await app().request("/api/status");
+    expect(await res.json()).toEqual({
+      lastCompleteFetch: null,
+      fetchOverdue: false,
+      readCopy: { state: "missing" },
+      image,
+    } satisfies OperationsStatus);
+  });
+
+  test("der letzte vollständige Abruf ist das Ende des letzten Laufs mit vollständigen Trade-Abrufen", async () => {
+    const dataRoot = mkdtempSync(join(tmpdir(), "ct-data-"));
+    const run = (ende: string, senateComplete: boolean) => ({
+      typ: "joblauf" as const,
+      lauf: ende,
+      art: "taeglich" as const,
+      beginn: ende,
+      ende,
+      abrufe: {
+        house: { vollstaendig: true, zeitgrenze: "2026-11-01", grund: "zeitgrenze erreicht" },
+        senate: { vollstaendig: senateComplete, zeitgrenze: "2026-11-01", grund: "seite fehlgeschlagen" },
+      },
+      lesekopie: "neu gebaut" as const,
+      meldungen: [],
+    });
+    appendJobStatus(dataLayout(dataRoot).jobStatus, run("2026-12-02T06:10:00.000Z", true));
+    appendJobStatus(dataLayout(dataRoot).jobStatus, run("2026-12-03T06:10:00.000Z", false));
+
+    const status = (await (await app(dataRoot).request("/api/status")).json()) as OperationsStatus;
+    expect(status.lastCompleteFetch).toBe("2026-12-02T06:10:00.000Z");
+    expect(status.fetchOverdue).toBe(false);
+
+    // 168 Stunden nach dem letzten vollständigen Abruf: rote Anzeige und eine Meldung.
+    const later = app(dataRoot, { now: () => new Date("2026-12-09T06:10:01Z") });
+    expect(((await (await later.request("/api/status")).json()) as OperationsStatus).fetchOverdue).toBe(true);
+    const problems = (await (await later.request("/api/meldungen")).json()) as Problem[];
+    expect(problems.map((p) => p.schluessel)).toEqual(["abruf-ueberfaellig:2026-12-02T06:10:00.000Z"]);
+  });
+});
+
+describe("Meldungen", () => {
+  test("vereint Job-Status und Lesekopie, jede Meldung einmal, neueste zuerst", async () => {
+    const dataRoot = newDataRoot();
+    const problem = (schluessel: string, zeitpunkt: string): Problem => ({
+      schluessel,
+      zeitpunkt,
+      titel: schluessel,
+      text: "",
+    });
+    const run = (lauf: string, meldungen: Problem[]) => ({
+      typ: "joblauf" as const,
+      lauf,
+      art: "taeglich" as const,
+      beginn: lauf,
+      ende: lauf,
+      abrufe: {},
+      lesekopie: "fehlgeschlagen" as const,
+      meldungen,
+    });
+    appendJobStatus(dataLayout(dataRoot).jobStatus, run("1", [problem("neubau:1", "2026-12-01T06:00:00Z")]));
+    appendJobStatus(dataLayout(dataRoot).jobStatus, run("2", [problem("neubau:2", "2026-12-03T06:00:00Z")]));
+    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
+      builtAt: "2026-12-03T06:00:00Z",
+      members: [],
+      committees: [],
+      memberships: [],
+      trades: [],
+      problems: [problem("neues-feld:x", "2026-12-02T06:00:00Z")],
+      prices: NO_PRICES,
+      classifications: new Map(),
+    });
+
+    const problems = (await (await app(dataRoot).request("/api/meldungen")).json()) as Problem[];
+    expect(problems.map((p) => p.schluessel)).toEqual(["neubau:2", "neues-feld:x", "neubau:1"]);
+  });
+});
+
+describe("PTR-Meldungen", () => {
+  test("ohne Lesekopie antwortet die API mit 503 und einem klaren Hinweis", async () => {
+    const res = await app().request("/api/ptr-meldungen");
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      fehler: "Noch keine Lesekopie vorhanden. Sie entsteht beim ersten Joblauf.",
+    });
+  });
+
+  test("liefert die PTR-Meldungen der Lesekopie samt Trades", async () => {
+    const dataRoot = mkdtempSync(join(tmpdir(), "ct-data-"));
+    const trade = {
+      tradeId: "t1",
+      ptrId: "p1",
+      chamber: "senate",
+      link: "https://example.org/ptr/p1/",
+      symbol: "ACME",
+      senateID: "X000001",
+      disclosureDate: "2026-11-20",
+      lastName: "Muster",
+    } as Trade;
+    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
+      builtAt: "2026-12-04T06:05:00Z",
+      members: [],
+      committees: [],
+      memberships: [],
+      trades: [trade],
+      problems: [],
+      prices: NO_PRICES,
+      classifications: new Map(),
+    });
+
+    const filings = (await (await app(dataRoot).request("/api/ptr-meldungen")).json()) as PtrFiling[];
+    expect(filings).toHaveLength(1);
+    expect(filings[0]).toMatchObject({
+      ptrId: "p1",
+      chamber: "senate",
+      disclosureDate: "2026-11-20",
+      lastName: "Muster",
+    });
+    expect(filings[0]?.trades.map((t) => t.symbol)).toEqual(["ACME"]);
+  });
+
+  describe("Gelesen-Status", () => {
+    const A = "aaaaaaaaaaaaaaaa";
+    const B = "bbbbbbbbbbbbbbbb";
+    const setRead = (server: ReturnType<typeof app>, body: unknown) =>
+      server.request("/api/gelesen/ptr", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const readIds = async (server: ReturnType<typeof app>) =>
+      (await (await server.request("/api/gelesen/ptr")).json()) as string[];
+
+    test("setzt gelesen für viele PTR-Meldungen auf einmal und setzt einzelne zurück", async () => {
+      const server = app();
+      expect(await readIds(server)).toEqual([]);
+
+      expect((await setRead(server, { ids: [A, B], gelesen: true })).status).toBe(204);
+      expect(await readIds(server)).toEqual([A, B]);
+
+      expect((await setRead(server, { ids: [A], gelesen: false })).status).toBe(204);
+      expect(await readIds(server)).toEqual([B]);
+    });
+
+    test("gilt je user_id und übersteht einen Neustart des Servers", async () => {
+      const dataRoot = newDataRoot();
+      await setRead(app(dataRoot), { ids: [A], gelesen: true });
+
+      expect(await readIds(app(dataRoot))).toEqual([A]);
+      expect(await readIds(app(dataRoot, { userId: "jemand-anderes" }))).toEqual([]);
+    });
+
+    test("weist ungültige IDs und unbekannte Bereiche ab, ohne etwas zu schreiben", async () => {
+      const server = app();
+      const invalid = await setRead(server, { ids: [A, "../x"], gelesen: true });
+      expect(invalid.status).toBe(400);
+      expect(await invalid.json()).toHaveProperty("fehler");
+      expect((await setRead(server, { ids: [A] })).status).toBe(400);
+      const asText = await server.request("/api/gelesen/ptr", {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: JSON.stringify({ ids: [A], gelesen: true }),
+      });
+      expect(asText.status).toBe(415); // eine fremde Seite käme so ohne CORS-Vorabfrage durch
+      expect((await server.request("/api/gelesen/sonstwas")).status).toBe(404);
+      expect(await readIds(server)).toEqual([]);
+    });
+  });
+});
+
+describe("Abgeordnete und Ausschüsse", () => {
+  const profile = (last: string, end: string): ProfileValue => ({
+    name: { first: "Erika", last },
+    terms: [{ type: "rep", start: "2025-01-03", end, state: "CA", district: 1, party: "Democrat" }],
+  });
+  const trade = (tradeId: string, bioguide: string | null, disclosureDate: string, transactionDate = "") =>
+    ({
+      tradeId,
+      ptrId: tradeId,
+      chamber: "house",
+      link: `https://example.org/${tradeId}.pdf`,
+      bioguide,
+      disclosureDate,
+      transactionDate,
+    }) as Trade;
+  const committee = (code: string, name: string, oberausschuss: string | null = null): Committee => ({
+    code,
+    name,
+    kammer: "house",
+    oberausschuss,
+    aktiv: true,
+  });
+
+  function withMembers() {
+    const dataRoot = newDataRoot();
+    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
+      builtAt: "2026-12-04T06:05:00Z",
+      members: [
+        { bioguide: "X000001", profile: profile("Muster", "2027-01-03") },
+        { bioguide: "Y000002", profile: profile("Ausgeschieden", "2025-06-30") },
+      ],
+      committees: [committee("119:HSAG", "Agriculture"), committee("119:HSAG15", "Forestry", "119:HSAG")],
+      memberships: [
+        {
+          bioguide: "X000001",
+          code: "119:HSAG",
+          von: "2025-01-03",
+          bis: "2026-03-01",
+          seat: { side: "majority" },
+          korrektur: null,
+        },
+        {
+          bioguide: "X000001",
+          code: "119:HSAG",
+          von: "2026-03-01",
+          bis: "2027-01-03",
+          seat: { side: "majority", rank: 1, title: "Chairman" },
+          korrektur: { id: "k1", beleg: "https://clerk.house.gov/", notiz: "Vorsitz laut Clerk" },
+        },
+        {
+          bioguide: "Y000002",
+          code: "119:HSAG",
+          von: "2025-01-03",
+          bis: "2025-06-30",
+          seat: { side: "minority" },
+          korrektur: null,
+        },
+      ],
+      trades: [
+        trade("t1", "X000001", "2026-11-01", "2026-10-30"),
+        trade("t2", "X000001", "2026-11-20"),
+        trade("t3", null, "2026-11-21", "2026-11-01"),
+        trade("t4", "Y000002", "2025-03-10", "2025-03-01"),
+        trade("t5", "Y000002", "2025-08-10", "2025-08-01"),
+      ],
+      problems: [],
+      prices: NO_PRICES,
+      classifications: new Map(),
+    });
+    return app(dataRoot);
+  }
+
+  test("listet alle Mitglieder mit Amtsstatus und Zahl der Trades, auch ausgeschiedene ohne Trades", async () => {
+    const members = (await (await withMembers().request("/api/abgeordnete")).json()) as MemberSummary[];
+    expect(members.map((m) => [m.bioguide, m.serving, m.tradeCount])).toEqual([
+      ["X000001", true, 2],
+      ["Y000002", false, 2],
+    ]);
+  });
+
+  test("liefert ein Profil mit seinen Trades, neueste zuerst; unbekannte ID ergibt 404", async () => {
+    const server = withMembers();
+    const detail = (await (await server.request("/api/abgeordnete/X000001")).json()) as MemberDetail;
+    expect(detail.profile.name.last).toBe("Muster");
+    expect(detail.trades.map((t) => t.tradeId)).toEqual(["t2", "t1"]);
+    expect(
+      detail.mitgliedschaften.map((m) => [m.committee.name, m.von, m.seat?.title, m.korrektur?.id]),
+    ).toEqual([
+      ["Agriculture", "2025-01-03", undefined, undefined],
+      ["Agriculture", "2026-03-01", "Chairman", "k1"],
+    ]);
+    expect((await server.request("/api/abgeordnete/Z000003")).status).toBe(404);
+  });
+
+  test("listet die Ausschüsse mit der Zahl der heutigen Mitglieder", async () => {
+    const list = (await (await withMembers().request("/api/ausschuesse")).json()) as CommitteeSummary[];
+    expect(list.map((c) => [c.code, c.oberausschuss, c.mitglieder])).toEqual([
+      ["119:HSAG", null, 1],
+      ["119:HSAG15", "119:HSAG", 0],
+    ]);
+  });
+
+  test("Ausschuss-Seite: Unterausschüsse, Mitglieder mit Zeitraum, Trades nur während der Mitgliedschaft", async () => {
+    const server = withMembers();
+    const detail = (await (
+      await server.request(`/api/ausschuesse/${encodeURIComponent("119:HSAG")}`)
+    ).json()) as CommitteeDetail;
+    expect(detail.parent).toBeNull();
+    expect(detail.unterausschuesse.map((c) => c.code)).toEqual(["119:HSAG15"]);
+    expect(detail.mitglieder.map((m) => [m.bioguide, m.von, m.bis, m.aktuell])).toEqual([
+      ["X000001", "2025-01-03", "2026-03-01", false],
+      ["Y000002", "2025-01-03", "2025-06-30", false],
+      ["X000001", "2026-03-01", "2027-01-03", true],
+    ]);
+    expect(detail.trades.map((t) => t.tradeId)).toEqual(["t1", "t4"]);
+
+    const sub = (await (await server.request("/api/ausschuesse/119:HSAG15")).json()) as CommitteeDetail;
+    expect(sub.parent?.name).toBe("Agriculture");
+    expect((await server.request("/api/ausschuesse/119:XXXX")).status).toBe(404);
+  });
+
+  test("Ausschuss am Handelsdatum: dieselben korrigierten Zeiträume wie die Ausschuss-Seite, je Trade", async () => {
+    const server = withMembers();
+    const contexts = (await (await server.request("/api/trade-kontext")).json()) as TradeContext[];
+    // t1 fällt in den durch Korrektur k1 festgelegten Zeitraum, t5 liegt nach dem Austritt, t2 hat
+    // kein Handelsdatum und t3 kein Profil.
+    expect(Object.fromEntries(contexts.map((c) => [c.tradeId, c.ausschuesse]))).toEqual({
+      t1: ["119:HSAG"],
+      t2: [],
+      t3: [],
+      t4: ["119:HSAG"],
+      t5: [],
+    });
+
+    const t1 = (await (await server.request("/api/trades/t1")).json()) as TradeDetail;
+    expect(t1.mitgliedschaften).toMatchObject([
+      {
+        code: "119:HSAG",
+        seat: { title: "Chairman" },
+        korrektur: { id: "k1" },
+        committee: { name: "Agriculture" },
+      },
+    ]);
+    expect(((await (await server.request("/api/trades/t5")).json()) as TradeDetail).mitgliedschaften).toEqual(
+      [],
+    );
+  });
+});
+
+describe("Gespeicherte Filter", () => {
+  const A = "aaaaaaaaaaaaaaaa";
+  const B = "bbbbbbbbbbbbbbbb";
+  const send = (server: ReturnType<typeof app>, method: "PUT" | "DELETE", id: string, body?: unknown) =>
+    server.request(`/api/filter/${id}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: body === undefined ? null : JSON.stringify(body),
+    });
+  const list = async (server: ReturnType<typeof app>) =>
+    (await (await server.request("/api/filter")).json()) as SavedFilter[];
+
+  test("legt Filter an, benennt sie um und löscht sie, nach Namen geordnet", async () => {
+    const server = app();
+    expect(await list(server)).toEqual([]);
+
+    const kaeufe = { name: "Käufe im House", filter: { kammer: ["house"], typ: ["Purchase"] } };
+    expect((await send(server, "PUT", A, kaeufe)).status).toBe(204);
+    expect((await send(server, "PUT", A, kaeufe)).status).toBe(204); // Wiederholung legt nichts doppelt an
+    await send(server, "PUT", B, { name: "Alle nach Person", filter: { status: "alle", gruppe: "person" } });
+    expect(await list(server)).toEqual([
+      { id: B, name: "Alle nach Person", filter: { status: "alle", gruppe: "person" } },
+      { id: A, ...kaeufe },
+    ]);
+
+    expect((await send(server, "PUT", A, { ...kaeufe, name: "  Zukäufe  " })).status).toBe(204);
+    expect((await list(server)).map((f) => f.name)).toEqual(["Alle nach Person", "Zukäufe"]);
+
+    expect((await send(server, "DELETE", B)).status).toBe(204);
+    expect(await list(server)).toEqual([{ id: A, ...kaeufe, name: "Zukäufe" }]);
+  });
+
+  test("gelten je user_id und überstehen einen Neustart des Servers", async () => {
+    const dataRoot = newDataRoot();
+    await send(app(dataRoot), "PUT", A, { name: "Senat", filter: { kammer: ["senate"] } });
+
+    expect(await list(app(dataRoot))).toEqual([{ id: A, name: "Senat", filter: { kammer: ["senate"] } }]);
+    expect(await list(app(dataRoot, { userId: "jemand-anderes" }))).toEqual([]);
+  });
+
+  test("weist ungültige IDs, leere Namen, unbekannte Filter und Text statt JSON ab, ohne etwas zu schreiben", async () => {
+    const server = app();
+    const valid = { name: "Senat", filter: { kammer: ["senate"] } };
+    expect((await send(server, "PUT", "keine-hex-id", valid)).status).toBe(400);
+    expect((await send(server, "PUT", A, { ...valid, name: "   " })).status).toBe(400);
+    const unknown = await send(server, "PUT", A, { ...valid, filter: { kammer: ["mond"] } });
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toHaveProperty("fehler");
+    expect((await send(server, "PUT", A, { ...valid, filter: { sonstwas: 1 } })).status).toBe(400);
+    const asText = await server.request(`/api/filter/${A}`, {
+      method: "PUT",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify(valid),
+    });
+    expect(asText.status).toBe(415);
+    expect(await list(server)).toEqual([]);
+  });
+});
+
+describe("Trade- und Wertpapier-Seite", () => {
+  const base = { ptrId: "p1", chamber: "house", link: "https://example.org/ptr/p1.pdf", bioguide: "X000001" };
+  const stock = {
+    ...base,
+    tradeId: "a".repeat(16),
+    symbol: "OLDCO",
+    assetType: "Stock",
+    transactionDate: "2026-01-02",
+  };
+  const bond = { ...base, tradeId: "b".repeat(16), symbol: "", assetType: "Government Bond", bioguide: null };
+  const other = { ...base, ptrId: "p2", tradeId: "c".repeat(16), symbol: "ACME" };
+  const renamed = {
+    ...stock,
+    ptrId: "p3",
+    tradeId: "d".repeat(16),
+    symbol: "NEWCO",
+    transactionDate: "2026-07-01",
+  };
+  const classification = (sector: string) => ({
+    sector,
+    industry: "Erfundene Industrie",
+    sicCode: "1234",
+    sicDescription: "Erfundene SIC-Beschreibung",
+    isEtf: false,
+    isFund: false,
+    isAdr: false,
+    isActivelyTrading: true,
+    cik: "0000000001",
+    cusip: "000000001",
+    isin: "US0000000001",
+  });
+  const history = [
+    { seit: "2026-03-01T06:10:00.000Z", wert: classification("Technology") },
+    { seit: "2026-06-07T06:10:00.000Z", wert: classification("Industrials") },
+  ];
+  /** Verlauf unter dem alten Symbol, abgerufen vor dem Tickerwechsel OLDCO → NEWCO. */
+  const oldHistory = [{ seit: "2025-06-01T06:10:00.000Z", wert: classification("Energy") }];
+  const points = (closes: number[]) => closes.map((close, i) => ({ date: `2026-0${i + 1}-02`, close }));
+  let dataRoot: string;
+  beforeAll(() => {
+    dataRoot = newDataRoot();
+    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
+      builtAt: "2026-12-04T06:05:00Z",
+      members: [
+        {
+          bioguide: "X000001",
+          profile: {
+            name: { first: "Erika", last: "Muster" },
+            terms: [{ type: "rep", start: "2025-01-03", end: "2027-01-03", state: "CA", district: 1 }],
+          },
+        },
+      ],
+      committees: [],
+      memberships: [],
+      trades: [stock, bond, other, renamed] as Trade[],
+      problems: [],
+      prices: {
+        series: new Map([
+          ["NEWCO", points([100, 110, 120, 150])],
+          ["^GSPC", points([50, 50, 55, 60])],
+        ]),
+        changes: new Map([["OLDCO", "NEWCO"]]),
+      },
+      classifications: new Map([
+        ["OLDCO", oldHistory],
+        ["NEWCO", history],
+      ]),
+    });
+  });
+  const detail = async (id: string) =>
+    (await (await app(dataRoot).request(`/api/trades/${id}`)).json()) as TradeDetail;
+
+  test("liefert den Trade, die übrigen Trades seiner PTR-Meldung und die Rendite gegen ^GSPC", async () => {
+    const { trade, otherTrades, noPriceReason, prices } = await detail(stock.tradeId);
+    expect(trade.symbol).toBe("OLDCO");
+    expect(otherTrades.map((t) => t.tradeId)).toEqual([bond.tradeId]);
+    // Handel am 2026-01-02 vor dem Tickerwechsel: Es gilt der Stand des alten Symbols.
+    expect((await detail(stock.tradeId)).classification?.sector).toBe("Energy");
+    expect((await detail(renamed.tradeId)).classification?.sector).toBe("Industrials");
+    expect(noPriceReason).toBeNull();
+    expect(prices?.symbol).toBe("NEWCO"); // Tickerwechsel
+    expect(prices?.stock).toHaveLength(4);
+    // Start 2026-01-02; 30 Tage → 2026-02-01, letzter Kurs davor 2026-01-02; 90 Tage → 2026-04-02.
+    expect(prices?.returns?.horizons.map((h) => h.span && [h.span.endDate, h.span.stock])).toEqual([
+      ["2026-01-02", 0],
+      ["2026-04-02", 0.5],
+      null,
+    ]);
+    expect(prices?.returns?.untilLatest).toEqual({
+      endDate: "2026-04-02",
+      stock: 0.5,
+      index: expect.closeTo(0.2),
+      difference: expect.closeTo(0.3),
+    });
+  });
+
+  test("ohne Symbol oder bei Anleihen gibt es einen Hinweis statt Kursen, unbekannte Trades sind 404", async () => {
+    const { noPriceReason, prices } = await detail(bond.tradeId);
+    expect(noPriceReason).toMatch(/ohne Symbol/);
+    expect(prices).toBeNull();
+    // Ohne Kurse (FMP liefert nichts) bleibt die Reihe leer, ohne Fehler.
+    expect((await detail(other.tradeId)).prices).toMatchObject({ symbol: "ACME", stock: [], returns: null });
+    expect((await app(dataRoot).request("/api/trades/ffffffffffffffff")).status).toBe(404);
+    expect((await detail(bond.tradeId)).classification).toBeNull();
+  });
+
+  test("Kontext der Trade-Tabelle: Sektor am Handelsdatum und Rendite bis zum letzten Kurs wie auf der Trade-Seite", async () => {
+    const response = await app(dataRoot).request("/api/trade-kontext");
+    const contexts = new Map(((await response.json()) as TradeContext[]).map((c) => [c.tradeId, c]));
+    expect(contexts.get(stock.tradeId)).toEqual({
+      tradeId: stock.tradeId,
+      ausschuesse: [],
+      sektor: "Energy",
+      rendite: (await detail(stock.tradeId)).prices?.returns?.untilLatest,
+    });
+    expect(contexts.get(stock.tradeId)?.rendite).toMatchObject({ endDate: "2026-04-02", stock: 0.5 });
+    // Handel 2026-07-01 nach dem letzten Kurs: Start und Ende am 2026-04-02, für Aktie und ^GSPC.
+    expect(contexts.get(renamed.tradeId)).toMatchObject({
+      sektor: "Industrials",
+      rendite: { endDate: "2026-04-02", stock: 0, index: 0, difference: 0 },
+    });
+    // Ohne Kurse oder bei Anleihen ist keine Rendite berechenbar, ohne Klassifikation kein Sektor.
+    expect(contexts.get(other.tradeId)).toMatchObject({ sektor: null, rendite: null });
+    expect(contexts.get(bond.tradeId)).toMatchObject({ sektor: null, rendite: null });
+  });
+
+  test("das Profil zeigt die Sektor-Aufteilung seiner Trades, ohne Angabe zuletzt", async () => {
+    const member = (await (await app(dataRoot).request("/api/abgeordnete/X000001")).json()) as MemberDetail;
+    expect(member.sektoren).toEqual([
+      { sektor: "Energy", trades: 1 },
+      { sektor: "Industrials", trades: 1 },
+      { sektor: null, trades: 1 },
+    ]);
+  });
+
+  test("Wertpapier-Seite: Klassifikationsverlauf, Kurse und alle Trades, auch unter dem alten Symbol", async () => {
+    const security = async (symbol: string) =>
+      (await (await app(dataRoot).request(`/api/wertpapiere/${symbol}`)).json()) as SecurityDetail;
+    for (const symbol of ["OLDCO", "NEWCO"]) {
+      const found = await security(symbol);
+      expect(found.fetchedSymbol).toBe("NEWCO");
+      expect(found.classification).toEqual([...oldHistory, ...history]); // Verlauf vor und nach dem Tickerwechsel
+      expect(found.trades.map((t) => t.tradeId).sort()).toEqual([stock.tradeId, renamed.tradeId]);
+      expect(found.stock).toHaveLength(4);
+      expect(found.index).toHaveLength(4);
+    }
+    expect(await security("ACME")).toMatchObject({ classification: [], stock: [], trades: [other] });
+    expect((await app(dataRoot).request("/api/wertpapiere/GIBTSNICHT")).status).toBe(404);
+  });
+});

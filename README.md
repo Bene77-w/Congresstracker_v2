@@ -2,9 +2,56 @@
 
 Neubau des Congress Trade Trackers. Die Architektur und die Konventionen entstehen in der Planung und gelten als einziger Maßstab.
 
-**Stand:** Planung, noch kein Code.
+**Stand:** Umsetzung von Release 1 ([Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/20)).
 
 **Entschieden (2026-11-28):** Release 1 ist ein Werkzeug nur für den Nutzer selbst, nicht öffentlich. Einziger Datenanbieter ist FMP (Financial Modeling Prep), Tarif Starter, für Trades, Kurse und Sektor/Industry. Rückfall ist der Quiver-Export. Die Planung läuft auf der Karte [Congresstracker v2: Release 1 planen](https://github.com/Bene77-w/Congresstracker_v2/issues/1).
+
+## Entwicklung
+
+Voraussetzungen: Node 26, `pnpm` 11, [gitleaks](https://github.com/gitleaks/gitleaks) im `PATH` (Pre-commit-Hook und `pnpm check`), `shellcheck` und `jq` (`pnpm check` prüft die Skripte unter `betrieb/`).
+
+```sh
+pnpm install                 # setzt auch den Pre-commit-Hook (.githooks/)
+pnpm check                   # Biome, tsc, Vitest, gitleaks, dependency-cruiser
+pnpm e2e                     # baut die SPA und prüft sie mit Playwright
+pnpm dev:web                 # Vite-Entwicklungsserver, /api geht an Port 8080
+pnpm build && CT_DATA_ROOT=/tmp/ct CT_USER_ID=ich pnpm start   # Dashboard aus dist/web
+```
+
+Das Image entsteht lokal mit `docker build .`, in Betrieb kommt es über GHCR (siehe Betrieb). Der Container startet das Dashboard, der Joblauf startet mit `docker run --rm <image> node src/jobs/main.ts`. Umgebung des Jobs: `CT_USER_ID`, `CT_FMP_KEY_FILE`, `CT_DATA_REPO_REMOTE` mit dem Git-Remote des privaten Daten-Repos und `CT_DEPLOY_KEY_FILE` mit dem Pfad zu dessen Deploy-Key, optional `CT_USER_DATA_BACKUP` als Sicherungsziel der Nutzerdaten statt `daten-repo/nutzerdaten/nutzerdaten.sqlite` und `CT_LEGISLATORS_REMOTE` statt des GitHub-Repos von congress-legislators.
+
+## Betrieb
+
+Release 1 läuft auf `agentbox` und ist nur im Tailnet erreichbar. Alle Dateien dafür liegen unter `betrieb/`.
+
+- **Image:** Jeder Merge auf `main` baut in GitHub Actions ein Image für Dashboard und Jobs und legt es in GHCR ab (`ghcr.io/bene77-w/congresstracker_v2`), getaggt mit `main` und dem Commit-SHA. Die Statusleiste des Dashboards zeigt den laufenden Tag.
+- **Joblauf:** Der Timer `congresstracker-joblauf.timer` (systemd-User-Unit mit Linger) startet täglich um 07:00 Europe/Berlin `joblauf.sh`; verpasste Läufe holt er nach dem Start nach. Der Wrapper zieht das Image, führt im Container den Tagesjob und danach den Wochenjob aus, wenn er fällig ist, und schreibt Image-Tag, Commit-SHA, Exit-Code und Zeit in den Job-Status, auch wenn der Container abbricht. Erst nach einem erfolgreichen Lauf bringt `docker compose up` das Dashboard auf das neue Image, denn dann passt die Lesekopie zu ihm. Scheitert der Lauf, bleibt das Dashboard beim bisherigen Image und „Meldungen“ zeigt „Job mit neuem Image gescheitert“ mit Tag und SHA; einen automatischen Rückfall gibt es nicht.
+- **Dashboard:** per Compose mit `restart: unless-stopped`, Port nur an `127.0.0.1`, per `tailscale serve` als HTTPS im Tailnet (ohne Funnel). Es bindet Lesekopie und Job-Status schreibgeschützt und die Nutzerdaten beschreibbar ein und bekommt keine Geheimnisse.
+- **Ablage:** Einstellungen und Geheimnisse in `~/.config/congresstracker/` (`einstellungen`, `fmp-key`, `deploy-key` mit Rechten `600`, `known_hosts` für GitHub). Daten unter der Wurzel `CT_ROOT` (Standard `~/congresstracker_v2/`): `daten-repo/`, `congress-legislators/`, `lesekopie/`, `job-status/`, `nutzerdaten/` und `betrieb/` mit Wrapper und Compose-Datei. Die Klone legt der erste Joblauf an.
+
+### Installation
+
+Voraussetzungen auf dem Host: Nutzer mit UID 1000 (wie `node` im Image), Docker mit Compose-Plugin und Zugriff für den Nutzer, Tailscale mit dem Nutzer als Operator (`sudo tailscale set --operator=$USER`, sonst scheitert `tailscale serve`), `git`, `jq`, systemd. Ist das Paket in GHCR privat, vorher `docker login ghcr.io`. Auf einem Ersatzhost vor dem ersten Start `nutzerdaten/nutzerdaten.sqlite` aus dem Daten-Repo nach `nutzerdaten/` unter `CT_ROOT` kopieren; sonst legt das Dashboard eine leere Datenbank an, und der erste Joblauf sichert sie über die vorhandene Sicherung (die alte bleibt nur in der Git-Historie).
+
+1. FMP-Key nach `~/.config/congresstracker/fmp-key`, den privaten Deploy-Key des Daten-Repos (mit Schreibrecht) nach `~/.config/congresstracker/deploy-key`, beide mit `chmod 600`.
+2. `betrieb/installieren.sh` aus einem Checkout dieses Repos ausführen. Der erste Lauf legt `~/.config/congresstracker/einstellungen` an; dort `CT_DATA_REPO_REMOTE` eintragen (beim ersten Lauf auch als Umgebungsvariable möglich, ebenso `CT_ROOT`, `CT_TAG`, `CT_PORT`, `CT_USER_ID`) und das Skript erneut ausführen. Es prüft die Geheimnisse und den Zugriff aufs Daten-Repo, holt den Host-Schlüssel von GitHub (geprüft gegen den veröffentlichten Fingerabdruck), legt Verzeichnisse an, installiert die Units, startet das Dashboard und richtet `tailscale serve` ein. Es warnt, wenn Funnel aktiv ist oder Geräte anderer Nutzer den Host sehen; dann die Tailnet-Richtlinie so fassen, dass nur die eigenen Geräte `agentbox` erreichen. Ein zweiter Lauf ändert nichts.
+3. Probe der Inbetriebnahme (#37), erster Lauf von Hand: `systemctl --user start congresstracker-joblauf.service`, Ausgabe mit `journalctl --user -u congresstracker-joblauf`.
+4. Erst danach den Timer aktivieren: `betrieb/installieren.sh --timer`.
+
+Nach Änderungen unter `betrieb/` das Skript erneut ausführen; es ersetzt nur geänderte Dateien.
+
+### Rückkehr zu einem älteren Image
+
+In `~/.config/congresstracker/einstellungen` `CT_TAG` auf den Commit-SHA des gewünschten Images setzen und `systemctl --user start congresstracker-joblauf.service` ausführen (oder den nächsten Timer-Lauf abwarten). Es gilt dieselbe Reihenfolge: Erst baut der Job mit diesem Image die Lesekopie in seinem Schema, danach wechselt das Dashboard. Zurück zum laufenden Stand mit `CT_TAG=main`.
+
+### Ende des FMP-Abos
+
+Mit dem Abo endet das Recht, die FMP-Daten zu speichern. Die Rohdaten und alles daraus Berechnete werden gelöscht, die übrigen Daten ziehen um.
+
+1. Timer und Dashboard stoppen: `systemctl --user disable --now congresstracker-joblauf.timer`, `docker compose --env-file ~/.config/congresstracker/einstellungen --file ~/congresstracker_v2/betrieb/compose.yaml down`, `tailscale serve reset`.
+2. Ein neues privates Repo anlegen und die übrigen Daten aus dem Daten-Repo hineinkopieren, ohne Git-Historie: `profile/` (Politikerprofile und Quellstände) und `nutzerdaten/` (Sicherung der Nutzerdaten). Nicht mitnehmen: `rohdaten/` und alles andere, was aus FMP-Antworten entstand.
+3. Das alte Daten-Repo auf GitHub löschen (Settings → Delete this repository), samt Forks und Deploy-Key.
+4. Lokal entfernen: `~/congresstracker_v2/` (Daten-Repo-Klon, Lesekopien, Job-Status, Nutzerdaten, congress-legislators-Klon) sowie jede weitere Kopie des Daten-Repos oder der Lesekopie, etwa auf anderen Rechnern oder in Backups; dazu `~/.config/congresstracker/fmp-key`.
 
 ## Altbestand (v1)
 

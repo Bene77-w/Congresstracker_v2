@@ -30,4 +30,4 @@
 
 **Vollständiger Abruf** ist ein Abruflauf, bei dem jede Seite ankam, jede Antwort das erwartete Format hat und die Zeitgrenze erreicht wurde (täglich ein Monat, wöchentlich 365 Tage zurück). Einzelne fehlerhafte Zeilen machen ihn nicht unvollständig.
 
-**Nicht mehr geliefert** ist ein Trade, der im jüngsten vollständigen Wochenabruf nach seiner letzten Lieferung fehlt, obwohl sein Meldedatum in den abgedeckten 365 Tagen liegt und seine PTR-Meldung in diesem Abruf keine fehlerhaften Zeilen hat. Er wird aus der Lesekopie entfernt und auf „Meldungen“ angezeigt, bis ihn ein späterer Abruf wieder liefert; in den Rohdaten bleibt er erhalten.
+**Nicht mehr geliefert** ist ein Trade, der in einem vollständigen Wochenabruf nach seiner letzten Lieferung fehlt, obwohl sein Meldedatum in den abgedeckten 365 Tagen liegt und seine PTR-Meldung in diesem Abruf keine fehlerhaften Zeilen hat. Er wird aus der Lesekopie entfernt und auf „Meldungen“ angezeigt, bis ihn ein späterer Abruf wieder liefert; in den Rohdaten bleibt er erhalten.

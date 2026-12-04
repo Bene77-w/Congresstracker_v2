@@ -1,0 +1,951 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { dataLayout } from "../shared/paths.ts";
+import { tradeId } from "../shared/trade-id.ts";
+import { createReadCopySource } from "../storage/read-copy.ts";
+import { openUserData } from "../storage/user-data.ts";
+import { readRawRecords } from "./fmp/raw-data.ts";
+import { fmpUrl } from "./fmp/transport.ts";
+import { runDailyJob, runScheduledJobs, runWeeklyJob } from "./jobs.ts";
+import { createSourceRepo } from "./profiles/source.ts";
+import { updateProfiles } from "./profiles/update-profiles.ts";
+import {
+  createFakeFmp,
+  createLegislatorsRepo,
+  createTestClock,
+  type FakeDeliveries,
+  fakeLegislator,
+  fakePriceRows,
+  fakeProfileRow,
+  fakeSecProfileRow,
+  fakeTrade,
+} from "./testing.ts";
+
+/** Profile zu den IDs der erfundenen Trades (`X000001`, `Y000002`). */
+const { url: legislators } = createLegislatorsRepo([
+  {
+    datum: "2026-11-01",
+    current: [
+      fakeLegislator("X000001"),
+      fakeLegislator("Y000002", {
+        name: { first: "Max", last: "Beispiel" },
+        terms: [
+          { type: "sen", start: "2025-01-03", end: "2031-01-03", state: "NY", class: 2, party: "Republican" },
+        ],
+      }),
+    ],
+  },
+]);
+
+/** Eine frische Datenwurzel, deren Daten-Repo schon die Profile enthält. */
+function newRoot() {
+  const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+  const layout = dataLayout(root);
+  updateProfiles(createSourceRepo(layout.legislators, legislators), layout.profiles, {
+    now: new Date("2026-12-01T00:00:00Z"),
+    laufId: "vorbereitung",
+  });
+  return root;
+}
+
+function readCopyIn(dataRoot: string) {
+  const lookup = createReadCopySource(dataLayout(dataRoot).readCopy).current();
+  if (lookup.state !== "ok") throw new Error(`Lesekopie nicht lesbar: ${lookup.state}`);
+  return lookup.readCopy;
+}
+const filingsIn = (dataRoot: string) => readCopyIn(dataRoot).listPtrFilings();
+const tradeIdsIn = (dataRoot: string) => filingsIn(dataRoot).flatMap((f) => f.trades.map((t) => t.tradeId));
+
+/** Zeilen vor 2025-01-01: Eine Lieferung, die damit endet, reicht bis zum Ende des Erstabrufs. */
+const OLD = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/house/alt.pdf" });
+const OLD_SENATE = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/senate/alt/" });
+
+describe("Tagesjob", () => {
+  test("übernimmt jede Trade-Zeile mit allen Feldern unverändert in die Lesekopie", async () => {
+    const root = newRoot();
+    const trade = fakeTrade({ comment: "Teilverkauf", capitalGainsOver200USD: "True", symbol: "" });
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({ "house-latest": [[trade, OLD]], "senate-latest": [[OLD_SENATE]] }),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+
+    const filing = filingsIn(root).find((f) => f.link === trade.link);
+    expect(filing?.chamber).toBe("house");
+    expect(filing?.trades[0]).toEqual({
+      ...trade,
+      chamber: "house",
+      bioguide: "X000001",
+      ptrId: filing?.ptrId,
+      tradeId: expect.any(String),
+    });
+    expect(filingsIn(root).map((f) => f.link)).not.toContain(OLD.link); // vor 2025 gemeldet
+  });
+
+  test("identische Lots derselben PTR-Meldung bekommen getrennte IDs, auch über Seiten hinweg", async () => {
+    const root = newRoot();
+    const lot = fakeTrade();
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        "house-latest": [
+          [lot, lot],
+          [lot, OLD],
+        ],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+
+    const filing = filingsIn(root).find((f) => f.link === lot.link);
+    expect(filing?.trades).toHaveLength(3);
+    expect(new Set(filing?.trades.map((t) => t.tradeId)).size).toBe(3);
+  });
+
+  test("derselbe Trade behält über Läufe hinweg seine ID", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const deliveries: FakeDeliveries = {
+      "house-latest": [[fakeTrade(), fakeTrade(), OLD]],
+      "senate-latest": [[fakeTrade({ senateID: "Y000002" }), OLD_SENATE]],
+    };
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock });
+    const first = tradeIdsIn(root);
+
+    clock.set("2026-12-05T06:00:00Z");
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock });
+
+    expect(tradeIdsIn(root).sort()).toEqual(first.sort());
+    expect(first).toHaveLength(3);
+  });
+
+  test("der Erstabruf reicht bis 2025-01-01, danach ruft der Tagesjob einen Monat zurück", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const deliveries: FakeDeliveries = {
+      "house-latest": [
+        [fakeTrade({ disclosureDate: "2026-12-01" })],
+        [fakeTrade({ disclosureDate: "2025-03-01" })],
+        [OLD],
+      ],
+      "senate-latest": [[OLD_SENATE]],
+    };
+
+    const first = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp(deliveries),
+      clock,
+    });
+    expect(first.abrufe.house).toEqual({
+      vollstaendig: true,
+      zeitgrenze: "2025-01-01",
+      grund: "zeitgrenze erreicht",
+    });
+
+    clock.set("2026-12-05T06:00:00Z");
+    const second = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp(deliveries),
+      clock,
+    });
+    expect(second.abrufe.house?.zeitgrenze).toBe("2026-11-05");
+    expect(second.abrufe.house?.vollstaendig).toBe(true);
+    expect(tradeIdsIn(root)).toHaveLength(2);
+  });
+
+  test("ein abgebrochener Erstabruf wird beim nächsten Lauf bis 2025-01-01 fortgesetzt", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const recent = fakeTrade({ disclosureDate: "2026-12-01" });
+    const older = fakeTrade({ disclosureDate: "2025-06-01" });
+
+    const broken = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        "house-latest": [[recent], { status: 503, body: "Service Unavailable" }],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock,
+    });
+    expect(broken.abrufe.house).toEqual({
+      vollstaendig: false,
+      zeitgrenze: "2025-01-01",
+      grund: "seite fehlgeschlagen",
+    });
+    expect(broken.abrufe.senate?.vollstaendig).toBe(true);
+
+    clock.set("2026-12-05T06:00:00Z");
+    const resumed = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({ "house-latest": [[recent], [older, OLD]], "senate-latest": [[OLD_SENATE]] }),
+      clock,
+    });
+    expect(resumed.abrufe.house).toEqual({
+      vollstaendig: true,
+      zeitgrenze: "2025-01-01",
+      grund: "zeitgrenze erreicht",
+    });
+    expect(resumed.abrufe.senate?.zeitgrenze).toBe("2026-11-05");
+    expect(filingsIn(root).map((f) => f.link)).toEqual(expect.arrayContaining([recent.link, older.link]));
+  });
+
+  test("ein Meldedatum ohne gültiges Datum beendet den Erstabruf nicht", async () => {
+    const root = newRoot();
+    const older = fakeTrade({ disclosureDate: "2025-06-01" });
+    const entry = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        "house-latest": [[fakeTrade({ disclosureDate: "" })], [older, OLD]],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+    expect(entry.abrufe.house?.vollstaendig).toBe(true);
+    expect(filingsIn(root).map((f) => f.link)).toContain(older.link);
+  });
+
+  test("eine leere erste Seite gilt nicht als vollständiger Abruf", async () => {
+    const entry = await runDailyJob({
+      dataRoot: newRoot(),
+      legislators,
+      transport: createFakeFmp({ "house-latest": [[]], "senate-latest": [[OLD_SENATE]] }),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+    expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "ende der daten" });
+  });
+
+  test("wiederholt nach HTTP 429 mit Backoff und legt jede Antwort ohne Key in den Rohdaten ab", async () => {
+    const root = newRoot();
+    const trade = fakeTrade();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        "house-latest": (params, call) =>
+          call === 0 ? { status: 429, body: "Limit Reach" } : params.page === "0" ? [trade, OLD] : [],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock,
+    });
+
+    const [run] = readdirSync(join(dataLayout(root).fmpRaw, "2026"));
+    const records = readRawRecords(
+      join(dataLayout(root).fmpRaw, "2026", String(run), "house-latest.jsonl.gz"),
+    );
+    const [limited, retried] = records;
+    expect(limited).toMatchObject({ status: 429, body: "Limit Reach", seite: 0 });
+    expect(retried).toMatchObject({ status: 200, seite: 0 });
+    expect(Date.parse(String(retried?.abrufzeit)) - Date.parse(String(limited?.abrufzeit))).toBe(5_000);
+    expect(
+      records.every((r) => r.url === fmpUrl("house-latest", { page: String(r.seite), limit: "250" })),
+    ).toBe(true);
+    expect(filingsIn(root).map((f) => f.link)).toContain(trade.link);
+  });
+});
+
+describe("Prüfung der Lieferungen", () => {
+  const clock = () => createTestClock("2026-12-04T06:00:00Z");
+
+  test("fehlende Seite und unerwartetes Format: Abruf unvollständig, mit Meldung", async () => {
+    const entry = await runDailyJob({
+      dataRoot: newRoot(),
+      legislators,
+      transport: createFakeFmp({
+        "house-latest": [[fakeTrade()], { status: 503, body: "Service Unavailable" }],
+        "senate-latest": [{ status: 200, body: '[null, "Wartung"]' }],
+      }),
+      clock: clock(),
+    });
+    expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "seite fehlgeschlagen" });
+    expect(entry.abrufe.senate).toMatchObject({ vollstaendig: false, grund: "unerwartetes format" });
+    expect(entry.meldungen.map((m) => m.titel)).toEqual([
+      "Abruf von house-latest unvollständig",
+      "Abruf von senate-latest unvollständig",
+    ]);
+  });
+
+  test("fehlerhafte Zeile und neues Feld: je eine Meldung über alle Läufe, gültige Zeilen bleiben mit ihrer ID", async () => {
+    const root = newRoot();
+    const c = clock();
+    const plain = fakeTrade();
+    const deliveries: FakeDeliveries = {
+      "house-latest": [[{ ...plain, neuesFeld: "x" }, fakeTrade({ disclosureDate: "unbekannt" }), OLD]],
+      "senate-latest": [[OLD_SENATE]],
+    };
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock: c });
+    c.set("2026-12-05T06:00:00Z");
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock: c });
+
+    expect(tradeIdsIn(root)).toEqual([tradeId("house", plain as { link: string }, 1)]);
+    const problems = readCopyIn(root).listProblems();
+    expect(problems.map((p) => p.titel).sort()).toEqual([
+      "Fehlerhafte Zeile von house-latest",
+      "Neues Feld „neuesFeld“ von house-latest",
+    ]);
+    expect(problems.every((p) => p.zeitpunkt.startsWith("2026-12-04"))).toBe(true);
+  });
+
+  test("Seitenverschiebung: Wiederholung, bis Seite 0 stabil bleibt, Rebuild ohne zusätzliche Trade-IDs", async () => {
+    const root = newRoot();
+    const [a, b, newer] = [fakeTrade(), fakeTrade(), fakeTrade({ disclosureDate: "2026-12-02" })];
+    // Versuch 1: Zwischen Seite 0 und dem Prüfabruf kommt `newer` dazu; b erscheint dabei doppelt.
+    const before = [
+      [a, b],
+      [b, OLD],
+    ];
+    const after = [
+      [newer, a],
+      [b, OLD],
+    ];
+    const entry = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        "house-latest": (params, call) => (call < 2 ? before : after)[Number(params.page)] ?? [],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock: clock(),
+    });
+    expect(entry.abrufe.house).toMatchObject({ vollstaendig: true, grund: "zeitgrenze erreicht" });
+    expect(entry.meldungen).toEqual([]);
+    expect(tradeIdsIn(root)).toHaveLength(3);
+  });
+
+  test("Seitenverschiebung über 6 Stunden: Abbruch mit Meldung, Rebuild ohne Trades der Versuche", async () => {
+    const root = newRoot();
+    const entry = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        "house-latest": (params) => (params.page === "0" ? [fakeTrade()] : [OLD]),
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock: clock(),
+    });
+    expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "seite 0 nicht stabil" });
+    expect(Date.parse(entry.ende) - Date.parse(entry.beginn)).toBeGreaterThan(5 * 60 * 60_000);
+    expect(entry.meldungen.map((m) => m.titel)).toEqual(["Abruf von house-latest unvollständig"]);
+    expect(tradeIdsIn(root)).toEqual([]);
+  });
+
+  test("Zeitgrenze 2025-01-01 unerreichbar: Abruf endet an der Seitengrenze, unvollständig mit Meldung", async () => {
+    const recent = fakeTrade({ disclosureDate: "2026-06-01" });
+    const entry = await runDailyJob({
+      dataRoot: newRoot(),
+      legislators,
+      transport: createFakeFmp({ "house-latest": () => [recent], "senate-latest": [[OLD_SENATE]] }),
+      clock: clock(),
+    });
+    expect(entry.abrufe.house).toEqual({
+      vollstaendig: false,
+      zeitgrenze: "2025-01-01",
+      grund: "seitengrenze",
+    });
+    expect(entry.meldungen[0]?.text).toContain("Seite 100");
+  });
+
+  test("gescheiterter Neubau: die alte Lesekopie bleibt aktiv, mit Meldung", async () => {
+    const root = newRoot();
+    const c = clock();
+    const trade = fakeTrade();
+    const deliveries: FakeDeliveries = { "house-latest": [[trade, OLD]], "senate-latest": [[OLD_SENATE]] };
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock: c });
+
+    c.set("2026-12-05T06:00:00Z");
+    // Der Neubau dieses Laufs kann seine Datei nicht anlegen.
+    mkdirSync(join(dataLayout(root).readCopy, "lesekopie-2026-12-05T06-00-00.000Z-taeglich.sqlite.tmp"));
+    const entry = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp(deliveries),
+      clock: c,
+    });
+
+    expect(entry.lesekopie).toBe("fehlgeschlagen");
+    expect(entry.meldungen.map((m) => m.titel)).toEqual(["Neubau der Lesekopie gescheitert"]);
+    expect(filingsIn(root).map((f) => f.link)).toEqual([trade.link]);
+  });
+});
+
+describe("Wochenjob und „nicht mehr geliefert“", () => {
+  const [a, b] = [fakeTrade({ symbol: "AAA" }), fakeTrade({ symbol: "BBB" })];
+  const deliver = (...rows: Record<string, unknown>[]) =>
+    createFakeFmp({ "house-latest": [[...rows, OLD]], "senate-latest": [[OLD_SENATE]] });
+  const symbolsIn = (root: string) =>
+    filingsIn(root)
+      .flatMap((f) => f.trades.map((t) => t.symbol))
+      .sort();
+
+  async function afterDailyRun() {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({ dataRoot: root, legislators, transport: deliver(a, b), clock });
+    clock.set("2026-12-06T06:00:00Z");
+    return { root, clock };
+  }
+
+  test("ein Trade, der im vollständigen Wochenabruf fehlt, verschwindet mit Meldung und kommt mit der nächsten Lieferung zurück", async () => {
+    const { root, clock } = await afterDailyRun();
+    const weekly = await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a), clock });
+    expect(weekly.abrufe.house).toMatchObject({ vollstaendig: true, zeitgrenze: "2025-12-06" });
+    expect(symbolsIn(root)).toEqual(["AAA"]);
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.titel),
+    ).toEqual(["Nicht mehr geliefert: BBB von Erika Muster"]);
+
+    clock.set("2026-12-07T06:00:00Z");
+    await runDailyJob({ dataRoot: root, legislators, transport: deliver(a, b), clock });
+    expect(symbolsIn(root)).toEqual(["AAA", "BBB"]);
+    expect(readCopyIn(root).listProblems()).toEqual([]);
+  });
+
+  test("ein unvollständiger Wochenabruf entfernt nichts", async () => {
+    const { root, clock } = await afterDailyRun();
+    const weekly = await runWeeklyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        "house-latest": [[a], { status: 503, body: "Service Unavailable" }],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock,
+    });
+    expect(weekly.abrufe.house?.vollstaendig).toBe(false);
+    expect(symbolsIn(root)).toEqual(["AAA", "BBB"]);
+  });
+
+  test("fehlerhafte Zeilen im Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren link alle", async () => {
+    const { root, clock } = await afterDailyRun();
+    const badSamePtr = { ...b, symbol: "BBB", disclosureDate: "kaputt" };
+    await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(badSamePtr), clock });
+    expect(symbolsIn(root)).toEqual(["BBB"]); // AAA fehlt ungeschützt, BBB schützt die fehlerhafte Zeile
+
+    const other = await afterDailyRun();
+    await runWeeklyJob({
+      dataRoot: other.root,
+      legislators,
+      transport: deliver({ ...a, link: "" }),
+      clock: other.clock,
+    });
+    expect(symbolsIn(other.root)).toEqual(["AAA", "BBB"]);
+  });
+
+  test("ein nicht mehr gelieferter Trade bleibt draußen, auch wenn spätere Wochenabrufe sein Meldedatum nicht mehr abdecken", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const early = fakeTrade({ symbol: "ALT", disclosureDate: "2025-03-01" }); // vor dem Wochenzeitraum
+    const corrected = fakeTrade({ symbol: "KOR", disclosureDate: "2025-12-10" });
+    await runDailyJob({ dataRoot: root, legislators, transport: deliver(a, corrected, early), clock });
+
+    // FMP korrigiert den Betrag: neuer Trade, der alte fehlt im Wochenabruf.
+    const fixed = { ...corrected, amount: "$15,001 - $50,000" };
+    clock.set("2026-12-06T06:00:00Z");
+    await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, fixed), clock });
+    // Eine Woche später liegt sein Meldedatum vor der Zeitgrenze des Wochenabrufs.
+    clock.set("2026-12-13T06:00:00Z");
+    await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, fixed), clock });
+
+    const trades = filingsIn(root).flatMap((f) => f.trades);
+    expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
+      ["AAA", "$1,001 - $15,000"],
+      ["ALT", "$1,001 - $15,000"],
+      ["KOR", "$15,001 - $50,000"],
+    ]);
+    const [missing] = readCopyIn(root).listProblems();
+    expect(missing?.zeitpunkt.startsWith("2026-12-06")).toBe(true);
+  });
+
+  test("eine geänderte Zeile ist ein neuer Trade, der alte gilt als nicht mehr geliefert", async () => {
+    const { root, clock } = await afterDailyRun();
+    const changed = { ...b, amount: "$15,001 - $50,000" };
+    await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, changed), clock });
+
+    const trades = filingsIn(root).flatMap((f) => f.trades);
+    expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
+      ["AAA", "$1,001 - $15,000"],
+      ["BBB", "$15,001 - $50,000"],
+    ]);
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.titel),
+    ).toEqual(["Nicht mehr geliefert: BBB von Erika Muster"]);
+  });
+
+  test("der Wochenjob läuft nach dem Tagesjob, sonntags oder 7 Tage nach dem letzten erfolgreichen", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-06T06:00:00Z"); // Sonntag
+    const run = async () =>
+      (await runScheduledJobs({ dataRoot: root, legislators, transport: deliver(a), clock })).map(
+        (e) => e.art,
+      );
+
+    expect(await run()).toEqual(["taeglich", "woechentlich"]);
+    clock.set("2026-12-07T06:00:00Z");
+    expect(await run()).toEqual(["taeglich"]);
+    clock.set("2026-12-14T06:00:00Z"); // Montag; der Sonntag fiel aus, der letzte Wochenlauf ist 8 Tage alt
+    expect(await run()).toEqual(["taeglich", "woechentlich"]);
+  });
+});
+
+describe("Daten-Repo", () => {
+  /** Ein leeres Bare-Repo als Remote des Daten-Repos. */
+  function newRemote() {
+    const remote = mkdtempSync(join(tmpdir(), "ct-daten-remote-"));
+    git(remote, "init", "--quiet", "--bare", "--initial-branch=main");
+    return remote;
+  }
+  const git = (dir: string, ...args: string[]) =>
+    execFileSync("git", ["-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.org", ...args], {
+      encoding: "utf8",
+    });
+  /** Ein frischer Klon des Remotes, so wie ihn ein anderer Rechner sähe. */
+  function cloneOf(remote: string) {
+    const dir = mkdtempSync(join(tmpdir(), "ct-daten-klon-"));
+    execFileSync("git", ["clone", "--quiet", remote, dir]);
+    return dir;
+  }
+  const commitsTouching = (remote: string, path: string) =>
+    git(remote, "log", "--format=%H", "main", "--", path).split("\n").filter(Boolean).length;
+  const rejectPushes = (remote: string, reject: boolean) =>
+    reject
+      ? writeFileSync(join(remote, "hooks/pre-receive"), "#!/bin/sh\necho abgelehnt >&2\nexit 1\n", {
+          mode: 0o755,
+        })
+      : rmSync(join(remote, "hooks/pre-receive"));
+
+  const deliveries: FakeDeliveries = {
+    "house-latest": [[fakeTrade(), OLD]],
+    "senate-latest": [[OLD_SENATE]],
+  };
+  const job = (root: string, remote: string, clock: ReturnType<typeof createTestClock>) =>
+    runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp(deliveries),
+      clock,
+      dataRepo: { remote },
+    });
+
+  test("committet und pusht Rohdaten und eine lesbare Sicherung der Nutzerdaten, ohne Lesekopie", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+    const remote = newRemote();
+    openUserData(dataLayout(root).userData).write("ich", "gelesen", ["ptr:a", "meldung:b"], "2026-12-03");
+
+    const entry = await job(root, remote, createTestClock("2026-12-04T06:00:00Z"));
+
+    expect(entry.meldungen).toEqual([]);
+    const clone = cloneOf(remote);
+    expect(readdirSync(clone).filter((name) => name !== ".git")).toEqual(["nutzerdaten", "rohdaten"]);
+    const backup = openUserData(join(clone, "nutzerdaten/nutzerdaten.sqlite"));
+    expect(backup.entries("ich", "gelesen").map((e) => e.key)).toEqual(["meldung:b", "ptr:a"]);
+  });
+
+  test("committet die Sicherung der Nutzerdaten nur, wenn sie sich inhaltlich geändert hat", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+    const remote = newRemote();
+    const userData = openUserData(dataLayout(root).userData);
+    userData.write("ich", "gelesen", ["ptr:a"], "2026-12-03");
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+
+    await job(root, remote, clock);
+    // Hin und zurück: gleicher Inhalt wie vorher.
+    userData.write("ich", "gelesen", ["ptr:b"], "2026-12-04");
+    userData.write("ich", "gelesen", ["ptr:b"], null);
+    clock.set("2026-12-05T06:00:00Z");
+    await job(root, remote, clock);
+    expect(commitsTouching(remote, "rohdaten")).toBe(2);
+    expect(commitsTouching(remote, "nutzerdaten")).toBe(1);
+
+    userData.write("ich", "filter", ["Senat"], "{}");
+    clock.set("2026-12-06T06:00:00Z");
+    await job(root, remote, clock);
+    expect(commitsTouching(remote, "nutzerdaten")).toBe(2);
+  });
+
+  test("gescheiterter Push: Lesekopie ist veröffentlicht, Meldung im Job-Status, der nächste Lauf pusht nach", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+    const remote = newRemote();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await job(root, remote, clock);
+
+    rejectPushes(remote, true);
+    clock.set("2026-12-05T06:00:00Z");
+    const failed = await job(root, remote, clock);
+
+    expect(failed.lesekopie).toBe("neu gebaut");
+    expect(failed.meldungen).toEqual([
+      expect.objectContaining({
+        schluessel: `push-gescheitert:${failed.lauf}`,
+        titel: "Push ins Daten-Repo gescheitert",
+        text: expect.stringContaining("abgelehnt"),
+      }),
+    ]);
+    expect(readCopyIn(root).builtAt).toMatch(/^2026-12-05T/);
+    expect(commitsTouching(remote, "rohdaten")).toBe(1);
+
+    rejectPushes(remote, false);
+    clock.set("2026-12-06T06:00:00Z");
+    expect((await job(root, remote, clock)).meldungen).toEqual([]);
+    expect(readdirSync(join(cloneOf(remote), "rohdaten/fmp/2026"))).toHaveLength(3);
+  });
+
+  test("holt vor dem Lauf Änderungen von Hand und pusht danach darauf aufbauend", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+    const remote = newRemote();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await job(root, remote, clock);
+
+    const elsewhere = cloneOf(remote);
+    writeFileSync(join(elsewhere, "korrektur.json"), "[]\n");
+    git(elsewhere, "add", "-A");
+    git(elsewhere, "commit", "--quiet", "-m", "Korrektur von Hand");
+    git(elsewhere, "push", "--quiet");
+
+    clock.set("2026-12-05T06:00:00Z");
+    expect((await job(root, remote, clock)).meldungen).toEqual([]);
+    expect(readFileSync(join(dataLayout(root).dataRepo, "korrektur.json"), "utf8")).toBe("[]\n");
+    expect(commitsTouching(remote, "korrektur.json")).toBe(1);
+    expect(commitsTouching(remote, "rohdaten")).toBe(2);
+  });
+});
+
+describe("Kurse", () => {
+  const PRICES = "historical-price-eod/full";
+  const trade = fakeTrade({ symbol: "ACME" });
+  const trades = {
+    "house-latest": [[trade, fakeTrade({ symbol: "" }), OLD]],
+    "senate-latest": [[OLD_SENATE]],
+  };
+  /** Kursabrufe als `symbol ab from`, in Abrufreihenfolge. */
+  const priceCalls = (fmp: { calls: string[] }) =>
+    fmp.calls
+      .filter((call) => call.startsWith(`${PRICES}?`))
+      .map((call) => {
+        const params = new URLSearchParams(call.slice(PRICES.length + 1));
+        return `${params.get("symbol")} ab ${params.get("from")}`;
+      });
+  const closes = (root: string, symbol: string) =>
+    Object.fromEntries(
+      readCopyIn(root)
+        .prices(symbol)
+        .points.map((p) => [p.date, p.close]),
+    );
+  /** Kurse je Symbol bis `to`; `close` bestimmt den Schlusskurs je Tag. */
+  const pricesUntil =
+    (to: string, close: (symbol: string, day: string) => number = () => 100) =>
+    (params: Readonly<Record<string, string>>) =>
+      fakePriceRows(String(params.symbol), String(params.from), to, (day) =>
+        close(String(params.symbol), day),
+      );
+
+  test("erstes Nachladen ab 2025-01-01 für jedes Symbol und ^GSPC, danach ab dem letzten Kurstag minus 7 Tage", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const first = createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-03") });
+    await runDailyJob({ dataRoot: root, legislators, transport: first, clock });
+
+    expect(priceCalls(first).sort()).toEqual(["ACME ab 2025-01-01", "^GSPC ab 2025-01-01"]);
+    expect(closes(root, "ACME")).toMatchObject({ "2025-01-02": 100, "2026-12-03": 100 });
+    expect(readCopyIn(root).prices("^GSPC").points.at(-1)).toEqual({ date: "2026-12-03", close: 100 });
+
+    clock.set("2026-12-07T06:00:00Z");
+    const next = createFakeFmp({
+      ...trades,
+      [PRICES]: pricesUntil("2026-12-04", (_s, day) => (day === "2026-12-04" ? 104 : 100)),
+    });
+    await runDailyJob({ dataRoot: root, legislators, transport: next, clock });
+
+    expect(priceCalls(next).sort()).toEqual(["ACME ab 2026-11-26", "^GSPC ab 2026-11-26"]);
+    expect(closes(root, "ACME")).toMatchObject({ "2025-01-02": 100, "2026-12-03": 100, "2026-12-04": 104 });
+  });
+
+  test("weicht ein Kurs im Überlappungsfenster ab, lädt derselbe Lauf die ganze Reihe neu", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-03", () => 100) }),
+      clock,
+    });
+
+    clock.set("2026-12-05T06:00:00Z");
+    // Split 2:1 bei ACME: FMP rechnet die bereinigte Reihe rückwirkend neu.
+    const split = createFakeFmp({
+      ...trades,
+      [PRICES]: pricesUntil("2026-12-04", (symbol) => (symbol === "ACME" ? 50 : 100)),
+    });
+    await runDailyJob({ dataRoot: root, legislators, transport: split, clock });
+
+    expect(priceCalls(split)).toEqual(["ACME ab 2026-11-26", "ACME ab 2025-01-01", "^GSPC ab 2026-11-26"]);
+    expect(new Set(Object.values(closes(root, "ACME")))).toEqual(new Set([50]));
+    expect(closes(root, "ACME")["2026-12-04"]).toBe(50);
+  });
+
+  test("scheitert der Vollabruf nach einer Abweichung, bleibt die bisherige Reihe, der nächste Lauf lädt neu", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-03", () => 100) }),
+      clock,
+    });
+
+    clock.set("2026-12-05T06:00:00Z");
+    const failing = createFakeFmp({
+      ...trades,
+      [PRICES]: (params) =>
+        params.from === "2025-01-01"
+          ? { status: 500, body: "Internal Server Error" }
+          : pricesUntil("2026-12-04", () => 50)(params),
+    });
+    const entry = await runDailyJob({ dataRoot: root, legislators, transport: failing, clock });
+
+    expect(priceCalls(failing).filter((c) => c === "ACME ab 2025-01-01")).toHaveLength(5); // mit Backoff
+    expect(new Set(Object.values(closes(root, "ACME")))).toEqual(new Set([100])); // keine gemischte Reihe
+    expect(closes(root, "ACME")["2026-12-04"]).toBeUndefined();
+    expect(entry.meldungen).toEqual([]); // fehlende Kurse erzeugen keine Meldung
+
+    clock.set("2026-12-06T06:00:00Z");
+    const recovered = createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-05", () => 50) });
+    await runDailyJob({ dataRoot: root, legislators, transport: recovered, clock });
+
+    expect(priceCalls(recovered)).toContain("ACME ab 2025-01-01");
+    expect(closes(root, "ACME")).toMatchObject({ "2025-01-02": 50, "2026-12-04": 50 });
+  });
+
+  test("ein altes Symbol bekommt nach einem Tickerwechsel die Kurse des neuen", async () => {
+    const root = newRoot();
+    const old = fakeTrade({ symbol: "OLDCO" });
+    const fmp = createFakeFmp({
+      "house-latest": [[old, OLD]],
+      "senate-latest": [[OLD_SENATE]],
+      "symbol-change": [
+        [{ date: "2026-06-01", companyName: "Newco Inc", oldSymbol: "OLDCO", newSymbol: "NEWCO" }],
+      ],
+      [PRICES]: pricesUntil("2026-12-03", (symbol) => (symbol === "NEWCO" ? 42 : 1)),
+    });
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: fmp,
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+
+    expect(priceCalls(fmp).sort()).toEqual(["NEWCO ab 2025-01-01", "^GSPC ab 2025-01-01"]);
+    expect(readCopyIn(root).prices("OLDCO").symbol).toBe("NEWCO");
+    expect(closes(root, "OLDCO")["2026-12-03"]).toBe(42);
+  });
+
+  test("ein delistetes Wertpapier behält seine Kurse, ohne Meldung", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const delisted = (to: string) =>
+      createFakeFmp({
+        ...trades,
+        [PRICES]: (params) =>
+          params.symbol === "ACME"
+            ? fakePriceRows("ACME", params.from ?? "", "2026-06-30")
+            : pricesUntil(to)(params),
+      });
+    await runDailyJob({ dataRoot: root, legislators, transport: delisted("2026-12-03"), clock });
+
+    clock.set("2026-12-05T06:00:00Z");
+    const next = delisted("2026-12-04");
+    const entry = await runDailyJob({ dataRoot: root, legislators, transport: next, clock });
+
+    expect(priceCalls(next).sort()).toEqual(["ACME ab 2026-06-23", "^GSPC ab 2026-11-26"]);
+    expect(readCopyIn(root).prices("ACME").points.at(-1)).toEqual({ date: "2026-06-30", close: 100 });
+    expect(entry.meldungen).toEqual([]);
+  });
+
+  test("kein Symbol fällt wieder heraus, auch wenn sein Trade nicht mehr geliefert wird", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-03") }),
+      clock,
+    });
+    clock.set("2026-12-06T06:00:00Z"); // Sonntag: Wochenabruf ohne den ACME-Trade
+    const withoutAcme = { "house-latest": [[OLD]], "senate-latest": [[OLD_SENATE]] };
+    await runWeeklyJob({ dataRoot: root, legislators, transport: createFakeFmp(withoutAcme), clock });
+    expect(tradeIdsIn(root)).toEqual([]);
+
+    clock.set("2026-12-07T06:00:00Z");
+    const fmp = createFakeFmp({ ...withoutAcme, [PRICES]: pricesUntil("2026-12-04") });
+    await runDailyJob({ dataRoot: root, legislators, transport: fmp, clock });
+    expect(priceCalls(fmp).sort()).toEqual(["ACME ab 2026-11-26", "^GSPC ab 2026-11-26"]);
+  });
+
+  test("fehlerhafte Kurszeilen und neue Felder erscheinen auf „Meldungen“, gültige Kurse bleiben", async () => {
+    const root = newRoot();
+    const rows = fakePriceRows("ACME", "2026-12-01", "2026-12-03");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        ...trades,
+        [PRICES]: (params) =>
+          params.symbol === "ACME"
+            ? [{ ...rows[0], erfundenesFeld: 1 }, { ...rows[1], close: "teuer" }, rows[2] ?? {}]
+            : params.symbol === "^GSPC"
+              ? { status: 200, body: '{"Error Message": "erfunden"}' }
+              : [],
+      }),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+
+    expect(Object.keys(closes(root, "ACME"))).toEqual(["2026-12-01", "2026-12-03"]);
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.schluessel.replace(/:[0-9a-f]{16}$/, "")),
+    ).toEqual(
+      expect.arrayContaining([
+        `neues-feld:${PRICES}:erfundenesFeld`,
+        `fehlerhafte-zeile:${PRICES}`,
+        `unerwartetes-format:${PRICES}`,
+      ]),
+    );
+  });
+});
+
+describe("Klassifikation", () => {
+  const trades = {
+    "house-latest": [[fakeTrade({ symbol: "ACME" }), fakeTrade({ symbol: "OLDCO" }), OLD]],
+    "senate-latest": [[OLD_SENATE]],
+    "symbol-change": [
+      [{ date: "2026-06-01", companyName: "Newco Inc", oldSymbol: "OLDCO", newSymbol: "NEWCO" }],
+    ],
+  };
+  /** Abgerufene Symbole je Endpunkt, sortiert. */
+  const fetched = (fmp: { calls: string[] }, endpoint: string) =>
+    fmp.calls
+      .filter((call) => call.startsWith(`${endpoint}?`))
+      .map((call) => new URLSearchParams(call.slice(endpoint.length + 1)).get("symbol"))
+      .sort();
+  const sectorsOf = (root: string, symbol: string) =>
+    readCopyIn(root)
+      .classification(symbol)
+      .map((c) => `${c.seit.slice(0, 10)} ${c.wert.sector} ${c.wert.sicCode}`);
+  const deliver = (sector: (symbol: string) => string, sicCode = "1111") =>
+    createFakeFmp({
+      ...trades,
+      profile: ({ symbol = "" }) => [fakeProfileRow(symbol, { sector: sector(symbol) })],
+      "sec-profile": ({ symbol = "" }) => [fakeSecProfileRow(symbol, { sicCode })],
+    });
+
+  /** Tagesjob (Kurse, Tickerwechsel), danach der Wochenjob mit den gegebenen Lieferungen. */
+  async function weeklyRun(root: string, at: string, fmp: ReturnType<typeof createFakeFmp>) {
+    const clock = createTestClock(at);
+    return runScheduledJobs({ dataRoot: root, legislators, transport: fmp, clock });
+  }
+
+  test("der Wochenjob holt profile und sec-profile für jedes Symbol nach Tickerwechsel, der Tagesjob nicht", async () => {
+    const root = newRoot();
+    const daily = deliver(() => "Technology");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: daily,
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+    expect(fetched(daily, "profile")).toEqual([]);
+
+    const fmp = deliver(() => "Technology");
+    await weeklyRun(root, "2026-12-06T06:00:00Z", fmp);
+    expect(fetched(fmp, "profile")).toEqual(["ACME", "NEWCO"]);
+    expect(fetched(fmp, "sec-profile")).toEqual(["ACME", "NEWCO"]);
+    const [first] = readCopyIn(root).classification("OLDCO");
+    expect(first?.wert).toEqual({
+      sector: "Technology",
+      industry: "Erfundene Industrie",
+      sicCode: "1111",
+      sicDescription: "Erfundene SIC-Beschreibung",
+      isEtf: false,
+      isFund: false,
+      isAdr: false,
+      isActivelyTrading: true,
+      cik: "0000000001",
+      cusip: "000000001",
+      isin: "US0000000001",
+    });
+  });
+
+  test("eine geänderte Klassifikation ergibt einen neuen Eintrag im Verlauf, ein unveränderter Stand keinen", async () => {
+    const root = newRoot();
+    await weeklyRun(
+      root,
+      "2026-12-06T06:00:00Z",
+      deliver(() => "Technology"),
+    );
+    await weeklyRun(
+      root,
+      "2026-12-13T06:00:00Z",
+      deliver(() => "Technology"),
+    );
+    await weeklyRun(
+      root,
+      "2026-12-20T06:00:00Z",
+      deliver((s) => (s === "ACME" ? "Industrials" : "Technology")),
+    );
+    await weeklyRun(
+      root,
+      "2026-12-27T06:00:00Z",
+      deliver((s) => (s === "ACME" ? "Industrials" : "Technology"), "2222"),
+    );
+
+    expect(sectorsOf(root, "ACME")).toEqual([
+      "2026-12-06 Technology 1111",
+      "2026-12-20 Industrials 1111",
+      "2026-12-27 Industrials 2222",
+    ]);
+    expect(sectorsOf(root, "NEWCO")).toEqual(["2026-12-06 Technology 1111", "2026-12-27 Technology 2222"]);
+  });
+
+  test("ohne gültige Antwort eines Endpunkts bleibt dessen Teil beim letzten Stand, fehlerhafte Zeilen und neue Felder erscheinen auf „Meldungen“", async () => {
+    const root = newRoot();
+    await weeklyRun(
+      root,
+      "2026-12-06T06:00:00Z",
+      deliver(() => "Technology"),
+    );
+    await weeklyRun(
+      root,
+      "2026-12-13T06:00:00Z",
+      createFakeFmp({
+        ...trades,
+        profile: ({ symbol = "" }) =>
+          symbol === "ACME"
+            ? [fakeProfileRow(symbol, { isEtf: "ja" })]
+            : [fakeProfileRow(symbol, { sector: "Technology", erfundenesFeld: 1 })],
+        "sec-profile": () => ({ status: 404, body: "Not Found" }),
+      }),
+    );
+
+    expect(sectorsOf(root, "ACME")).toEqual(["2026-12-06 Technology 1111"]);
+    expect(sectorsOf(root, "NEWCO")).toEqual(["2026-12-06 Technology 1111"]);
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.schluessel.replace(/:[0-9a-f]{16}$/, "")),
+    ).toEqual(expect.arrayContaining(["neues-feld:profile:erfundenesFeld", "fehlerhafte-zeile:profile"]));
+  });
+});
