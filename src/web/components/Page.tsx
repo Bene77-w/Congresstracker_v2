@@ -6,6 +6,7 @@ import { type ReactNode, type RefObject, useEffect, useRef } from "react";
  * der Fokus, wo er ist. Mit `afterNavigation` gilt das auch, wenn der geklickte Link mit der alten
  * Seite verschwunden ist (der Fokus liegt dann auf `body`), sobald in der SPA navigiert wurde.
  */
+let firstPath: string | undefined;
 let firstPage = true;
 
 export function usePageHeading(title: string, afterNavigation = false): RefObject<HTMLHeadingElement | null> {
@@ -14,8 +15,10 @@ export function usePageHeading(title: string, afterNavigation = false): RefObjec
   useEffect(() => {
     document.title = `${title} · Congresstracker`;
     // Jede Seite nach der ersten kam per Navigation, auch Zurück bis zum ersten Eintrag der Historie.
+    // Maßgeblich ist der Pfad: Der Ladezustand einer Seite und die Seite selbst sind dieselbe Seite.
+    firstPath ??= location.pathname;
+    if (location.pathname !== firstPath) firstPage = false;
     const navigated = afterNavigation && !firstPage;
-    if (afterNavigation) firstPage = false;
     if (navigated || document.activeElement !== document.body)
       heading.current?.focus({ preventScroll: true });
   }, [title]);

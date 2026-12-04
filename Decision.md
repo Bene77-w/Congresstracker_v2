@@ -9,7 +9,7 @@ Hier stehen Entscheidungen, die im Code leicht änderbar sind oder das Ergebnis 
 - **SQLite-Kapsel als eigenes Modul** (zuerst `src/db`, seit #23 `src/storage`). `shared` muss im Browser laufen und darf keine Node-Module laden, der SQLite-Zugriff gehört also nicht dorthin. Server und Jobs nutzen beide SQLite, keiner darf vom anderen abhängen. Deshalb ein fünftes Modul, das nur `shared` nutzt. dependency-cruiser erlaubt `node:sqlite` nur dort.
 - **TypeScript 6 statt 7.** dependency-cruiser braucht die Compiler-API, die TypeScript 7.0 nicht bietet (unterstützt ab 7.1). Wechsel, sobald 7.1 stabil ist.
 - **Server und Jobs laufen ohne Build.** Node 26 führt TypeScript per Type Stripping direkt aus (`erasableSyntaxOnly`, Importe mit `.ts`). Nur die SPA baut Vite. Das spart einen Build-Schritt und Quellkarten im Image.
-- **Frontend-Pakete sind Build-Abhängigkeiten.** React, TanStack und die shadcn-Hilfen landen im Vite-Bundle; im Image stehen nur die Laufzeitpakete von Server und Jobs (`hono`, `@hono/node-server`, `zod`, `@noble/hashes`).
+- **Frontend-Pakete sind Build-Abhängigkeiten.** React, TanStack und die shadcn-Hilfen landen im Vite-Bundle; im Image stehen nur die Laufzeitpakete von Server und Jobs (`hono`, `@hono/node-server`, `zod`, `@noble/hashes`, `js-yaml`).
 - **Routing mit TanStack Router, Serverzustand mit TanStack Query.** Der Router prüft Suchparameter typisiert, was die Filter in der URL (#32) trägt; Query übernimmt Cache und optimistische Updates für „gelesen“ (#24).
 - **URLs.** `/posteingang/neu`, `/posteingang/alle`, `/meldungen`, `/trades`, `/filter`, `/abgeordnete`, `/ausschuesse`; `/` leitet auf `/posteingang/neu`. Der Server liefert jeden Pfad außer `/api/*` und `/assets/*` als SPA aus, damit Pfade mit Punkt (etwa ein Symbol `BRK.B`) funktionieren.
 - **Konfiguration über Umgebungsvariablen.** `CT_DATA_ROOT` und `CT_USER_ID` sind Pflicht, `CT_PORT` (8080) und `CT_WEB_ROOT` (`dist/web`) haben Standardwerte. `readConfig` liegt in `shared`, weil es eine reine Funktion über die übergebene Umgebung ist.
@@ -190,3 +190,12 @@ Hier stehen Entscheidungen, die im Code leicht änderbar sind oder das Ergebnis 
 - **Trade-Seite:** Abschnitt „Ausschüsse und Rollen am Handelsdatum“ mit Rolle nach Ebene, Originaltitel, Seite, Rang und Korrektur-Markierung. Ohne Profil steht dort ein Hinweis.
 - **Profil:** Tabelle „Sektor-Aufteilung“ mit Trades und Anteil je Sektor am Handelsdatum, häufigste zuerst, „ohne Angabe“ zuletzt. Der Server berechnet sie aus demselben Kontext.
 - **Tests:** Filter, Zähler und Gruppen direkt in `shared`, Kontext, Trade-Seite und Profil über die API mit einer Lesekopie mit korrigiertem Zeitraum, E2E für Facetten, Gruppierung nach Ausschuss und Sektor, Renditespalte, Mitgliedschaften auf der Trade-Seite und Sektor-Aufteilung im Profil. Dass Korrekturen in die Zeiträume eingehen, prüfen weiter die Job-Tests aus #29; die E2E-Trades liegen außerhalb des Korrekturfensters.
+
+## Korrekturen aus dem Final Review
+
+- **Klassifikation über Tickerwechsel:** Die Lesekopie liest den Verlauf des neuen Symbols zusammen mit dem der alten Symbole, die per Tickerwechsel dorthin führen, nach `seit` sortiert. Trades vor dem Wechsel behalten so die Klassifikation des alten Symbols (Trade-Seite, Sektor-Facette, Profil, Wertpapier-Seite).
+- **Rendite:** Endet `^GSPC` früher als die Aktie (etwa nach einem gescheiterten Abruf), enden beide Reihen am letzten Kurs von `^GSPC`.
+- **Fokus beim ersten Laden** erkennt `Page` am Pfad statt an der ersten gerenderten Seite; der Ladezustand einer Detailseite verbraucht den ersten Aufruf nicht mehr. E2E prüft es per Direktlink auf ein Profil.
+- **Kurschart:** Legende und Linien zeigen nur Marker mit gültigem Datum im Kurszeitraum.
+- **Wertpapier-Seite** nennt den Asset-Typ laut Trades auch ohne Klassifikation; die **Trade-Seite** sagt ohne gültiges Handelsdatum nicht mehr „in keinem Ausschuss“.
+- **Image-Builds** laufen nacheinander (`concurrency`), damit kein älterer Build den Tag `main` zuletzt schreibt.

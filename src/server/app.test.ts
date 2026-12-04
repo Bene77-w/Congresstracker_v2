@@ -485,6 +485,8 @@ describe("Trade- und Wertpapier-Seite", () => {
     { seit: "2026-03-01T06:10:00.000Z", wert: classification("Technology") },
     { seit: "2026-06-07T06:10:00.000Z", wert: classification("Industrials") },
   ];
+  /** Verlauf unter dem alten Symbol, abgerufen vor dem Tickerwechsel OLDCO → NEWCO. */
+  const oldHistory = [{ seit: "2025-06-01T06:10:00.000Z", wert: classification("Energy") }];
   const points = (closes: number[]) => closes.map((close, i) => ({ date: `2026-0${i + 1}-02`, close }));
   let dataRoot: string;
   beforeAll(() => {
@@ -511,7 +513,10 @@ describe("Trade- und Wertpapier-Seite", () => {
         ]),
         changes: new Map([["OLDCO", "NEWCO"]]),
       },
-      classifications: new Map([["NEWCO", history]]),
+      classifications: new Map([
+        ["OLDCO", oldHistory],
+        ["NEWCO", history],
+      ]),
     });
   });
   const detail = async (id: string) =>
@@ -521,8 +526,8 @@ describe("Trade- und Wertpapier-Seite", () => {
     const { trade, otherTrades, noPriceReason, prices } = await detail(stock.tradeId);
     expect(trade.symbol).toBe("OLDCO");
     expect(otherTrades.map((t) => t.tradeId)).toEqual([bond.tradeId]);
-    // Handel am 2026-01-02 vor dem ersten Abruf: Es gilt der erste Stand.
-    expect((await detail(stock.tradeId)).classification?.sector).toBe("Technology");
+    // Handel am 2026-01-02 vor dem Tickerwechsel: Es gilt der Stand des alten Symbols.
+    expect((await detail(stock.tradeId)).classification?.sector).toBe("Energy");
     expect((await detail(renamed.tradeId)).classification?.sector).toBe("Industrials");
     expect(noPriceReason).toBeNull();
     expect(prices?.symbol).toBe("NEWCO"); // Tickerwechsel
@@ -557,7 +562,7 @@ describe("Trade- und Wertpapier-Seite", () => {
     expect(contexts.get(stock.tradeId)).toEqual({
       tradeId: stock.tradeId,
       ausschuesse: [],
-      sektor: "Technology",
+      sektor: "Energy",
       rendite: (await detail(stock.tradeId)).prices?.returns?.untilLatest,
     });
     expect(contexts.get(stock.tradeId)?.rendite).toMatchObject({ endDate: "2026-04-02", stock: 0.5 });
@@ -574,8 +579,8 @@ describe("Trade- und Wertpapier-Seite", () => {
   test("das Profil zeigt die Sektor-Aufteilung seiner Trades, ohne Angabe zuletzt", async () => {
     const member = (await (await app(dataRoot).request("/api/abgeordnete/X000001")).json()) as MemberDetail;
     expect(member.sektoren).toEqual([
+      { sektor: "Energy", trades: 1 },
       { sektor: "Industrials", trades: 1 },
-      { sektor: "Technology", trades: 1 },
       { sektor: null, trades: 1 },
     ]);
   });
@@ -586,7 +591,7 @@ describe("Trade- und Wertpapier-Seite", () => {
     for (const symbol of ["OLDCO", "NEWCO"]) {
       const found = await security(symbol);
       expect(found.fetchedSymbol).toBe("NEWCO");
-      expect(found.classification).toEqual(history);
+      expect(found.classification).toEqual([...oldHistory, ...history]); // Verlauf vor und nach dem Tickerwechsel
       expect(found.trades.map((t) => t.tradeId).sort()).toEqual([stock.tradeId, renamed.tradeId]);
       expect(found.stock).toHaveLength(4);
       expect(found.index).toHaveLength(4);

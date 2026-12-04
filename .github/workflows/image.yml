@@ -6,6 +6,10 @@ on:
   push:
     branches: [main]
 
+# Builds laufen nacheinander; sonst könnte ein älterer Build `main` als letzter überschreiben.
+concurrency:
+  group: image
+
 permissions:
   contents: read
   packages: write

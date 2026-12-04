@@ -81,7 +81,10 @@ export function tradeReturns(
   // Beide Reihen messen denselben Zeitraum: `^GSPC` von Start- bis Endtag der Aktie.
   const indexStart = closeOnOrBefore(index, start.date);
 
-  const span = (end: string): ReturnSpan => {
+  // Endet `^GSPC` früher (etwa nach einem gescheiterten Abruf), enden beide Reihen dort.
+  const indexLast = index.at(-1)?.date;
+  const span = (target: string): ReturnSpan => {
+    const end = indexLast && indexLast >= start.date && indexLast < target ? indexLast : target;
     const stockEnd = closeOnOrBefore(stock, end) as PricePoint;
     const indexEnd = closeOnOrBefore(index, stockEnd.date);
     const stockReturn = stockEnd.close / start.close - 1;

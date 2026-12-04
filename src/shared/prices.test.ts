@@ -107,6 +107,17 @@ describe("Rendite eines Trades", () => {
     expect(returns?.horizons.map((h) => h.span)).toEqual([null, null, null]);
   });
 
+  test("endet ^GSPC früher als die Aktie (gescheiterter Abruf), enden beide dort", () => {
+    const stock = series("2026-01-01", [100, 100, 100, 100, 100, 150]); // letzter Kurs 2026-01-06
+    const index = series("2026-01-01", [100, 100, 110]); // letzter Kurs 2026-01-03
+    expect(tradeReturns(stock, index, "2026-01-01")?.untilLatest).toEqual({
+      endDate: "2026-01-03",
+      stock: 0,
+      index: expect.closeTo(0.1),
+      difference: expect.closeTo(-0.1),
+    });
+  });
+
   test("ohne Kurs am oder vor dem Handelstag gibt es keine Rendite, ohne ^GSPC keine Differenz", () => {
     const stock = series("2026-01-10", [100, 110]);
     expect(tradeReturns(stock, [], "2026-01-09")).toBeNull();

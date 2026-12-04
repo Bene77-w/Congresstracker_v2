@@ -294,7 +294,8 @@ function readCopy(db: Database): ReadCopy {
     "SELECT datum AS date, schluss AS close FROM kurse WHERE symbol = ? ORDER BY datum",
   );
   const classificationRows = db.prepare(
-    "SELECT seit, wert FROM klassifikation WHERE symbol = ? ORDER BY seit",
+    // Vor einem Tickerwechsel gilt der Verlauf des alten Symbols, danach der des neuen.
+    "SELECT seit, wert FROM klassifikation WHERE symbol = ?1 OR symbol IN (SELECT alt FROM tickerwechsel WHERE neu = ?1) ORDER BY seit",
   );
   const sameSecurity = db.prepare(
     `SELECT * FROM trades WHERE "symbol" = ?1 OR "symbol" IN (SELECT alt FROM tickerwechsel WHERE neu = ?1) ORDER BY ${TRADE_ORDER}`,

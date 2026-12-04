@@ -71,7 +71,9 @@ function SecurityView({ detail }: { detail: SecurityDetail }) {
               />
             </>
           ) : (
-            <p className="mt-2 text-ink-muted">FMP liefert für {fetchedSymbol} keine Klassifikation.</p>
+            <p className="mt-2 text-ink-muted">
+              FMP liefert für {fetchedSymbol} keine Klassifikation. Asset-Typ laut Trades: {assetTypes}.
+            </p>
           )}
         </section>
 

@@ -27,6 +27,12 @@ for (const { link, path } of pages) {
   });
 }
 
+test("beim ersten Laden bleibt der Fokus oben, auch wenn die Seite erst lädt", async ({ page }) => {
+  await page.goto("/abgeordnete/X000001");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Erika Muster");
+  await expect(page.getByRole("heading", { level: 1 })).not.toBeFocused();
+});
+
 test("Navigation per Klick und Zurück stellt die vorige Seite wieder her", async ({ page }) => {
   await page.goto("/abgeordnete");
   const nav = page.getByRole("navigation", { name: "Hauptnavigation" });

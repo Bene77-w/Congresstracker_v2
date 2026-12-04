@@ -1,5 +1,6 @@
 import { Link, useParams } from "@tanstack/react-router";
 import type { TradeDetail } from "../../../shared/api.ts";
+import { isoDate } from "../../../shared/fmp.ts";
 import { INDEX_SYMBOL, type PricePoint, type ReturnSpan } from "../../../shared/prices.ts";
 import { TRADE_FIELDS, type TradeField } from "../../../shared/trade-id.ts";
 import { ClassificationList } from "../../components/ClassificationList.tsx";
@@ -165,7 +166,9 @@ function Memberships({ detail: { trade, mitgliedschaften } }: { detail: TradeDet
   if (mitgliedschaften.length === 0)
     return (
       <p className="mt-1 text-ink-muted">
-        Am Handelsdatum ({formatDay(trade.transactionDate)}) in keinem Ausschuss.
+        {isoDate.safeParse(trade.transactionDate).success
+          ? `Am Handelsdatum (${formatDay(trade.transactionDate)}) in keinem Ausschuss.`
+          : "Ohne gültiges Handelsdatum lassen sich keine Ausschüsse zuordnen."}
       </p>
     );
   return (

@@ -1,3 +1,4 @@
+import { isoDate } from "../../shared/fmp.ts";
 import { closeOnOrBefore, INDEX_SYMBOL, type PricePoint } from "../../shared/prices.ts";
 import { formatDay } from "../lib/format.ts";
 
@@ -13,7 +14,7 @@ interface PriceChartProps {
   /** Beide Reihen stehen an diesem Tag (oder dem letzten Kurstag davor) auf 100. */
   baseDate: string;
   /**
-   * Senkrechte Marker. Marker mit gleicher Beschriftung teilen ihre Linienart (die erste Beschriftung
+   * Senkrechte Marker; gezeichnet und in der Legende stehen nur die im Kurszeitraum. Marker mit gleicher Beschriftung teilen ihre Linienart (die erste Beschriftung
    * durchgezogen, weitere gestrichelt bzw. gepunktet), etwa alle Käufe eines Wertpapiers.
    */
   markers: readonly Marker[];
@@ -51,9 +52,9 @@ export function PriceChart({ symbol, stock, index, baseDate, markers }: PriceCha
   const end = (points: { value: number }[]) => points.at(-1)?.value.toFixed(0) ?? "–";
   // Gleiche Marker am selben Tag (etwa identische Lots) liegen übereinander; einer genügt.
   const visible = [...new Map(markers.map((m) => [`${m.label} ${m.date}`, m])).entries()].filter(
-    ([, m]) => m.date >= first.date && m.date <= last.date,
+    ([, m]) => isoDate.safeParse(m.date).success && m.date >= first.date && m.date <= last.date,
   );
-  const kinds = [...new Set(markers.map((m) => m.label))];
+  const kinds = [...new Set(visible.map(([, m]) => m.label))];
   const dashOf = (label: string) => MARKER_DASH[kinds.indexOf(label)];
   const named = [...new Set(visible.map(([, m]) => `${m.label} ${formatDay(m.date)}`))];
 
@@ -119,7 +120,7 @@ export function PriceChart({ symbol, stock, index, baseDate, markers }: PriceCha
         <LegendItem dash={undefined} className="stroke-accent" label={symbol} />
         <LegendItem dash="5 3" className="stroke-ink-subtle" label={`S&P 500 (${INDEX_SYMBOL})`} />
         {kinds.map((label) => {
-          const ofKind = markers.filter((m) => m.label === label);
+          const ofKind = visible.filter(([, m]) => m.label === label).map(([, m]) => m);
           return (
             <LegendItem
               key={label}

@@ -10,13 +10,13 @@ Je Review-Etappe der [Spec Release 1](https://github.com/Bene77-w/Congresstracke
 
 | | GPT | Sonnet | DeepSeek |
 |---|---|---|---|
-| Befunde gemeldet | 42 | 28 | 23 |
-| bestätigt | 31 | 18 | 17 |
-| verworfen | 11 | 10 | 6 |
-| bestätigt und nur von ihm gefunden | 19 | 7 | 4 |
-| Fehleinstufungen der Schwere | 4 | 2 | 1 |
+| Befunde gemeldet | 57 | 32 | 28 |
+| bestätigt | 38 | 20 | 21 |
+| verworfen | 19 | 12 | 7 |
+| bestätigt und nur von ihm gefunden | 23 | 8 | 6 |
+| Fehleinstufungen der Schwere | 6 | 2 | 1 |
 
-**Fazit bisher:** GPT findet die meisten und folgenreichsten Fehler (stille Falschdaten in Etappe 1 und 2, elf Alleinfunde in Etappe 3) und prüft im Browser nach. Dafür meldet GPT am meisten, was nicht hält, und stuft seit Etappe 3 zu hoch ein. Sonnet prüft am plantreuesten und belegt Testlücken durch Mutation. DeepSeek ist knapp und präzise bei Widersprüchen zu Decision.md, findet aber seit Etappe 2 nichts mehr allein. Den einzigen Fehler, der den Betrieb ganz verhindert hätte, fanden alle drei.
+**Fazit:** GPT findet über alle Etappen die meisten und folgenreichsten Fehler (stille Falschdaten in Etappe 1 und 2, elf Alleinfunde in Etappe 3) und stellt sie mit erfundenen Lieferungen oder im Browser nach. Zugleich meldet GPT am meisten, was nicht hält, und stuft seit Etappe 3 zu hoch ein; ohne Einordnung würde GPT die Codebase aufblähen. Sonnet prüft am plantreuesten, belegt Testlücken durch Mutation und meldet im Final Review nur noch Kleines. DeepSeek ist knapp, stuft fast immer richtig ein und fand im Final Review zwei Fehler allein, die beide anderen übersahen. Die Kombination GPT plus DeepSeek hätte in jeder Etappe alle Befunde ab MITTEL abgedeckt bis auf die Tickerwechsel ohne Datum (Sonnet, Etappe 3).
 
 ## Etappe 1 (nach #23, `72dbe54..fcc9fa5`)
 
@@ -130,4 +130,40 @@ Schwere in Klammern; ✓ = bestätigt, ✗ = verworfen.
 **DeepSeek:** Fand Klon, Abbruch und Wiederholung unabhängig und belegte das Handelsdatum treffend mit Decision.md. Nichts allein Gefundenes. Beim Container übersah DeepSeek die Grenze der Mounts, und das stille Kursformat stufte es zu niedrig ein.
 
 **Fazit Etappe 3:** Den Fehler, der den Betrieb ganz verhindert hätte, fanden alle drei, den unsichtbaren Abbruch ebenso. Ohne GPT wären die Vakanz-Markierung, die blockierte Lesekopie und mehrere Fehler in der Oberfläche durchgegangen. Ohne Sonnet hätte niemand die Tickerwechsel ohne Datum gesehen.
+
+## Final Review (`72dbe54..4e7cb7c`, ganze Release 1)
+
+Sonnet brach zunächst am Nutzungslimit ab und lieferte nach dem automatischen Neustart.
+
+| # | Befund | GPT | Sonnet | DeepSeek | Einordnung |
+|---|---|---|---|---|---|
+| 1 | Nach einem Tickerwechsel fehlt der Klassifikationsverlauf des alten Symbols; ältere Trades bekommen den Sektor des neuen | KRITISCH | – | MITTEL | ✓ MITTEL (falsch nur, wenn sich der Sektor mit dem Ticker ändert), behoben: Verlauf alter und neuer Symbole zusammen. |
+| 2 | Pflicht-Checks für `main` fehlen | HOCH | – | – | ✓ MITTEL (Qualitätsgrenze, Schaden erst bei rotem Merge), Repo-Einstellung des Users. |
+| 3 | Rendite misst verschiedene Zeiträume, wenn `^GSPC` früher endet | MITTEL | – | – | ✓ MITTEL, behoben: Beide enden am letzten Kurs von `^GSPC`. |
+| 4 | Kurschart fehlt, bis der erste Abruf des neuen Symbols gelingt | MITTEL | – | – | ✗ Vorübergehend bis zum nächsten Tagesabruf, mit sichtbarem Hinweis. |
+| 5 | Gescheiterter Vollabruf bleibt nicht vorgemerkt | MITTEL | – | – | ✗ Wie Etappe 3 Nr. 20: Die Verzögerung dauert nur so lange, wie FMP für das Symbol ausfällt. |
+| 6 | Klassifikationsausfall zählt als erfolgreicher Wochenlauf, ohne Meldung | MITTEL | – | – | ✗ Entschieden in Decision.md (#31): fehlende Klassifikation meldet nichts, der letzte Stand bleibt. |
+| 7 | Scheitert die Sicherung beim Image-Wechsel, liefert das alte Dashboard 503 | MITTEL | – | – | ✗ Wie Etappe 3 Nr. 3: setzt ein kaputtes Sicherungsziel voraus und meldet „Job mit neuem Image gescheitert“. |
+| 8 | Parallele Image-Builds können `main` auf einen älteren Stand setzen | MITTEL | – | – | ✓ MITTEL, behoben: Builds laufen nacheinander. |
+| 9 | Ein vorhandener Funnel auf dem Dashboard-Port bleibt aktiv | MITTEL | – | – | ✗ Setzt einen eingerichteten Funnel voraus; der Installer warnt. |
+| 10 | `null` in einer FMP-Liste verwirft auch gültige Zeilen | MITTEL | – | – | ✗ Spekulativ; die Seite wird als unerwartetes Format gemeldet, der Abruf als unvollständig. |
+| 11 | Inkrementeller und vollständiger Profil-Replay weichen bei unlesbarem `current` ab | MITTEL | – | – | ✗ Spekulativ: dieselbe ID in beiden Dateien und ein unlesbares `current` zugleich. |
+| 12 | Abgeschnittene gzip-Datei blockiert spätere Neubauten | MITTEL | – | – | ✗ Wie Etappe 1: Jede Zeile ist ein einziger kleiner Schreibaufruf. |
+| 13 | Kurschart: Legende zählt nicht gezeichnete Marker, unmögliches Datum wird als Linie gezeichnet | MITTEL | NIEDRIG | – | ✓ NIEDRIG, behoben. |
+| 14 | Wertpapier-Seite ohne Klassifikation verschweigt den Asset-Typ | MITTEL | – | MITTEL | ✓ MITTEL, behoben. |
+| 15 | Leerzeile am Ende von `review-vergleich.md` | NIEDRIG | – | – | ✓ NIEDRIG, behoben. |
+| 16 | Direktlink auf eine Detailseite setzt den Fokus nach dem Laden auf die Überschrift | – | – | MITTEL | ✓ MITTEL, behoben, E2E-Test ergänzt (rot ohne Korrektur). |
+| 17 | Trade-Seite sagt ohne Handelsdatum „in keinem Ausschuss“ | – | – | MITTEL | ✓ MITTEL, behoben. |
+| 18 | Gruppierung nach Wertpapier trennt alte und neue Symbole | – | – | NIEDRIG | ✗ Die Tabelle gruppiert nach dem gemeldeten Symbol, wie die Spalte es zeigt. |
+| 19 | `select` in Queries ohne stabile Referenz | – | NIEDRIG | – | ✗ Potenziell, ohne Messung; die Berechnung ist klein. |
+| 20 | `js-yaml` fehlt in der Liste der Laufzeitpakete (Decision.md) | – | NIEDRIG | – | ✓ NIEDRIG, ergänzt. |
+| 21 | Kontext aller Trades wird synchron berechnet | – | NIEDRIG | – | ✗ Potenziell, einmal je Lesekopie. |
+
+**GPT:** 15 Befunde, sieben bestätigt, vier davon allein (Pflicht-Checks, Rendite-Ende, Image-Builds, Leerzeile), alle nachgestellt. Acht verworfene Befunde setzen seltene Auslöser voraus oder wiederholen früher verworfene. Den Tickerwechsel stufte GPT als KRITISCH ein, obwohl er nur bei geändertem Sektor falsch anzeigt.
+
+**Sonnet:** Keine Befunde ab MITTEL, vier NIEDRIG, davon zwei bestätigt. Die ausführliche Liste „geprüft und in Ordnung“ ist nützlich, doch Tickerwechsel, Fokus und Asset-Typ entgingen Sonnet.
+
+**DeepSeek:** Fünf Befunde, vier bestätigt und richtig eingestuft, darunter zwei Alleinfunde in der Oberfläche (Fokus beim Direktlink, falsche Aussage ohne Handelsdatum). Der beste Bericht dieser Etappe im Verhältnis von Treffern zu Meldungen.
+
+**Fazit Final Review:** Keine schweren Fehler mehr. Ohne GPT wären das Rendite-Ende und der Image-Wettlauf durchgegangen, ohne DeepSeek der Fokusfehler; Sonnet trug nur Kleines bei.
 
