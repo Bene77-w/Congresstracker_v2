@@ -17,7 +17,8 @@
     "test": "vitest run",
     "secrets": "gitleaks git --redact --no-banner --verbose",
     "deps": "depcruise src --config .dependency-cruiser.cjs",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm secrets && pnpm deps",
+    "shell": "shellcheck betrieb/*.sh scripts/*.sh",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm secrets && pnpm deps && pnpm shell",
     "e2e": "pnpm build && playwright test",
     "prepare": "git config core.hooksPath .githooks || true"
   },

@@ -1,0 +1,10 @@
+[Unit]
+Description=Congresstracker: Joblauf täglich um 07:00 Europe/Berlin
+
+[Timer]
+OnCalendar=*-*-* 07:00:00 Europe/Berlin
+# Verpasste Läufe holt systemd nach dem Start nach; Tages- und Wochenjob laufen dann nacheinander.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

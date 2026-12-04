@@ -4,7 +4,7 @@ import { cn } from "../lib/cn.ts";
 import { formatDateTime } from "../lib/format.ts";
 
 /**
- * Kopfzeile jeder Seite: letzter vollständiger Abruf und Zustand der Lesekopie. Ist der Abruf älter
+ * Kopfzeile jeder Seite: letzter vollständiger Abruf, laufender Image-Tag und Zustand der Lesekopie. Ist der Abruf älter
  * als 168 Stunden, wird sie rot und sagt es auch in Worten.
  */
 export function StatusBar() {
@@ -30,6 +30,11 @@ export function StatusBar() {
         </span>
         {overdue && <strong> – älter als {FETCH_OVERDUE_HOURS} Stunden</strong>}
       </p>
+      {data && (
+        <p>
+          Image: <span className="break-all font-mono text-ink">{data.image.tag}</span>
+        </p>
+      )}
       {data && data.readCopy.state !== "ok" && (
         <p className="font-semibold text-warn">
           {data.readCopy.state === "missing"

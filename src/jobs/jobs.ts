@@ -3,7 +3,13 @@ import { latestCommittee, membershipPeriods } from "../shared/committees.ts";
 import { TRADE_ENDPOINTS, TRADES_SINCE } from "../shared/fmp.ts";
 import { dataLayout } from "../shared/paths.ts";
 import type { Chamber } from "../shared/trade-id.ts";
-import { appendJobStatus, type JobKind, type JobRunEntry, readJobStatus } from "../storage/job-status.ts";
+import {
+  appendJobStatus,
+  type JobKind,
+  type JobRunEntry,
+  type JobStatusEntry,
+  readJobStatus,
+} from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
 import { backupUserData } from "../storage/user-data.ts";
 import { type Clock, isoDay, oneMonthBefore } from "./clock.ts";
@@ -76,11 +82,12 @@ export const runWeeklyJob = (context: JobContext) =>
  * Der Wochenjob ist fällig sonntags (UTC) oder wenn der letzte erfolgreiche Wochenlauf (alle Abrufe
  * vollständig, Profile geholt, Lesekopie neu gebaut) mindestens 7 Tage zurückliegt oder fehlt.
  */
-export function weeklyJobDue(entries: readonly JobRunEntry[], now: Date): boolean {
+export function weeklyJobDue(entries: readonly JobStatusEntry[], now: Date): boolean {
   if (now.getUTCDay() === 0) return true;
   const last = entries
     .filter(
       (e) =>
+        e.typ === "joblauf" &&
         e.art === "woechentlich" &&
         e.lesekopie === "neu gebaut" &&
         !e.profile?.fehler &&

@@ -16,7 +16,7 @@ import {
 } from "../shared/api.ts";
 import { servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
-import { lastCompleteFetch, readJobStatus } from "../storage/job-status.ts";
+import { containerProblems, lastCompleteFetch, readJobStatus } from "../storage/job-status.ts";
 import { createReadCopySource, type ReadCopyLookup } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
 
@@ -144,7 +144,8 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     const entries = readJobStatus(layout.jobStatus);
     const lookup = readCopies.current();
     const all = [
-      ...entries.flatMap((entry) => entry.meldungen ?? []),
+      ...entries.flatMap((entry) => (entry.typ === "joblauf" ? entry.meldungen : [])),
+      ...containerProblems(entries),
       ...(lookup.state === "ok" ? lookup.readCopy.listProblems() : []),
       ...overdueFetch(lastCompleteFetch(entries), now()),
     ];

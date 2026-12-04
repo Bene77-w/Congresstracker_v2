@@ -1,0 +1,6 @@
+[Unit]
+Description=Congresstracker: Joblauf (Tagesjob, danach Wochenjob, wenn fällig)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash @BETRIEB@/joblauf.sh

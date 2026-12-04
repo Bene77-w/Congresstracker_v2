@@ -26,7 +26,20 @@ export interface JobRunEntry {
   meldungen: Problem[];
 }
 
-export type JobStatusEntry = JobRunEntry;
+/**
+ * Containerlauf, geschrieben vom Wrapper auf dem Host (`betrieb/joblauf.sh`) nach jedem `docker run`,
+ * auch wenn der Container abbricht, bevor die Anwendung startet. Tag und SHA stammen aus den Labels des
+ * Images, `unbekannt`, wenn es kein lokales Image gab.
+ */
+export interface ContainerRunEntry {
+  typ: "container";
+  beginn: string;
+  ende: string;
+  image: { tag: string; sha: string };
+  exitCode: number;
+}
+
+export type JobStatusEntry = JobRunEntry | ContainerRunEntry;
 
 export function appendJobStatus(file: string, entry: JobStatusEntry): void {
   mkdirSync(dirname(file), { recursive: true });
@@ -58,4 +71,45 @@ export function lastCompleteFetch(entries: readonly JobStatusEntry[]): string | 
     if (latest === null || entry.ende > latest) latest = entry.ende;
   }
   return latest;
+}
+
+/**
+ * Meldungen gescheiterter Containerläufe. Ein Image, das noch keinen Joblauf erfolgreich beendet hat,
+ * ist neu: Sein Scheitern ergibt eine Meldung je Commit-SHA, damit man gezielt auf einen älteren Tag
+ * zurückgehen kann. Scheitert ein bewährtes Image, ohne dass die Anwendung einen Joblauf eingetragen hat
+ * (Abbruch vor dem Start oder Absturz), ergibt das eine Meldung je Lauf; sonst melden die Joblauf-
+ * Einträge selbst, was scheiterte.
+ */
+export function containerProblems(entries: readonly JobStatusEntry[]): Problem[] {
+  const proven = new Set<string>();
+  const problems: Problem[] = [];
+  for (const entry of entries) {
+    if (entry.typ !== "container") continue;
+    const { tag, sha } = entry.image;
+    if (entry.exitCode === 0) {
+      proven.add(sha);
+      continue;
+    }
+    const details = `Image-Tag ${tag}, Commit-SHA ${sha}, Exit-Code ${entry.exitCode}, Lauf von ${entry.beginn} bis ${entry.ende}.`;
+    if (sha !== "unbekannt" && !proven.has(sha)) {
+      problems.push({
+        schluessel: `image-gescheitert:${sha}`,
+        zeitpunkt: entry.ende,
+        titel: "Job mit neuem Image gescheitert",
+        text: `Der erste Joblauf mit diesem Image ist gescheitert; das Dashboard läuft weiter mit dem bisherigen Image. ${details}\n\nZurück geht es, indem man den Tag in den Einstellungen auf den Commit-SHA eines älteren Images festsetzt (README, Betrieb).`,
+      });
+      continue;
+    }
+    const appRan = entries.some(
+      (e) => e.typ === "joblauf" && e.beginn >= entry.beginn && e.beginn <= entry.ende,
+    );
+    if (appRan) continue;
+    problems.push({
+      schluessel: `joblauf-abgebrochen:${entry.beginn}`,
+      zeitpunkt: entry.ende,
+      titel: "Joblauf abgebrochen",
+      text: `Der Container endete mit einem Fehler, bevor die Anwendung einen Joblauf eintragen konnte. ${details} Das Journal des Hosts (\`journalctl --user -u congresstracker-joblauf\`) nennt den Grund.`,
+    });
+  }
+  return problems;
 }
