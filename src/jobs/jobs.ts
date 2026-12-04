@@ -1,5 +1,5 @@
 import type { Problem } from "../shared/api.ts";
-import { latestCommittee, membershipPeriods } from "../shared/committees.ts";
+import { latestCommittee } from "../shared/committees.ts";
 import { TRADE_ENDPOINTS, TRADES_SINCE } from "../shared/fmp.ts";
 import { dataLayout } from "../shared/paths.ts";
 import type { Chamber } from "../shared/trade-id.ts";
@@ -18,6 +18,7 @@ import { createFmpClient } from "./fmp/client.ts";
 import { rawFileOf, readProtocols, runDir, writeProtocol } from "./fmp/runs.ts";
 import type { FmpTransport } from "./fmp/transport.ts";
 import { replayPrices } from "./prices/prices.ts";
+import { correctedMemberships } from "./profiles/corrections.ts";
 import { createSourceRepo } from "./profiles/source.ts";
 import { readCommitteeDirectory, readProfiles, updateProfiles } from "./profiles/update-profiles.ts";
 import { type FetchProtocol, type FetchReason, fetchTrades } from "./trades/fetch-trades.ts";
@@ -180,6 +181,7 @@ async function runTradesJob(
         trades.map((t) => t.symbol),
       );
     const { problems: priceProblems, ...priceData } = prices.result();
+    const corrected = correctedMemberships(layout.profiles, profiles, clock.now().toISOString());
     publishReadCopy(layout.readCopy, run.laufId, {
       builtAt: clock.now().toISOString(),
       members,
@@ -187,11 +189,9 @@ async function runTradesJob(
         const latest = latestCommittee(changes);
         return latest ? [{ code, ...latest, oberausschuss: latest.oberausschuss ?? null }] : [];
       }),
-      memberships: profiles.flatMap((p) =>
-        membershipPeriods(p.mitgliedschaften).map((period) => ({ bioguide: p.bioguide, ...period })),
-      ),
+      memberships: corrected.memberships,
       trades,
-      problems: [...problems, ...priceProblems],
+      problems: [...problems, ...priceProblems, ...corrected.problems],
       prices: priceData,
     });
   } catch (error) {

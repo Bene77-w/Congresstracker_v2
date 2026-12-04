@@ -39,21 +39,32 @@ test("die Ausschuss-Seite zeigt Unterausschüsse, Mitglieder mit Rolle und Zeitr
 
   await page.getByRole("link", { name: "Forestry and Horticulture" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Forestry and Horticulture");
-  await expect(page.getByText("Subcommittee Chair")).toBeVisible();
+  await expect(page.getByRole("table", { name: "Aktuelle Mitglieder" })).toContainText("Subcommittee Chair");
+  await expect(page.getByRole("table", { name: "Frühere Mitgliedschaften" })).toContainText(
+    /Subcommittee Chair.*Korrektur.*Vorsitz laut Ausschuss-Website.*01\.06\.2025.*10\.07\.2025/,
+  );
   await page.goBack();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("House Committee on Agriculture");
 });
 
-test("das Profil zeigt den Zeitstrahl der Mitgliedschaften mit Rollenwechsel", async ({ page }) => {
+test("das Profil zeigt den Zeitstrahl der Mitgliedschaften mit Rollenwechsel und Korrektur", async ({
+  page,
+}) => {
   await page.goto("/abgeordnete/X000001");
   const timeline = page.getByRole("region", { name: "Ausschüsse und Rollen seit dem 119. Kongress" });
-  await expect(timeline.getByRole("link")).toHaveText([
+  await expect(timeline.getByRole("link", { name: /Committee|Forestry/ })).toHaveText([
     "House Committee on Agriculture",
     "Forestry and Horticulture",
   ]);
   await expect(
     timeline.getByText(/15\.11\.2026 bis heute: Committee Chair \(„Chairwoman“\).*Rollenwechsel/),
   ).toBeVisible();
+  const corrected = timeline.getByRole("listitem").filter({ hasText: /^01\.06\.2025 bis 10\.07\.2025/ });
+  await expect(corrected).toContainText(/Subcommittee Chair.*Korrektur.*Vorsitz laut Ausschuss-Website/);
+  await expect(corrected.getByRole("link", { name: /Beleg/ })).toHaveAttribute(
+    "href",
+    "https://example.org/forestry-vorsitz",
+  );
   await expectNoA11yViolations(page);
 
   await timeline.getByRole("link", { name: "Forestry and Horticulture" }).click();

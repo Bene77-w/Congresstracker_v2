@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { MemberDetail } from "../../../shared/api.ts";
 import { congressOf, congressStart, roleOf } from "../../../shared/committees.ts";
+import { CorrectionNote } from "../../components/CorrectionNote.tsx";
 import { cn } from "../../lib/cn.ts";
 import { formatDay, roleLabel, sideLabel } from "../../lib/format.ts";
 
@@ -8,7 +9,7 @@ type Period = MemberDetail["mitgliedschaften"][number];
 
 /**
  * Zeitstrahl der Mitgliedschaften seit dem 119. Kongress: je Ausschuss eine Zeile mit Balken über
- * die Kongresse und den Zeiträumen als Text; ein Rollenwechsel ist markiert.
+ * die Kongresse und den Zeiträumen als Text; Rollenwechsel und Korrekturen sind markiert.
  */
 export function Timeline({ periods }: { periods: Period[] }) {
   if (periods.length === 0)
@@ -41,7 +42,11 @@ export function Timeline({ periods }: { periods: Period[] }) {
                   key={p.von}
                   className={cn(
                     "absolute inset-y-0 rounded-sm border-surface border-l-2",
-                    roleOf(p.seat.title) === "member" ? "bg-control-line" : "bg-accent",
+                    p.korrektur
+                      ? "bg-warn"
+                      : roleOf(p.seat.title) === "member"
+                        ? "bg-control-line"
+                        : "bg-accent",
                   )}
                   style={{ left: `${at(p.von)}%`, width: `${at(p.bis) - at(p.von)}%` }}
                 />
@@ -59,6 +64,11 @@ export function Timeline({ periods }: { periods: Period[] }) {
                     {roleChange && (
                       <span className="ml-2 rounded-sm bg-accent-soft px-1.5 font-semibold text-accent-strong">
                         Rollenwechsel
+                      </span>
+                    )}
+                    {p.korrektur && (
+                      <span className="ml-2">
+                        <CorrectionNote korrektur={p.korrektur} />
                       </span>
                     )}
                   </li>

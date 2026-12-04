@@ -52,6 +52,7 @@ export function profileLayout(profilesDir: string) {
     persons: join(profilesDir, "politiker"),
     committees: join(profilesDir, "ausschuesse.json"),
     states: join(profilesDir, "quellstaende.json"),
+    corrections: join(profilesDir, "korrekturen.json"),
   };
 }
 

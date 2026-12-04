@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -297,6 +297,33 @@ describe("Profil-Replay", () => {
     const commits = git("-C", remote, "rev-list", "--reverse", "main").split("\n");
 
     const atOnce = newRoot();
+    // Korrekturen von Hand: Kevin Kileys Vakanz und Wiederwahl im Unterausschuss HSED14 (die Quelle
+    // trägt die Rückkehr als Chairman am 15. Juli nach und hebt damit die Wiederwahl auf) sowie eine
+    // rückwirkend angelegte Lücke bei G000553 in HSBA.
+    const correction = (id: string, bioguide: string, ausschuss: string, fields: object) => ({
+      id,
+      bioguide,
+      ausschuss,
+      beleg: "https://clerk.house.gov/",
+      notiz: "",
+      ...fields,
+    });
+    mkdirSync(dataLayout(atOnce).profiles, { recursive: true });
+    writeFileSync(
+      join(dataLayout(atOnce).profiles, "korrekturen.json"),
+      JSON.stringify([
+        correction("kiley-vakanz", "K000401", "119:HSED14", {
+          ...{ von: "2026-03-18", bis: "2026-04-15", wert: null, angelegt: "2026-03-20" },
+        }),
+        correction("kiley-wiederwahl", "K000401", "119:HSED14", {
+          ...{ von: "2026-04-15", wert: { side: "majority" }, angelegt: "2026-04-20" },
+        }),
+        correction("gl-luecke", "G000553", "119:HSBA", {
+          ...{ von: "2025-03-20", bis: "2025-04-03", wert: null, angelegt: "2026-12-01" },
+        }),
+        correction("ohne-anlage", "K000401", "119:HSED14", { von: "2025-02-01", wert: null }),
+      ]),
+    );
     const replay = await weekly(atOnce, remote, "2026-12-06T06:00:00Z");
     expect(replay.meldungen).toEqual([]); // jedes Feld und jeder Rollentitel der Quelle ist bekannt
 
@@ -355,6 +382,29 @@ describe("Profil-Replay", () => {
       ["2025-04-03", null], // Austritt in der Aufbauphase behält das Commit-Datum
       ["2025-05-13", 7], // Wiedereintritt ebenso
     ]);
+
+    // Korrekturen wirken beim Lesen; die gespeicherten Änderungen oben bleiben unverändert.
+    const periods = (id: string, code: string) =>
+      readCopyIn(atOnce)
+        .member(id)
+        ?.mitgliedschaften.filter((m) => m.code === code)
+        .map((m) => [m.von, m.bis, m.seat.title ?? m.seat.rank ?? null, m.korrektur?.id ?? null]);
+    expect(periods("K000401", "119:HSED14")).toEqual([
+      ["2025-01-03", "2026-03-18", "Chairman", null],
+      ["2026-04-15", "2026-07-15", null, "kiley-wiederwahl"],
+      ["2026-07-15", "2027-01-03", "Chairman", null],
+    ]);
+    expect(periods("G000553", "119:HSBA")?.slice(0, 2)).toEqual([
+      ["2025-01-03", "2025-03-20", 7, null],
+      ["2025-05-13", expect.any(String), 7, null],
+    ]);
+    // Der fehlerhafte Eintrag ohne Anlagedatum wird gemeldet und ignoriert.
+    expect(
+      readCopyIn(atOnce)
+        .listProblems()
+        .map((p) => p.schluessel.replace(/:[0-9a-f]{16}$/, ":<hash>"))
+        .toSorted(),
+    ).toEqual(["korrektur-aufgehoben:kiley-wiederwahl", "korrektur-fehlerhaft:<hash>"]);
 
     const members = readCopyIn(atOnce).listMembers();
     expect(members.length).toBe(all.size);

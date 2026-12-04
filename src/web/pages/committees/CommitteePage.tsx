@@ -1,6 +1,7 @@
 import { Link, useParams } from "@tanstack/react-router";
 import type { CommitteeDetail } from "../../../shared/api.ts";
 import { latestTerm, memberName } from "../../../shared/legislators.ts";
+import { CorrectionNote } from "../../components/CorrectionNote.tsx";
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
 import { TradeTable } from "../../components/TradeTable.tsx";
 import { useCommittee } from "../../lib/api.ts";
@@ -122,6 +123,7 @@ function Members({
               <td className={cell}>
                 {roleLabel(m.seat, subcommittee)}
                 {m.seat.title && <span className="block text-ink-muted text-sm">„{m.seat.title}“</span>}
+                {m.korrektur && <CorrectionNote korrektur={m.korrektur} />}
               </td>
               <td className={cell}>{sideLabel[m.seat.side]}</td>
               <td className={`${cell} tabular-nums`}>{m.seat.rank ?? "–"}</td>

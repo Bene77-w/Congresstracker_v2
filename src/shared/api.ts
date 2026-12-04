@@ -1,5 +1,5 @@
 // Verträge der JSON-API zwischen Server und SPA.
-import type { CommitteeValue, Seat } from "./committees.ts";
+import type { CommitteeValue, CorrectionRef, Seat } from "./committees.ts";
 import type { ProfileValue } from "./legislators.ts";
 import type { PricePoint, TradeReturns } from "./prices.ts";
 import type { Chamber, TradeField } from "./trade-id.ts";
@@ -79,6 +79,8 @@ export interface MembershipRow {
   von: string;
   bis: string;
   seat: Seat;
+  /** Die Korrektur, die den Sitz in diesem Zeitraum festlegt. */
+  korrektur: CorrectionRef | null;
 }
 
 /** Profilseite: Steckbrief, alle Trades der Person (neueste zuerst) und der Zeitstrahl. */

@@ -188,3 +188,18 @@ export function testLegislators(): string {
     },
   ]).url;
 }
+
+/** Korrektur von Hand: Erika Muster führte Forestry and Horticulture schon vor dem Eintrag der Quelle. */
+export const testCorrections = [
+  {
+    id: "muster-vorsitz",
+    bioguide: "X000001",
+    ausschuss: "119:HSAG15",
+    von: "2025-06-01",
+    bis: "2025-07-10",
+    wert: { side: "majority", rank: 1, title: "Chairwoman" },
+    angelegt: "2025-06-05",
+    beleg: "https://example.org/forestry-vorsitz",
+    notiz: "Vorsitz laut Ausschuss-Website",
+  },
+];

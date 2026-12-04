@@ -44,8 +44,8 @@ export const KNOWN_COMMITTEE_FIELDS = {
 /** Gespeicherter Wert einer Mitgliedschaft, wie die Quelle ihn nennt; ohne Titel kein `title`. */
 export interface Seat {
   side: "majority" | "minority";
-  rank?: number;
-  title?: string;
+  rank?: number | undefined;
+  title?: string | undefined;
 }
 
 /** Eine Änderung mit dem Tag, ab dem sie gilt; `null` heißt ausgetreten. */
@@ -53,7 +53,37 @@ export interface Change<T> {
   quellstand: string;
   datum: string;
   wert: T | null;
+  /** Nur beim Lesen gesetzt: Der Wert stammt aus dieser Korrektur. */
+  korrektur?: CorrectionRef;
 }
+
+const day = z.iso.date();
+
+/** Eintrag der Korrekturdatei im Daten-Repo (Glossar: Korrektur). */
+export const correctionSchema = z
+  .strictObject({
+    id: text,
+    bioguide: bioguideId,
+    ausschuss: z.string().regex(/^\d+:[A-Z]{4}(\d{2})?$/),
+    von: day,
+    bis: day.optional(),
+    wert: z
+      .strictObject({
+        side: z.enum(["majority", "minority"]),
+        rank: z.number().int().min(1).optional(),
+        title: text.optional(),
+      })
+      .nullable(),
+    angelegt: day,
+    beleg: text,
+    notiz: z.string(),
+  })
+  .refine((c) => c.bis === undefined || c.von < c.bis, "`bis` muss nach `von` liegen");
+
+export type Correction = z.infer<typeof correctionSchema>;
+
+/** Herkunft eines korrigierten Werts, zur Markierung in Zeitstrahl und Ausschuss. */
+export type CorrectionRef = Pick<Correction, "id" | "beleg" | "notiz">;
 
 /** Mitgliedschaften einer Person: Änderungen je Ausschuss-Code `<Kongress>:<thomas_id>`. */
 export type Memberships = Record<string, Change<Seat>[]>;
@@ -99,19 +129,74 @@ const ROLES: Record<string, Role> = {
 export const roleOf = (title: string | undefined): Role | null =>
   title === undefined ? "member" : (ROLES[title] ?? null);
 
+/** Gleicher Sitzwert; `null` gleicht nur `null`. */
+export const seatEquals = (a: Seat | null, b: Seat | null) =>
+  a === b || (a !== null && b !== null && a.side === b.side && a.rank === b.rank && a.title === b.title);
+
+/** Eine Korrektur, die eine Quelländerung vor ihrem `bis` aufgehoben hat. */
+export interface LiftedCorrection {
+  correction: Correction;
+  /** Commit-Datum des aufhebenden Quellstands; ab hier gilt die Quelle. */
+  datum: string;
+}
+
+/**
+ * Wendet Korrekturen auf die gespeicherten Mitgliedschaften einer Person an, ohne sie zu ändern
+ * (Glossar: Korrektur). Das wirksame Ende ist `bis` oder das Commit-Datum (`commitDay`) des ersten
+ * Quellstands nach dem Anlagedatum, der diese Mitgliedschaft auf einen anderen Wert ändert, je
+ * nachdem, was früher liegt. Im Fenster ersetzt die Korrektur die Quelle, danach gilt deren Wert.
+ * Überschneiden sich Korrekturen, gilt die später angelegte.
+ */
+export function applyCorrections(
+  memberships: Memberships,
+  corrections: Correction[],
+  commitDay: (quellstand: string) => string,
+): { memberships: Memberships; lifted: LiftedCorrection[] } {
+  const result: Memberships = { ...memberships };
+  const lifted: LiftedCorrection[] = [];
+  for (const correction of corrections.toSorted((a, b) => a.angelegt.localeCompare(b.angelegt))) {
+    const { id, ausschuss, von, bis, wert, angelegt, beleg, notiz } = correction;
+    const lift = (memberships[ausschuss] ?? [])
+      .map((c) => ({ day: commitDay(c.quellstand), wert: c.wert }))
+      .find((c) => c.day > angelegt && !seatEquals(c.wert, wert))?.day;
+    const ende = lift !== undefined && (bis === undefined || lift < bis) ? lift : bis;
+    if (lift !== undefined && ende === lift) lifted.push({ correction, datum: lift });
+    if (ende !== undefined && ende <= von) continue;
+
+    const current = result[ausschuss] ?? [];
+    const outside = (c: Change<Seat>) => c.datum < von || (ende !== undefined && c.datum >= ende);
+    const changes: Change<Seat>[] = [
+      ...current.filter(outside),
+      { quellstand: `korrektur:${id}`, datum: von, wert, korrektur: { id, beleg, notiz } },
+    ];
+    // Am Ende gilt wieder, was ohne diese Korrektur gälte, außer eine Änderung beginnt genau dort.
+    if (ende !== undefined && !current.some((c) => c.datum === ende)) {
+      const before = current.findLast((c) => c.datum < ende);
+      changes.push({ ...(before ?? { quellstand: `korrektur:${id}`, wert: null }), datum: ende });
+    }
+    result[ausschuss] = changes.toSorted((a, b) => a.datum.localeCompare(b.datum));
+  }
+  return { memberships: result, lifted };
+}
+
+/** Je Ausschuss-Code die geltende Änderung mit Sitz am Tag, nur im Kongress des Codes. */
+function seatChangesOn(memberships: Memberships, day: string): Map<string, Change<Seat> & { wert: Seat }> {
+  const congress = congressOn(day);
+  const seats = new Map<string, Change<Seat> & { wert: Seat }>();
+  for (const [code, changes] of Object.entries(memberships)) {
+    if (congressOf(code) !== congress) continue;
+    const change = changes.findLast((c) => c.datum <= day);
+    if (change?.wert) seats.set(code, { ...change, wert: change.wert });
+  }
+  return seats;
+}
+
 /**
  * Mitgliedschaften zu einem Datum: je Ausschuss-Code die letzte Änderung bis zum Tag, nur im
  * Kongress des Codes (am 3. Januar enden alle Mitgliedschaften des alten Kongresses).
  */
 export function membershipsOn(memberships: Memberships, day: string): Map<string, Seat> {
-  const congress = congressOn(day);
-  const seats = new Map<string, Seat>();
-  for (const [code, changes] of Object.entries(memberships)) {
-    if (congressOf(code) !== congress) continue;
-    const seat = changes.findLast((c) => c.datum <= day)?.wert;
-    if (seat) seats.set(code, seat);
-  }
-  return seats;
+  return new Map([...seatChangesOn(memberships, day)].map(([code, c]) => [code, c.wert]));
 }
 
 /** Ein Zeitraum `[von, bis)` mit gleichem Sitz in einem Ausschuss. */
@@ -120,11 +205,14 @@ export interface MembershipPeriod {
   von: string;
   bis: string;
   seat: Seat;
+  /** Gesetzt, wenn eine Korrektur den Sitz festlegt. */
+  korrektur?: CorrectionRef;
 }
 
 /**
- * Zeiträume der Mitgliedschaften, berechnet über `membershipsOn` an jedem Tag, an dem sich etwas
- * ändern kann (Änderungen und Kongressgrenzen). Ein neuer Sitzwert beginnt einen neuen Zeitraum.
+ * Zeiträume der Mitgliedschaften, berechnet an jedem Tag, an dem sich etwas ändern kann
+ * (Änderungen und Kongressgrenzen). Ein neuer Sitzwert oder eine andere Korrektur beginnt einen
+ * neuen Zeitraum.
  */
 export function membershipPeriods(memberships: Memberships): MembershipPeriod[] {
   const days = new Set<string>();
@@ -135,15 +223,16 @@ export function membershipPeriods(memberships: Memberships): MembershipPeriod[] 
   const periods: MembershipPeriod[] = [];
   const open = new Map<string, MembershipPeriod>();
   for (const day of [...days].sort()) {
-    const seats = membershipsOn(memberships, day);
+    const seats = seatChangesOn(memberships, day);
     for (const [code, period] of open) {
-      if (JSON.stringify(seats.get(code)) === JSON.stringify(period.seat)) continue;
+      const now = seats.get(code);
+      if (now && seatEquals(now.wert, period.seat) && now.korrektur?.id === period.korrektur?.id) continue;
       period.bis = day;
       open.delete(code);
     }
-    for (const [code, seat] of seats) {
+    for (const [code, { wert: seat, korrektur }] of seats) {
       if (open.has(code)) continue;
-      const period = { code, von: day, bis: "", seat };
+      const period: MembershipPeriod = { code, von: day, bis: "", seat, ...(korrektur && { korrektur }) };
       open.set(code, period);
       periods.push(period);
     }

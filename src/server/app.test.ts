@@ -277,6 +277,7 @@ describe("Abgeordnete und Ausschüsse", () => {
           von: "2025-01-03",
           bis: "2026-03-01",
           seat: { side: "majority" },
+          korrektur: null,
         },
         {
           bioguide: "X000001",
@@ -284,6 +285,7 @@ describe("Abgeordnete und Ausschüsse", () => {
           von: "2026-03-01",
           bis: "2027-01-03",
           seat: { side: "majority", rank: 1, title: "Chairman" },
+          korrektur: { id: "k1", beleg: "https://clerk.house.gov/", notiz: "Vorsitz laut Clerk" },
         },
         {
           bioguide: "Y000002",
@@ -291,6 +293,7 @@ describe("Abgeordnete und Ausschüsse", () => {
           von: "2025-01-03",
           bis: "2025-06-30",
           seat: { side: "minority" },
+          korrektur: null,
         },
       ],
       trades: [
@@ -319,9 +322,11 @@ describe("Abgeordnete und Ausschüsse", () => {
     const detail = (await (await server.request("/api/abgeordnete/X000001")).json()) as MemberDetail;
     expect(detail.profile.name.last).toBe("Muster");
     expect(detail.trades.map((t) => t.tradeId)).toEqual(["t2", "t1"]);
-    expect(detail.mitgliedschaften.map((m) => [m.committee.name, m.von, m.seat.title])).toEqual([
-      ["Agriculture", "2025-01-03", undefined],
-      ["Agriculture", "2026-03-01", "Chairman"],
+    expect(
+      detail.mitgliedschaften.map((m) => [m.committee.name, m.von, m.seat.title, m.korrektur?.id]),
+    ).toEqual([
+      ["Agriculture", "2025-01-03", undefined, undefined],
+      ["Agriculture", "2026-03-01", "Chairman", "k1"],
     ]);
     expect((await server.request("/api/abgeordnete/Z000003")).status).toBe(404);
   });

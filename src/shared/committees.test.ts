@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { congressOn, type Memberships, membershipPeriods, membershipsOn, roleOf } from "./committees.ts";
+import {
+  applyCorrections,
+  type Correction,
+  congressOn,
+  type Memberships,
+  membershipPeriods,
+  membershipsOn,
+  roleOf,
+} from "./committees.ts";
 
 const change = (datum: string, wert: Memberships[string][number]["wert"]) => ({
   quellstand: "c",
@@ -56,5 +64,97 @@ describe("Mitgliedschaften zu einem Datum", () => {
         roleOf,
       ),
     ).toEqual(["member", "chair", "chair", "vice_chair", "ranking_member", "ex_officio", null]);
+  });
+});
+
+describe("Korrekturen beim Lesen", () => {
+  // Quellstand je Commit-Datum; `datum` kann davor liegen (Aufbauphase).
+  const at = (commit: string, datum: string, wert: Memberships[string][number]["wert"]) => ({
+    quellstand: commit,
+    datum,
+    wert,
+  });
+  const commitDay = (quellstand: string) => quellstand;
+  const correction = (fields: Partial<Correction>): Correction => ({
+    id: "k1",
+    bioguide: "X000001",
+    ausschuss: "119:HSAG",
+    von: "2025-03-01",
+    wert: null,
+    angelegt: "2025-03-10",
+    beleg: "https://clerk.house.gov/",
+    notiz: "",
+    ...fields,
+  });
+  const member = { side: "majority" } as const;
+  const chair = { side: "majority", rank: 1, title: "Chairman" } as const;
+  const read = (source: Memberships, ...corrections: Correction[]) => {
+    const { memberships, lifted } = applyCorrections(source, corrections, commitDay);
+    return {
+      periods: membershipPeriods(memberships).map((p) => [
+        p.von,
+        p.bis,
+        p.seat.title ?? "-",
+        p.korrektur?.id,
+      ]),
+      lifted: lifted.map((l) => [l.correction.id, l.datum]),
+    };
+  };
+
+  test("im Fenster gilt die Korrektur, danach wieder die Quelle; gespeicherte Änderungen bleiben", () => {
+    const source = { "119:HSAG": [at("2025-01-20", "2025-01-03", member)] };
+    const before = structuredClone(source);
+    expect(read(source, correction({ wert: chair, bis: "2025-04-01" }))).toEqual({
+      periods: [
+        ["2025-01-03", "2025-03-01", "-", undefined],
+        ["2025-03-01", "2025-04-01", "Chairman", "k1"],
+        ["2025-04-01", "2027-01-03", "-", undefined],
+      ],
+      lifted: [],
+    });
+    expect(source).toEqual(before);
+  });
+
+  test("ein späterer Quellstand mit anderem Wert hebt die Korrektur ab seinem Commit-Datum auf", () => {
+    // Die Quelle meldet am 2025-05-20 einen Eintritt, rückdatiert in die Aufbauphase.
+    const source = { "119:HSAG": [at("2025-05-20", "2025-01-03", member)] };
+    expect(read(source, correction({ wert: chair }))).toEqual({
+      periods: [
+        ["2025-01-03", "2025-03-01", "-", undefined],
+        ["2025-03-01", "2025-05-20", "Chairman", "k1"],
+        ["2025-05-20", "2027-01-03", "-", undefined],
+      ],
+      lifted: [["k1", "2025-05-20"]],
+    });
+  });
+
+  test("derselbe Wert der Quelle und eine unveränderte Lücke heben nicht auf", () => {
+    const same = { "119:HSAG": [at("2025-05-20", "2025-05-20", chair)] };
+    expect(read(same, correction({ wert: chair })).lifted).toEqual([]);
+    const gap = {
+      "119:HSAG": [at("2025-01-20", "2025-01-03", member), at("2025-02-01", "2025-02-01", null)],
+    };
+    expect(read(gap, correction({ wert: member, bis: "2025-06-01" }))).toEqual({
+      periods: [
+        ["2025-01-03", "2025-02-01", "-", undefined],
+        ["2025-03-01", "2025-06-01", "-", "k1"],
+      ],
+      lifted: [],
+    });
+  });
+
+  test("Quellstände bis zum Anlagedatum heben nie auf, auch bei rückwirkendem Fenster", () => {
+    const source = {
+      "119:HSAG": [at("2025-01-20", "2025-01-03", member), at("2025-06-01", "2025-06-01", chair)],
+    };
+    const retro = correction({ von: "2025-02-01", bis: "2025-03-01", angelegt: "2026-12-01" });
+    expect(read(source, retro)).toEqual({
+      periods: [
+        ["2025-01-03", "2025-02-01", "-", undefined],
+        ["2025-03-01", "2025-06-01", "-", undefined],
+        ["2025-06-01", "2027-01-03", "Chairman", undefined],
+      ],
+      lifted: [],
+    });
   });
 });

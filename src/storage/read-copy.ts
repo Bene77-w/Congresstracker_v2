@@ -26,7 +26,7 @@ import { type Database, openDatabase } from "./sqlite.ts";
  * Schemaversion der Lesekopie. Bei jeder Änderung am Schema erhöhen: Das Dashboard öffnet nur eine
  * Lesekopie mit passender Version, der nächste Joblauf baut sie im neuen Schema.
  */
-export const READ_COPY_SCHEMA_VERSION = 5;
+export const READ_COPY_SCHEMA_VERSION = 6;
 
 const POINTER = "aktuell.json";
 const FIELDS: readonly TradeField[] = [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])];
@@ -96,7 +96,7 @@ function writeSchema(db: Database) {
     CREATE INDEX trades_bioguide ON trades (bioguide);
     CREATE TABLE abgeordnete (bioguide TEXT PRIMARY KEY, profil TEXT NOT NULL);
     CREATE TABLE ausschuesse (code TEXT PRIMARY KEY, name TEXT NOT NULL, kammer TEXT NOT NULL, oberausschuss TEXT, aktiv INTEGER NOT NULL);
-    CREATE TABLE mitgliedschaften (bioguide TEXT NOT NULL, code TEXT NOT NULL, von TEXT NOT NULL, bis TEXT NOT NULL, sitz TEXT NOT NULL);
+    CREATE TABLE mitgliedschaften (bioguide TEXT NOT NULL, code TEXT NOT NULL, von TEXT NOT NULL, bis TEXT NOT NULL, sitz TEXT NOT NULL, korrektur TEXT);
     CREATE INDEX mitgliedschaften_code ON mitgliedschaften (code);
     CREATE INDEX mitgliedschaften_bioguide ON mitgliedschaften (bioguide);
     CREATE TABLE meldungen (schluessel TEXT PRIMARY KEY, zeitpunkt TEXT NOT NULL, titel TEXT NOT NULL, text TEXT NOT NULL);
@@ -122,9 +122,16 @@ function writeContent(db: Database, content: ReadCopyContent) {
   const committee = db.prepare("INSERT INTO ausschuesse VALUES (?, ?, ?, ?, ?)");
   for (const c of content.committees)
     committee.run(c.code, c.name, c.kammer, c.oberausschuss, c.aktiv ? 1 : 0);
-  const membership = db.prepare("INSERT INTO mitgliedschaften VALUES (?, ?, ?, ?, ?)");
+  const membership = db.prepare("INSERT INTO mitgliedschaften VALUES (?, ?, ?, ?, ?, ?)");
   for (const m of content.memberships)
-    membership.run(m.bioguide, m.code, m.von, m.bis, JSON.stringify(m.seat));
+    membership.run(
+      m.bioguide,
+      m.code,
+      m.von,
+      m.bis,
+      JSON.stringify(m.seat),
+      m.korrektur ? JSON.stringify(m.korrektur) : null,
+    );
   const problem = db.prepare("INSERT INTO meldungen VALUES (?, ?, ?, ?)");
   for (const p of content.problems) problem.run(p.schluessel, p.zeitpunkt, p.titel, p.text);
   const price = db.prepare("INSERT INTO kurse VALUES (?, ?, ?)");
@@ -358,6 +365,7 @@ interface CommitteeRow {
   von: string;
   bis: string;
   sitz: string;
+  korrektur: string | null;
 }
 
 const toCommittee = (r: CommitteeRow): Committee => ({
@@ -374,4 +382,5 @@ const toMembership = (r: CommitteeRow): MembershipRow => ({
   von: r.von,
   bis: r.bis,
   seat: JSON.parse(r.sitz),
+  korrektur: r.korrektur === null ? null : JSON.parse(r.korrektur),
 });
