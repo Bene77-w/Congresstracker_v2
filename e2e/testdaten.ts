@@ -70,9 +70,13 @@ const vorher = {
   senate: senate("0a00-alt", { ...alt, disclosureDate: "2024-12-18", symbol: "OLDS" }),
 };
 
+/** Für „Meldungen“: eine Zeile ohne gültiges Meldedatum und ein Feld außerhalb der festen Feldliste. */
+const fehlerhaft = house("9003", { ...probe, disclosureDate: "bald" });
+const mitNeuemFeld = { ...TESTDATEN.beispielNovember[0], erfundenesFeld: "neu" };
+
 export function testFmp() {
   return createFakeFmp({
-    "house-latest": [[...TESTDATEN.musterDezember, ...TESTDATEN.probeNovember], [vorher.house]],
-    "senate-latest": [[...TESTDATEN.beispielNovember, vorher.senate]],
+    "house-latest": [[...TESTDATEN.musterDezember, ...TESTDATEN.probeNovember, fehlerhaft], [vorher.house]],
+    "senate-latest": [[mitNeuemFeld, vorher.senate]],
   });
 }

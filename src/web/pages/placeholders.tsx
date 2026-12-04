@@ -3,16 +3,6 @@ import { EmptyState, Page } from "../components/Page.tsx";
 
 // Leere Seiten des Projektgerüsts (#22). Die folgenden Tickets ersetzen sie durch echte Inhalte.
 
-export function ProblemsPage() {
-  return (
-    <Page title="Meldungen">
-      <EmptyState title="Keine Meldungen">
-        Probleme bei Abruf, Neubau oder Profil-Update erscheinen hier gesammelt, ungelesen zuerst.
-      </EmptyState>
-    </Page>
-  );
-}
-
 export function TradesPage() {
   return (
     <Page title="Trades">

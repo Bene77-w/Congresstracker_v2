@@ -51,7 +51,8 @@ export type TradeField = (typeof TRADE_FIELDS)[Chamber][number];
 /** Eine Trade-Zeile, wie FMP sie liefert: `link` und beliebige weitere Felder. */
 export type TradeRow = { link: string } & Record<string, unknown>;
 
-const hash16 = (text: string) => bytesToHex(sha256(utf8ToBytes(text))).slice(0, 16);
+/** Erste 16 Hex-Zeichen von SHA-256, als kurzer stabiler Schlüssel. */
+export const hash16 = (text: string) => bytesToHex(sha256(utf8ToBytes(text))).slice(0, 16);
 
 /** `link` und die Werte der festen Feldliste unverändert, fehlende als `null`. */
 function identity(chamber: Chamber, row: TradeRow): unknown[] {

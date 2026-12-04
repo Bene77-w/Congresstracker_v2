@@ -2,10 +2,10 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 
 /** Ein eigener Dashboard-Prozess auf einer Datenwurzel, für Tests mit Neustart. */
-export async function startDashboard(dataRoot: string, port: number) {
+export async function startDashboard(dataRoot: string, port: number, env: Record<string, string> = {}) {
   const url = `http://127.0.0.1:${port}`;
   const child: ChildProcess = spawn(process.execPath, ["e2e/serve.ts"], {
-    env: { ...process.env, CT_DATA_ROOT: dataRoot, CT_PORT: String(port) },
+    env: { ...process.env, CT_DATA_ROOT: dataRoot, CT_PORT: String(port), ...env },
     stdio: "inherit",
   });
   const up = () =>

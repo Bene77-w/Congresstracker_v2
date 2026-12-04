@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { PtrFiling, ReadCopyState, Trade } from "../shared/api.ts";
+import type { Problem, PtrFiling, ReadCopyState, Trade } from "../shared/api.ts";
 import { TRADE_FIELDS, type TradeField } from "../shared/trade-id.ts";
 import { type Database, openDatabase } from "./sqlite.ts";
 
@@ -17,7 +17,7 @@ import { type Database, openDatabase } from "./sqlite.ts";
  * Schemaversion der Lesekopie. Bei jeder Änderung am Schema erhöhen: Das Dashboard öffnet nur eine
  * Lesekopie mit passender Version, der nächste Joblauf baut sie im neuen Schema.
  */
-export const READ_COPY_SCHEMA_VERSION = 1;
+export const READ_COPY_SCHEMA_VERSION = 2;
 
 const POINTER = "aktuell.json";
 const FIELDS: readonly TradeField[] = [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])];
@@ -26,6 +26,8 @@ const quoted = (name: string) => `"${name}"`;
 export interface ReadCopyContent {
   builtAt: string;
   trades: readonly Trade[];
+  /** Probleme, die sich aus den Rohdaten ergeben, etwa fehlerhafte Zeilen. */
+  problems: readonly Problem[];
 }
 
 /**
@@ -67,6 +69,7 @@ function writeSchema(db: Database) {
       ${FIELDS.map((field) => `${quoted(field)} TEXT`).join(",\n      ")}
     );
     CREATE INDEX trades_ptr ON trades (ptr_id);
+    CREATE TABLE meldungen (schluessel TEXT PRIMARY KEY, zeitpunkt TEXT NOT NULL, titel TEXT NOT NULL, text TEXT NOT NULL);
   `);
 }
 
@@ -82,6 +85,8 @@ function writeContent(db: Database, content: ReadCopyContent) {
   for (const t of content.trades) {
     insert.run(t.tradeId, t.ptrId, t.chamber, t.link, ...FIELDS.map((field) => t[field]));
   }
+  const problem = db.prepare("INSERT INTO meldungen VALUES (?, ?, ?, ?)");
+  for (const p of content.problems) problem.run(p.schluessel, p.zeitpunkt, p.titel, p.text);
   db.exec("COMMIT");
 }
 
@@ -99,6 +104,7 @@ function readPointer(dir: string): string | null {
 export interface ReadCopy {
   builtAt: string;
   listPtrFilings(): PtrFiling[];
+  listProblems(): Problem[];
 }
 
 export type ReadCopyLookup = { state: "ok"; readCopy: ReadCopy } | Exclude<ReadCopyState, { state: "ok" }>;
@@ -153,8 +159,10 @@ function readCopy(db: Database): ReadCopy {
   const allTrades = db.prepare(
     `SELECT * FROM trades ORDER BY "disclosureDate" DESC, "lastName", "firstName", ptr_id, "transactionDate" DESC, "symbol", trade_id`,
   );
+  const allProblems = db.prepare("SELECT schluessel, zeitpunkt, titel, text FROM meldungen");
   return {
     builtAt: metaValue(db, "gebaut_am") ?? "",
+    listProblems: () => allProblems.all() as unknown as Problem[],
     listPtrFilings() {
       const filings = new Map<string, PtrFiling>();
       for (const row of allTrades.all() as Record<string, string | null>[]) {

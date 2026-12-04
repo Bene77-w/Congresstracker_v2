@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Problem } from "../shared/api.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 
 /**
@@ -17,6 +18,8 @@ export interface JobRunEntry {
   abrufe: Partial<Record<Chamber, { vollstaendig: boolean; zeitgrenze: string; grund: string }>>;
   lesekopie: "neu gebaut" | "fehlgeschlagen";
   fehler?: string;
+  /** Probleme dieses Laufs für die Seite „Meldungen“. */
+  meldungen: Problem[];
 }
 
 export type JobStatusEntry = JobRunEntry;

@@ -1,26 +1,18 @@
 import { Link, Outlet, useParams } from "@tanstack/react-router";
 import type { PtrFiling } from "../../../shared/api.ts";
-import { ErrorState, Loading, usePageHeading } from "../../components/Page.tsx";
-import { Button } from "../../components/ui/button.tsx";
-import { usePtrFilings, useReadIds, useSetRead } from "../../lib/api.ts";
+import { MasterDetail } from "../../components/MasterDetail.tsx";
+import { QueryState } from "../../components/Page.tsx";
+import { ListSummary, ReadMarker } from "../../components/ReadToggle.tsx";
+import { usePtrFilings, useReadIds } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { chamberLabel, formatDay, personName, plural, tradeDirection } from "../../lib/format.ts";
 import { FOLDERS, type Folder } from "./folders.ts";
 
-/**
- * Posteingang nach Variante D: Liste der PTR-Meldungen nach Meldetag, daneben der Lesebereich.
- * In der schmalen Ansicht stehen Liste und Lesebereich nacheinander: Ist eine Meldung geöffnet,
- * zeigt sie nur den Lesebereich mit einem Link zurück zur Liste. „Neu“ zeigt nur ungelesene
- * PTR-Meldungen, „Alle Meldungen“ alle mit ihrem Gelesen-Status.
- */
+/** Posteingang: „Neu“ zeigt nur ungelesene PTR-Meldungen, „Alle Meldungen“ alle mit Status. */
 export function InboxPage() {
   const { ordner, ptrId } = useParams({ strict: false }) as { ordner: Folder; ptrId?: string };
-  const heading = usePageHeading(FOLDERS[ordner]);
   const filings = usePtrFilings();
   const read = useReadIds("ptr");
-  const setRead = useSetRead("ptr");
-  const pending = filings.isPending || read.isPending;
-  const error = filings.error ?? read.error;
   const visible =
     filings.data && read.data
       ? filings.data.filter((f) => ordner === "alle" || !read.data.has(f.ptrId))
@@ -28,79 +20,42 @@ export function InboxPage() {
   const unread = visible?.filter((f) => !read.data?.has(f.ptrId)).map((f) => f.ptrId) ?? [];
 
   return (
-    <div className="lg:grid lg:h-full lg:grid-cols-[minmax(21rem,25rem)_minmax(0,1fr)]">
-      <section
-        aria-labelledby="posteingang-titel"
-        className={cn(
-          "border-line bg-surface lg:flex lg:min-h-0 lg:flex-col lg:border-r",
-          ptrId ? "hidden lg:flex" : "block",
-        )}
-      >
-        <div className="px-5 pt-5 pb-3">
-          <h1
-            id="posteingang-titel"
-            ref={heading}
-            tabIndex={-1}
-            className="font-bold text-2xl tracking-tight"
-          >
-            {FOLDERS[ordner]}
-          </h1>
-          {visible && (
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-ink-subtle text-sm">
-                {plural(visible.length, "PTR-Meldung", "PTR-Meldungen")}
-                {ordner === "alle" && `, davon ${unread.length} ungelesen`}
-              </p>
-              <Button
-                size="sm"
-                disabled={unread.length === 0}
-                onClick={() => setRead.mutate({ ids: unread, gelesen: true })}
-              >
-                Alle als gelesen markieren
-              </Button>
-            </div>
-          )}
-          {setRead.isError && (
-            <p role="alert" className="mt-2 text-danger text-sm">
-              Gelesen-Status nicht gespeichert: {setRead.error.message}
-            </p>
-          )}
-        </div>
-        <div className="border-line border-t lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-          {pending && !error && (
-            <div className="p-5">
-              <Loading label="PTR-Meldungen werden geladen" />
-            </div>
-          )}
-          {error && (
-            <div className="p-5">
-              <ErrorState error={error} />
-            </div>
-          )}
-          {visible && read.data && (
-            <FilingList filings={visible} folder={ordner} selected={ptrId} read={read.data} />
-          )}
-        </div>
-      </section>
-
-      <section
-        aria-label="Lesebereich"
-        className={cn("bg-canvas lg:block lg:min-h-0 lg:overflow-y-auto", ptrId ? "block" : "hidden")}
-      >
-        {ptrId && (
-          <p className="px-5 pt-4 lg:hidden">
-            <Link
-              to="/posteingang/$ordner"
-              params={{ ordner }}
-              className="text-accent underline underline-offset-3"
-            >
-              ← Zur Liste
-            </Link>
-          </p>
-        )}
-        <Outlet />
-      </section>
-    </div>
+    <MasterDetail
+      title={FOLDERS[ordner]}
+      header={
+        visible && (
+          <ListSummary
+            scope="ptr"
+            count={visible.length}
+            unread={unread}
+            showUnread={ordner === "alle"}
+            noun={["PTR-Meldung", "PTR-Meldungen"]}
+          />
+        )
+      }
+      list={
+        <QueryState
+          queries={[filings, read]}
+          label="PTR-Meldungen werden geladen"
+          render={() =>
+            visible &&
+            read.data && <FilingList filings={visible} folder={ordner} selected={ptrId} read={read.data} />
+          }
+        />
+      }
+      paneOpen={ptrId !== undefined}
+      backLink={
+        <Link
+          to="/posteingang/$ordner"
+          params={{ ordner }}
+          className="text-accent underline underline-offset-3"
+        >
+          ← Zur Liste
+        </Link>
+      }
+    >
+      <Outlet />
+    </MasterDetail>
   );
 }
 
@@ -176,12 +131,8 @@ function FilingCard({
       )}
     >
       <span className="flex flex-wrap items-baseline gap-x-2">
-        <span
-          aria-hidden="true"
-          className={cn("size-2 shrink-0 self-center rounded-full", isRead ? "bg-transparent" : "bg-accent")}
-        />
         <span className={isRead ? "font-normal" : "font-bold"}>{personName(filing)}</span>
-        <span className="sr-only">{isRead ? "gelesen" : "ungelesen"}</span>
+        <ReadMarker isRead={isRead} />
         <span className="text-ink-subtle text-sm">
           {chamberLabel[filing.chamber]}
           {filing.district ? ` · ${filing.district}` : ""}

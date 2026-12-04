@@ -1,8 +1,9 @@
-import { mkdtempSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { dataLayout } from "../shared/paths.ts";
+import { tradeId } from "../shared/trade-id.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
 import { runDailyJob } from "./daily.ts";
 import { readRawRecords } from "./fmp/raw-data.ts";
@@ -11,11 +12,12 @@ import { createFakeFmp, createTestClock, type FakeDeliveries, fakeTrade } from "
 
 const newRoot = () => mkdtempSync(join(tmpdir(), "ct-job-"));
 
-function filingsIn(dataRoot: string) {
+function readCopyIn(dataRoot: string) {
   const lookup = createReadCopySource(dataLayout(dataRoot).readCopy).current();
   if (lookup.state !== "ok") throw new Error(`Lesekopie nicht lesbar: ${lookup.state}`);
-  return lookup.readCopy.listPtrFilings();
+  return lookup.readCopy;
 }
+const filingsIn = (dataRoot: string) => readCopyIn(dataRoot).listPtrFilings();
 const tradeIdsIn = (dataRoot: string) => filingsIn(dataRoot).flatMap((f) => f.trades.map((t) => t.tradeId));
 
 /** Zeilen vor 2025-01-01: Eine Lieferung, die damit endet, reicht bis zum Ende des Erstabrufs. */
@@ -192,5 +194,120 @@ describe("Tagesjob", () => {
       records.every((r) => r.url === fmpUrl("house-latest", { page: String(r.seite), limit: "250" })),
     ).toBe(true);
     expect(filingsIn(root).map((f) => f.link)).toContain(trade.link);
+  });
+});
+
+describe("Prüfung der Lieferungen", () => {
+  const clock = () => createTestClock("2026-12-04T06:00:00Z");
+
+  test("fehlende Seite und unerwartetes Format: Abruf unvollständig, mit Meldung", async () => {
+    const entry = await runDailyJob({
+      dataRoot: newRoot(),
+      transport: createFakeFmp({
+        "house-latest": [[fakeTrade()], { status: 503, body: "Service Unavailable" }],
+        "senate-latest": [{ status: 200, body: "<html>Wartung</html>" }],
+      }),
+      clock: clock(),
+    });
+    expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "seite fehlgeschlagen" });
+    expect(entry.abrufe.senate).toMatchObject({ vollstaendig: false, grund: "unerwartetes format" });
+    expect(entry.meldungen.map((m) => m.titel)).toEqual([
+      "Abruf von house-latest unvollständig",
+      "Abruf von senate-latest unvollständig",
+    ]);
+  });
+
+  test("fehlerhafte Zeile und neues Feld: je eine Meldung über alle Läufe, gültige Zeilen bleiben mit ihrer ID", async () => {
+    const root = newRoot();
+    const c = clock();
+    const plain = fakeTrade();
+    const deliveries: FakeDeliveries = {
+      "house-latest": [[{ ...plain, neuesFeld: "x" }, fakeTrade({ disclosureDate: "unbekannt" }), OLD]],
+      "senate-latest": [[OLD_SENATE]],
+    };
+    await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock: c });
+    c.set("2026-12-05T06:00:00Z");
+    await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock: c });
+
+    expect(tradeIdsIn(root)).toEqual([tradeId("house", plain as { link: string }, 1)]);
+    const problems = readCopyIn(root).listProblems();
+    expect(problems.map((p) => p.titel).sort()).toEqual([
+      "Fehlerhafte Zeile von house-latest",
+      "Neues Feld „neuesFeld“ von house-latest",
+    ]);
+    expect(problems.every((p) => p.zeitpunkt.startsWith("2026-12-04"))).toBe(true);
+  });
+
+  test("Seitenverschiebung: Wiederholung, bis Seite 0 stabil bleibt, Rebuild ohne zusätzliche Trade-IDs", async () => {
+    const root = newRoot();
+    const [a, b, newer] = [fakeTrade(), fakeTrade(), fakeTrade({ disclosureDate: "2026-12-02" })];
+    // Versuch 1: Zwischen Seite 0 und dem Prüfabruf kommt `newer` dazu; b erscheint dabei doppelt.
+    const before = [
+      [a, b],
+      [b, OLD],
+    ];
+    const after = [
+      [newer, a],
+      [b, OLD],
+    ];
+    const entry = await runDailyJob({
+      dataRoot: root,
+      transport: createFakeFmp({
+        "house-latest": (params, call) => (call < 2 ? before : after)[Number(params.page)] ?? [],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock: clock(),
+    });
+    expect(entry.abrufe.house).toMatchObject({ vollstaendig: true, grund: "zeitgrenze erreicht" });
+    expect(entry.meldungen).toEqual([]);
+    expect(tradeIdsIn(root)).toHaveLength(3);
+  });
+
+  test("Seitenverschiebung über 6 Stunden: Abbruch mit Meldung, Rebuild ohne Trades der Versuche", async () => {
+    const root = newRoot();
+    const entry = await runDailyJob({
+      dataRoot: root,
+      transport: createFakeFmp({
+        "house-latest": (params) => (params.page === "0" ? [fakeTrade()] : [OLD]),
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock: clock(),
+    });
+    expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "seite 0 nicht stabil" });
+    expect(Date.parse(entry.ende) - Date.parse(entry.beginn)).toBeGreaterThan(5 * 60 * 60_000);
+    expect(entry.meldungen.map((m) => m.titel)).toEqual(["Abruf von house-latest unvollständig"]);
+    expect(tradeIdsIn(root)).toEqual([]);
+  });
+
+  test("Zeitgrenze 2025-01-01 unerreichbar: Abruf endet an der Seitengrenze, unvollständig mit Meldung", async () => {
+    const recent = fakeTrade({ disclosureDate: "2026-06-01" });
+    const entry = await runDailyJob({
+      dataRoot: newRoot(),
+      transport: createFakeFmp({ "house-latest": () => [recent], "senate-latest": [[OLD_SENATE]] }),
+      clock: clock(),
+    });
+    expect(entry.abrufe.house).toEqual({
+      vollstaendig: false,
+      zeitgrenze: "2025-01-01",
+      grund: "seitengrenze",
+    });
+    expect(entry.meldungen[0]?.text).toContain("Seite 100");
+  });
+
+  test("gescheiterter Neubau: die alte Lesekopie bleibt aktiv, mit Meldung", async () => {
+    const root = newRoot();
+    const c = clock();
+    const trade = fakeTrade();
+    const deliveries: FakeDeliveries = { "house-latest": [[trade, OLD]], "senate-latest": [[OLD_SENATE]] };
+    await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock: c });
+
+    c.set("2026-12-05T06:00:00Z");
+    // Der Neubau dieses Laufs kann seine Datei nicht anlegen.
+    mkdirSync(join(dataLayout(root).readCopy, "lesekopie-2026-12-05T06-00-00.000Z-taeglich.sqlite.tmp"));
+    const entry = await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock: c });
+
+    expect(entry.lesekopie).toBe("fehlgeschlagen");
+    expect(entry.meldungen.map((m) => m.titel)).toEqual(["Neubau der Lesekopie gescheitert"]);
+    expect(filingsIn(root).map((f) => f.link)).toEqual([trade.link]);
   });
 });

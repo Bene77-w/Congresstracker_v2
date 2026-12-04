@@ -57,6 +57,32 @@ export function ErrorState({ error }: { error: Error }) {
   );
 }
 
+/** Lade- und Fehlerzustand eines Listenbereichs über mehrere Abfragen, sonst `render()`. */
+export function QueryState({
+  queries,
+  label,
+  render,
+}: {
+  queries: { isPending: boolean; error: Error | null }[];
+  label: string;
+  render: () => ReactNode;
+}) {
+  const error = queries.find((q) => q.error)?.error;
+  if (error)
+    return (
+      <div className="p-5">
+        <ErrorState error={error} />
+      </div>
+    );
+  if (queries.some((q) => q.isPending))
+    return (
+      <div className="p-5">
+        <Loading label={label} />
+      </div>
+    );
+  return render();
+}
+
 /** Ladezustand eines Bereichs. */
 export function Loading({ label }: { label: string }) {
   return (

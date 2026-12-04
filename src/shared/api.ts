@@ -29,16 +29,31 @@ export type ReadCopyState =
   | { state: "missing" }
   | { state: "incompatible"; found: number | null; expected: number };
 
+/** Ab so vielen Stunden ohne vollständigen Abruf wird die Anzeige rot und es entsteht eine Meldung. */
+export const FETCH_OVERDUE_HOURS = 168;
+
 /** Betriebsstatus für die Kopfzeile jeder Seite. */
 export interface OperationsStatus {
   /** Ende des letzten Laufs, in dem jeder Trade-Abruf vollständig war (ISO), sonst `null`. */
   lastCompleteFetch: string | null;
+  /** Der letzte vollständige Abruf ist älter als {@link FETCH_OVERDUE_HOURS} Stunden. */
+  fetchOverdue: boolean;
   readCopy: ReadCopyState;
   image: { tag: string; sha: string };
 }
 
-/** Bereiche mit Gelesen-Status; der Schlüssel ist die ID darin (bei PTR-Meldungen die PTR-ID). */
-export const READ_SCOPES = ["ptr"] as const;
+/** Ein Problem auf der Seite „Meldungen“ (Glossar). „Gelesen“ heißt erledigt. */
+export interface Problem {
+  /** Stabil über Läufe hinweg, damit das Problem nur einmal erscheint; Schlüssel für „gelesen“. */
+  schluessel: string;
+  /** Wann das Problem auftrat (ISO). */
+  zeitpunkt: string;
+  titel: string;
+  text: string;
+}
+
+/** Bereiche mit Gelesen-Status: PTR-Meldungen (PTR-ID) und Meldungen (Schlüssel des Problems). */
+export const READ_SCOPES = ["ptr", "meldung"] as const;
 export type ReadScope = (typeof READ_SCOPES)[number];
 
 /** Gelesen setzen (`true`) oder zurücksetzen (`false`) für eine oder mehrere IDs eines Bereichs. */

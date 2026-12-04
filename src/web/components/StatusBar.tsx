@@ -1,14 +1,25 @@
+import { FETCH_OVERDUE_HOURS } from "../../shared/api.ts";
 import { useOperationsStatus } from "../lib/api.ts";
+import { cn } from "../lib/cn.ts";
 import { formatDateTime } from "../lib/format.ts";
 
-/** Kopfzeile jeder Seite: letzter vollständiger Abruf und Zustand der Lesekopie. */
+/**
+ * Kopfzeile jeder Seite: letzter vollständiger Abruf und Zustand der Lesekopie. Ist der Abruf älter
+ * als 168 Stunden, wird sie rot und sagt es auch in Worten.
+ */
 export function StatusBar() {
   const { data, isError } = useOperationsStatus();
+  const overdue = data?.fetchOverdue ?? false;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-line border-b bg-surface-muted px-5 py-2 text-sm text-ink-muted lg:px-10">
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-4 gap-y-1 border-line border-b px-5 py-2 text-sm lg:px-10",
+        overdue ? "bg-danger-soft text-danger" : "bg-surface-muted text-ink-muted",
+      )}
+    >
       <p>
         Letzter vollständiger Abruf:{" "}
-        <span className="font-semibold text-ink">
+        <span className={cn("font-semibold", !overdue && "text-ink")}>
           {isError
             ? "unbekannt"
             : data
@@ -17,6 +28,7 @@ export function StatusBar() {
                 : "noch keiner"
               : "…"}
         </span>
+        {overdue && <strong> – älter als {FETCH_OVERDUE_HOURS} Stunden</strong>}
       </p>
       {data && data.readCopy.state !== "ok" && (
         <p className="font-semibold text-warn">

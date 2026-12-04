@@ -40,10 +40,19 @@ interface FetchTradesOptions {
   rawFile: string;
 }
 
+/** Nach so langer Zeit ohne stabile Seite 0 bricht der Abruf eines Endpunkts ab. */
+const MAX_SHIFT_RETRY_MS = 6 * 60 * 60_000;
+/** Pause vor dem nächsten Versuch nach einer Verschiebung: 1, 2, 4, 8, dann 15 Minuten. */
+const shiftPause = (versuch: number) => Math.min(2 ** (versuch - 1), 15) * 60_000;
+
+type Check = FetchProtocol["versuche"][number]["pruefabruf"];
+
 /**
  * Ruft einen Trade-Endpunkt seitenweise ab, bis die Zeitgrenze erreicht ist, die Daten enden oder
  * eine Seite scheitert. Am Ende wird Seite 0 erneut geholt (Prüfabruf): Nur wenn sie unverändert
- * ist, wird der Versuch angenommen, sonst hätten sich Zeilen zwischen den Seiten verschoben.
+ * ist, wird der Versuch angenommen. Hat sie sich verschoben, folgt nach einer wachsenden Pause ein
+ * neuer Versuch, bis Seite 0 stabil bleibt; nach 6 Stunden bricht der Abruf ohne angenommenen
+ * Versuch ab.
  */
 export async function fetchTrades({
   client,
@@ -53,66 +62,81 @@ export async function fetchTrades({
   rawFile,
 }: FetchTradesOptions): Promise<FetchProtocol> {
   const endpoint = TRADE_ENDPOINTS[chamber];
-  const beginn = clock.now().toISOString();
-  const versuch = 1;
-  const page = (seite: number, rolle: "seite" | "pruefabruf") =>
-    client.fetchPage({
-      endpoint,
-      params: { page: String(seite), limit: String(PAGE_LIMIT) },
-      rawFile,
-      versuch,
-      rolle,
-      seite,
-    });
+  const start = clock.now();
+  const versuche: FetchProtocol["versuche"] = [];
 
-  let firstPage: string | null = null;
-  let reason: FetchReason = "seitengrenze";
-  let reached = false;
-  let pages = 0;
-  for (let seite = 0; seite <= MAX_PAGE; seite++) {
-    const response = await page(seite, "seite");
-    pages++;
-    if (response.status !== 200) {
-      reason = "seite fehlgeschlagen";
-      break;
+  for (let versuch = 1; ; versuch++) {
+    const attempt = await fetchAttempt(versuch);
+    versuche.push({ nummer: versuch, seiten: attempt.pages, pruefabruf: attempt.check });
+    const pause = shiftPause(versuch);
+    const giveUp = clock.now().getTime() + pause - start.getTime() > MAX_SHIFT_RETRY_MS;
+    if (attempt.check !== "verschoben" || giveUp) {
+      const accepted = attempt.check === "stabil";
+      let grund: FetchReason = attempt.reason;
+      if (attempt.check === "verschoben") grund = "seite 0 nicht stabil";
+      else if (!accepted && attempt.reached) grund = "seite fehlgeschlagen"; // Prüfabruf scheiterte
+      return {
+        endpunkt: endpoint,
+        kammer: chamber,
+        zeitgrenze: cutoff,
+        beginn: start.toISOString(),
+        ende: clock.now().toISOString(),
+        versuche,
+        angenommenerVersuch: accepted ? versuch : null,
+        vollstaendig: accepted && attempt.reached,
+        grund,
+      };
     }
-    const rows = parseRows(response.body);
-    if (rows === null) {
-      reason = "unerwartetes format";
-      break;
-    }
-    if (seite === 0) firstPage = response.body;
-    if (rows.length === 0) {
-      reason = "ende der daten";
-      reached = seite > 0; // eine leere Seite 0 belegt nicht, dass es keine Trades gibt
-      break;
-    }
-    if (rows.some((row) => (isoDate.safeParse(row.disclosureDate).data ?? cutoff) < cutoff)) {
-      reason = "zeitgrenze erreicht";
-      reached = true;
-      break;
-    }
+    await clock.sleep(pause);
   }
 
-  let check: FetchProtocol["versuche"][number]["pruefabruf"] = "fehlgeschlagen";
-  if (firstPage !== null) {
-    const again = await page(0, "pruefabruf");
-    if (again.status === 200) check = again.body === firstPage ? "stabil" : "verschoben";
-  }
-  const accepted = check === "stabil";
-  if (!accepted && reached) reason = "seite 0 nicht stabil";
+  async function fetchAttempt(versuch: number) {
+    const page = (seite: number, rolle: "seite" | "pruefabruf") =>
+      client.fetchPage({
+        endpoint,
+        params: { page: String(seite), limit: String(PAGE_LIMIT) },
+        rawFile,
+        versuch,
+        rolle,
+        seite,
+      });
 
-  return {
-    endpunkt: endpoint,
-    kammer: chamber,
-    zeitgrenze: cutoff,
-    beginn,
-    ende: clock.now().toISOString(),
-    versuche: [{ nummer: versuch, seiten: pages, pruefabruf: check }],
-    angenommenerVersuch: accepted ? versuch : null,
-    vollstaendig: accepted && reached,
-    grund: reason,
-  };
+    let firstPage: string | null = null;
+    let reason: FetchReason = "seitengrenze";
+    let reached = false;
+    let pages = 0;
+    for (let seite = 0; seite <= MAX_PAGE; seite++) {
+      const response = await page(seite, "seite");
+      pages++;
+      if (response.status !== 200) {
+        reason = "seite fehlgeschlagen";
+        break;
+      }
+      const rows = parseRows(response.body);
+      if (rows === null) {
+        reason = "unerwartetes format";
+        break;
+      }
+      if (seite === 0) firstPage = response.body;
+      if (rows.length === 0) {
+        reason = "ende der daten";
+        reached = seite > 0; // eine leere Seite 0 belegt nicht, dass es keine Trades gibt
+        break;
+      }
+      if (rows.some((row) => (isoDate.safeParse(row.disclosureDate).data ?? cutoff) < cutoff)) {
+        reason = "zeitgrenze erreicht";
+        reached = true;
+        break;
+      }
+    }
+
+    let check: Check = "fehlgeschlagen";
+    if (firstPage !== null) {
+      const again = await page(0, "pruefabruf");
+      if (again.status === 200) check = again.body === firstPage ? "stabil" : "verschoben";
+    }
+    return { pages, reason, reached, check };
+  }
 }
 
 /** Eine Trade-Seite ist ein JSON-Array von Objekten; sonst `null` (unerwartetes Format). */

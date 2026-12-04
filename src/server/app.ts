@@ -3,7 +3,13 @@ import { join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { z } from "zod";
-import { type OperationsStatus, READ_SCOPES, type ReadScope } from "../shared/api.ts";
+import {
+  FETCH_OVERDUE_HOURS,
+  type OperationsStatus,
+  type Problem,
+  READ_SCOPES,
+  type ReadScope,
+} from "../shared/api.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { lastCompleteFetch, readJobStatus } from "../storage/job-status.ts";
 import { createReadCopySource, type ReadCopyLookup } from "../storage/read-copy.ts";
@@ -17,6 +23,8 @@ export interface AppOptions {
   userId: string;
   /** Laufendes Image, für den Betriebsstatus. */
   image: { tag: string; sha: string };
+  /** Uhr für die 168-Stunden-Grenze; Tests geben sie vor. */
+  now?: () => Date;
 }
 
 const readCopyProblem = (lookup: Exclude<ReadCopyLookup, { state: "ok" }>) =>
@@ -25,7 +33,25 @@ const readCopyProblem = (lookup: Exclude<ReadCopyLookup, { state: "ok" }>) =>
     : `Die Lesekopie hat Schemaversion ${lookup.found ?? "unbekannt"}, das Dashboard erwartet ${lookup.expected}. Der nächste Joblauf baut sie im passenden Schema.`;
 
 /** Gültige IDs je Bereich mit Gelesen-Status. */
-const readIdSchema: Record<ReadScope, z.ZodType<string>> = { ptr: z.string().regex(/^[0-9a-f]{16}$/) };
+const readIdSchema: Record<ReadScope, z.ZodType<string>> = {
+  ptr: z.string().regex(/^[0-9a-f]{16}$/),
+  meldung: z.string().regex(/^[\w:.-]{1,300}$/),
+};
+
+const OVERDUE_MS = FETCH_OVERDUE_HOURS * 60 * 60_000;
+
+/** Meldung, solange der letzte vollständige Abruf zu alt ist; ihr Schlüssel hängt an diesem Abruf. */
+function overdueFetch(last: string | null, now: Date): Problem[] {
+  if (last === null || now.getTime() - Date.parse(last) <= OVERDUE_MS) return [];
+  return [
+    {
+      schluessel: `abruf-ueberfaellig:${last}`,
+      zeitpunkt: new Date(Date.parse(last) + OVERDUE_MS).toISOString(),
+      titel: `Letzter vollständiger Abruf älter als ${FETCH_OVERDUE_HOURS} Stunden`,
+      text: "Seitdem gab es keinen Lauf, in dem jeder Trade-Abruf vollständig war. Die Meldungen der Läufe oder der Job-Status nennen den Grund.",
+    },
+  ];
+}
 const isReadScope = (value: string): value is ReadScope => (READ_SCOPES as readonly string[]).includes(value);
 
 /**
@@ -33,7 +59,7 @@ const isReadScope = (value: string): value is ReadScope => (READ_SCOPES as reado
  * schreibend nur auf den Nutzerdaten), statische Dateien der SPA unter `/assets`, jeder andere Pfad liefert `index.html`, damit
  * Direktlinks auf Seiten der SPA funktionieren.
  */
-export function createApp({ webRoot, dataRoot, userId, image }: AppOptions): Hono {
+export function createApp({ webRoot, dataRoot, userId, image, now = () => new Date() }: AppOptions): Hono {
   const app = new Hono();
   const layout = dataLayout(dataRoot);
   const readCopies = createReadCopySource(layout.readCopy);
@@ -42,8 +68,10 @@ export function createApp({ webRoot, dataRoot, userId, image }: AppOptions): Hon
 
   app.get("/api/status", (c) => {
     const lookup = readCopies.current();
+    const last = lastCompleteFetch(readJobStatus(layout.jobStatus));
     const status: OperationsStatus = {
-      lastCompleteFetch: lastCompleteFetch(readJobStatus(layout.jobStatus)),
+      lastCompleteFetch: last,
+      fetchOverdue: overdueFetch(last, now()).length > 0,
       readCopy: lookup.state === "ok" ? { state: "ok", builtAt: lookup.readCopy.builtAt } : lookup,
       image,
     };
@@ -54,6 +82,19 @@ export function createApp({ webRoot, dataRoot, userId, image }: AppOptions): Hon
     const lookup = readCopies.current();
     if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
     return c.json(lookup.readCopy.listPtrFilings());
+  });
+
+  // Meldungen aus Job-Status, Lesekopie und Betriebszustand; jede nur einmal, neueste zuerst.
+  app.get("/api/meldungen", (c) => {
+    const entries = readJobStatus(layout.jobStatus);
+    const lookup = readCopies.current();
+    const all = [
+      ...entries.flatMap((entry) => entry.meldungen ?? []),
+      ...(lookup.state === "ok" ? lookup.readCopy.listProblems() : []),
+      ...overdueFetch(lastCompleteFetch(entries), now()),
+    ];
+    const unique = [...new Map(all.reverse().map((p) => [p.schluessel, p])).values()];
+    return c.json(unique.sort((a, b) => b.zeitpunkt.localeCompare(a.zeitpunkt)));
   });
 
   // Gelesen-Status: Schlüssel `<bereich>:<id>` der Art „gelesen“, Wert ist der Zeitpunkt.

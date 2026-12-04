@@ -3,15 +3,15 @@ import type { JSX } from "react";
 import { AppShell } from "./components/AppShell.tsx";
 import { isFolder } from "./pages/inbox/folders.ts";
 import { InboxPage } from "./pages/inbox/InboxPage.tsx";
-import { EmptyPane, FilingPane, TradePane } from "./pages/inbox/panes.tsx";
+import { EmptyInboxPane, FilingPane, TradePane } from "./pages/inbox/panes.tsx";
 import {
   CommitteesPage,
   MembersPage,
   NotFoundPage,
-  ProblemsPage,
   SavedFiltersPage,
   TradesPage,
 } from "./pages/placeholders.tsx";
+import { EmptyProblemPane, ProblemPane, ProblemsPage } from "./pages/problems/ProblemsPage.tsx";
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFoundPage });
 
@@ -28,6 +28,9 @@ const inboxRoute = createRoute({
   component: InboxPage,
 });
 
+// Meldungen: /meldungen[/<schlüssel>], aufgebaut wie der Posteingang.
+const problemsRoute = page("/meldungen", ProblemsPage);
+
 const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
@@ -37,11 +40,14 @@ const routeTree = rootRoute.addChildren([
     },
   }),
   inboxRoute.addChildren([
-    createRoute({ getParentRoute: () => inboxRoute, path: "/", component: EmptyPane }),
+    createRoute({ getParentRoute: () => inboxRoute, path: "/", component: EmptyInboxPane }),
     createRoute({ getParentRoute: () => inboxRoute, path: "$ptrId", component: FilingPane }),
     createRoute({ getParentRoute: () => inboxRoute, path: "$ptrId/trade/$tradeId", component: TradePane }),
   ]),
-  page("/meldungen", ProblemsPage),
+  problemsRoute.addChildren([
+    createRoute({ getParentRoute: () => problemsRoute, path: "/", component: EmptyProblemPane }),
+    createRoute({ getParentRoute: () => problemsRoute, path: "$schluessel", component: ProblemPane }),
+  ]),
   page("/trades", TradesPage),
   page("/filter", SavedFiltersPage),
   page("/abgeordnete", MembersPage),

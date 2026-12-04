@@ -2,16 +2,18 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
-import type { OperationsStatus, PtrFiling, Trade } from "../shared/api.ts";
+import type { OperationsStatus, Problem, PtrFiling, Trade } from "../shared/api.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { appendJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
-import { createApp } from "./app.ts";
+import { type AppOptions, createApp } from "./app.ts";
 
 let webRoot: string;
 const image = { tag: "main", sha: "abc123" };
 const newDataRoot = () => mkdtempSync(join(tmpdir(), "ct-data-"));
-const app = (dataRoot = newDataRoot(), userId = "ich") => createApp({ webRoot, dataRoot, userId, image });
+const NOW = new Date("2026-12-04T08:00:00Z");
+const app = (dataRoot = newDataRoot(), options: Partial<AppOptions> = {}) =>
+  createApp({ webRoot, dataRoot, userId: "ich", image, now: () => NOW, ...options });
 
 beforeAll(() => {
   webRoot = mkdtempSync(join(tmpdir(), "ct-web-"));
@@ -58,6 +60,7 @@ describe("Betriebsstatus", () => {
     const res = await app().request("/api/status");
     expect(await res.json()).toEqual({
       lastCompleteFetch: null,
+      fetchOverdue: false,
       readCopy: { state: "missing" },
       image,
     } satisfies OperationsStatus);
@@ -76,12 +79,52 @@ describe("Betriebsstatus", () => {
         senate: { vollstaendig: senateComplete, zeitgrenze: "2026-11-01", grund: "seite fehlgeschlagen" },
       },
       lesekopie: "neu gebaut" as const,
+      meldungen: [],
     });
     appendJobStatus(dataLayout(dataRoot).jobStatus, run("2026-12-02T06:10:00.000Z", true));
     appendJobStatus(dataLayout(dataRoot).jobStatus, run("2026-12-03T06:10:00.000Z", false));
 
     const status = (await (await app(dataRoot).request("/api/status")).json()) as OperationsStatus;
     expect(status.lastCompleteFetch).toBe("2026-12-02T06:10:00.000Z");
+    expect(status.fetchOverdue).toBe(false);
+
+    // 168 Stunden nach dem letzten vollständigen Abruf: rote Anzeige und eine Meldung.
+    const later = app(dataRoot, { now: () => new Date("2026-12-09T06:10:01Z") });
+    expect(((await (await later.request("/api/status")).json()) as OperationsStatus).fetchOverdue).toBe(true);
+    const problems = (await (await later.request("/api/meldungen")).json()) as Problem[];
+    expect(problems.map((p) => p.schluessel)).toEqual(["abruf-ueberfaellig:2026-12-02T06:10:00.000Z"]);
+  });
+});
+
+describe("Meldungen", () => {
+  test("vereint Job-Status und Lesekopie, jede Meldung einmal, neueste zuerst", async () => {
+    const dataRoot = newDataRoot();
+    const problem = (schluessel: string, zeitpunkt: string): Problem => ({
+      schluessel,
+      zeitpunkt,
+      titel: schluessel,
+      text: "",
+    });
+    const run = (lauf: string, meldungen: Problem[]) => ({
+      typ: "joblauf" as const,
+      lauf,
+      art: "taeglich" as const,
+      beginn: lauf,
+      ende: lauf,
+      abrufe: {},
+      lesekopie: "fehlgeschlagen" as const,
+      meldungen,
+    });
+    appendJobStatus(dataLayout(dataRoot).jobStatus, run("1", [problem("neubau:1", "2026-12-01T06:00:00Z")]));
+    appendJobStatus(dataLayout(dataRoot).jobStatus, run("2", [problem("neubau:2", "2026-12-03T06:00:00Z")]));
+    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
+      builtAt: "2026-12-03T06:00:00Z",
+      trades: [],
+      problems: [problem("neues-feld:x", "2026-12-02T06:00:00Z")],
+    });
+
+    const problems = (await (await app(dataRoot).request("/api/meldungen")).json()) as Problem[];
+    expect(problems.map((p) => p.schluessel)).toEqual(["neubau:2", "neues-feld:x", "neubau:1"]);
   });
 });
 
@@ -109,6 +152,7 @@ describe("PTR-Meldungen", () => {
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
       trades: [trade],
+      problems: [],
     });
 
     const filings = (await (await app(dataRoot).request("/api/ptr-meldungen")).json()) as PtrFiling[];
@@ -147,10 +191,10 @@ describe("PTR-Meldungen", () => {
 
     test("gilt je user_id und übersteht einen Neustart des Servers", async () => {
       const dataRoot = newDataRoot();
-      await setRead(app(dataRoot, "ich"), { ids: [A], gelesen: true });
+      await setRead(app(dataRoot), { ids: [A], gelesen: true });
 
-      expect(await readIds(app(dataRoot, "ich"))).toEqual([A]);
-      expect(await readIds(app(dataRoot, "jemand-anderes"))).toEqual([]);
+      expect(await readIds(app(dataRoot))).toEqual([A]);
+      expect(await readIds(app(dataRoot, { userId: "jemand-anderes" }))).toEqual([]);
     });
 
     test("weist ungültige IDs und unbekannte Bereiche ab, ohne etwas zu schreiben", async () => {

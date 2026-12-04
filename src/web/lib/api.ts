@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ApiError, OperationsStatus, PtrFiling, ReadScope, SetReadRequest } from "../../shared/api.ts";
+import type {
+  ApiError,
+  OperationsStatus,
+  Problem,
+  PtrFiling,
+  ReadScope,
+  SetReadRequest,
+} from "../../shared/api.ts";
 
 /** Fehler einer API-Anfrage mit der Meldung des Servers. */
 export class ApiRequestError extends Error {}
@@ -29,6 +36,14 @@ export const usePtrFilings = () =>
     queryKey: ["ptr-meldungen"],
     queryFn: () => request<PtrFiling[]>("/api/ptr-meldungen"),
     staleTime: 60_000,
+  });
+
+/** Alle Meldungen, neueste zuerst; minütlich aktualisiert wie der Betriebsstatus. */
+export const useProblems = () =>
+  useQuery({
+    queryKey: ["meldungen"],
+    queryFn: () => request<Problem[]>("/api/meldungen"),
+    refetchInterval: 60_000,
   });
 
 const readKey = (scope: ReadScope) => ["gelesen", scope];
