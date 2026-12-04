@@ -7,7 +7,7 @@
 <!--
   PROTOTYP, Wegwerf-Code. Entscheidungsticket „Seiten des Dashboards“ (#6), Karte #1.
   Drei strukturell verschiedene Varianten des ganzen Dashboards von Release 1,
-  umschaltbar über ?variant=A|B|C und die Leiste unten (Pfeiltasten ← →).
+  umschaltbar über ?variant=A|B|C|D (D = Mischung nach Urteil des Nutzers) und die Leiste unten (Pfeiltasten ← →).
   Seiten in jeder Variante: Start, Trades (Liste mit Filtern), Trade-Detail, Abgeordnete + Profil,
   Wertpapier, Ausschuss, Meldungen. Kurschart mit Rendite ab Handelsdatum (30/90/180 Tage, gegen SPY).
   Alle Daten erfunden (data.js). Start: Datei im Browser öffnen, kein Server nötig.
@@ -29,6 +29,7 @@
 <script src="variant-a.js"></script>
 <script src="variant-b.js"></script>
 <script src="variant-c.js"></script>
+<script src="variant-d.js"></script>
 <script>
 (function () {
   const keys = Object.keys(window.VARIANTS).sort();
