@@ -5,9 +5,9 @@ import { describe, expect, test } from "vitest";
 import { dataLayout } from "../shared/paths.ts";
 import { tradeId } from "../shared/trade-id.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
-import { runDailyJob } from "./daily.ts";
 import { readRawRecords } from "./fmp/raw-data.ts";
 import { fmpUrl } from "./fmp/transport.ts";
+import { runDailyJob, runScheduledJobs, runWeeklyJob } from "./jobs.ts";
 import { createFakeFmp, createTestClock, type FakeDeliveries, fakeTrade } from "./testing.ts";
 
 const newRoot = () => mkdtempSync(join(tmpdir(), "ct-job-"));
@@ -309,5 +309,96 @@ describe("Prüfung der Lieferungen", () => {
     expect(entry.lesekopie).toBe("fehlgeschlagen");
     expect(entry.meldungen.map((m) => m.titel)).toEqual(["Neubau der Lesekopie gescheitert"]);
     expect(filingsIn(root).map((f) => f.link)).toEqual([trade.link]);
+  });
+});
+
+describe("Wochenjob und „nicht mehr geliefert“", () => {
+  const [a, b] = [fakeTrade({ symbol: "AAA" }), fakeTrade({ symbol: "BBB" })];
+  const deliver = (...rows: Record<string, unknown>[]) =>
+    createFakeFmp({ "house-latest": [[...rows, OLD]], "senate-latest": [[OLD_SENATE]] });
+  const symbolsIn = (root: string) =>
+    filingsIn(root)
+      .flatMap((f) => f.trades.map((t) => t.symbol))
+      .sort();
+
+  async function afterDailyRun() {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({ dataRoot: root, transport: deliver(a, b), clock });
+    clock.set("2026-12-06T06:00:00Z");
+    return { root, clock };
+  }
+
+  test("ein Trade, der im vollständigen Wochenabruf fehlt, verschwindet mit Meldung und kommt mit der nächsten Lieferung zurück", async () => {
+    const { root, clock } = await afterDailyRun();
+    const weekly = await runWeeklyJob({ dataRoot: root, transport: deliver(a), clock });
+    expect(weekly.abrufe.house).toMatchObject({ vollstaendig: true, zeitgrenze: "2025-12-06" });
+    expect(symbolsIn(root)).toEqual(["AAA"]);
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.titel),
+    ).toEqual(["Nicht mehr geliefert: BBB von Erika Muster"]);
+
+    clock.set("2026-12-07T06:00:00Z");
+    await runDailyJob({ dataRoot: root, transport: deliver(a, b), clock });
+    expect(symbolsIn(root)).toEqual(["AAA", "BBB"]);
+    expect(readCopyIn(root).listProblems()).toEqual([]);
+  });
+
+  test("ein unvollständiger Wochenabruf entfernt nichts", async () => {
+    const { root, clock } = await afterDailyRun();
+    const weekly = await runWeeklyJob({
+      dataRoot: root,
+      transport: createFakeFmp({
+        "house-latest": [[a], { status: 503, body: "Service Unavailable" }],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock,
+    });
+    expect(weekly.abrufe.house?.vollstaendig).toBe(false);
+    expect(symbolsIn(root)).toEqual(["AAA", "BBB"]);
+  });
+
+  test("fehlerhafte Zeilen im Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren link alle", async () => {
+    const { root, clock } = await afterDailyRun();
+    const badSamePtr = { ...b, symbol: "BBB", disclosureDate: "kaputt" };
+    await runWeeklyJob({ dataRoot: root, transport: deliver(badSamePtr), clock });
+    expect(symbolsIn(root)).toEqual(["BBB"]); // AAA fehlt ungeschützt, BBB schützt die fehlerhafte Zeile
+
+    // Jüngster vollständiger Wochenabruf mit einer Zeile ohne lesbaren link: nichts wird entfernt.
+    clock.set("2026-12-13T06:00:00Z");
+    await runWeeklyJob({ dataRoot: root, transport: deliver({ ...a, link: "" }), clock });
+    expect(symbolsIn(root)).toEqual(["AAA", "BBB"]);
+  });
+
+  test("eine geänderte Zeile ist ein neuer Trade, der alte gilt als nicht mehr geliefert", async () => {
+    const { root, clock } = await afterDailyRun();
+    const changed = { ...b, amount: "$15,001 - $50,000" };
+    await runWeeklyJob({ dataRoot: root, transport: deliver(a, changed), clock });
+
+    const trades = filingsIn(root).flatMap((f) => f.trades);
+    expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
+      ["AAA", "$1,001 - $15,000"],
+      ["BBB", "$15,001 - $50,000"],
+    ]);
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.titel),
+    ).toEqual(["Nicht mehr geliefert: BBB von Erika Muster"]);
+  });
+
+  test("der Wochenjob läuft nach dem Tagesjob, sonntags oder 7 Tage nach dem letzten erfolgreichen", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-06T06:00:00Z"); // Sonntag
+    const run = async () =>
+      (await runScheduledJobs({ dataRoot: root, transport: deliver(a), clock })).map((e) => e.art);
+
+    expect(await run()).toEqual(["taeglich", "woechentlich"]);
+    clock.set("2026-12-07T06:00:00Z");
+    expect(await run()).toEqual(["taeglich"]);
+    clock.set("2026-12-14T06:00:00Z"); // Montag; der Sonntag fiel aus, der letzte Wochenlauf ist 8 Tage alt
+    expect(await run()).toEqual(["taeglich", "woechentlich"]);
   });
 });

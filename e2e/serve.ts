@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
-import { runDailyJob } from "../src/jobs/daily.ts";
+import { runDailyJob } from "../src/jobs/jobs.ts";
 import { createTestClock } from "../src/jobs/testing.ts";
 import { createApp } from "../src/server/app.ts";
 import { readConfig } from "../src/shared/config.ts";

@@ -8,10 +8,12 @@ import type { Chamber } from "../shared/trade-id.ts";
  * Der Joblauf und der Wrapper auf dem Host hängen an, das Dashboard liest. Zeilenweise Text, damit
  * der Wrapper ohne weitere Werkzeuge schreiben kann und auch ein abgebrochener Lauf sichtbar wird.
  */
+export type JobKind = "taeglich" | "woechentlich";
+
 export interface JobRunEntry {
   typ: "joblauf";
   lauf: string;
-  art: "taeglich" | "woechentlich";
+  art: JobKind;
   beginn: string;
   ende: string;
   /** Je Trade-Endpunkt, ob der Abruf vollständig war. */

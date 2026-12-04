@@ -2,7 +2,7 @@ import type { Problem } from "../shared/api.ts";
 import { TRADE_ENDPOINTS, TRADES_SINCE } from "../shared/fmp.ts";
 import { dataLayout } from "../shared/paths.ts";
 import type { Chamber } from "../shared/trade-id.ts";
-import { appendJobStatus, type JobRunEntry } from "../storage/job-status.ts";
+import { appendJobStatus, type JobKind, type JobRunEntry, readJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
 import { type Clock, isoDay, oneMonthBefore } from "./clock.ts";
 import { createFmpClient } from "./fmp/client.ts";
@@ -24,7 +24,7 @@ const INCOMPLETE_REASON: Record<FetchReason, string> = {
     "Seite 0 änderte sich 6 Stunden lang in jedem Versuch; der nächste Lauf versucht es erneut.",
 };
 
-const incompleteFetch = (laufId: string, p: FetchProtocol): Problem => ({
+const incompleteFetch = (laufId: string, p: Omit<FetchProtocol, "art">): Problem => ({
   schluessel: `abruf-unvollstaendig:${laufId}:${p.endpunkt}`,
   zeitpunkt: p.ende,
   titel: `Abruf von ${p.endpunkt} unvollständig`,
@@ -39,24 +39,75 @@ export interface JobContext {
 
 /**
  * Tagesjob: holt die Trades beider Kammern einen Monat zurück, bis 2025-01-01 solange für die Kammer
- * noch kein vollständiger Abruf bis dorthin vorliegt (Erstabruf), baut danach die Lesekopie neu und
- * schreibt den Job-Status samt Meldungen (unvollständiger Abruf, gescheiterter Neubau).
+ * noch kein vollständiger Abruf bis dorthin vorliegt (Erstabruf).
  */
-export async function runDailyJob({ dataRoot, transport, clock }: JobContext): Promise<JobRunEntry> {
+export const runDailyJob = (context: JobContext) =>
+  runTradesJob(context, "taeglich", (chamber, previous, today) => {
+    const initialLoadDone = previous.some(
+      ({ protocol }) =>
+        protocol.kammer === chamber && protocol.vollstaendig && protocol.zeitgrenze <= TRADES_SINCE,
+    );
+    return initialLoadDone ? oneMonthBefore(today) : TRADES_SINCE;
+  });
+
+/**
+ * Wochenjob: holt die Trades 365 Tage zurück (nicht vor 2025-01-01). Nur ein vollständiger
+ * Wochenabruf entfernt Trades als „nicht mehr geliefert“ (beim Neubau aus den Rohdaten).
+ */
+export const runWeeklyJob = (context: JobContext) =>
+  runTradesJob(context, "woechentlich", (_chamber, _previous, today) => {
+    const yearBack = isoDay(new Date(Date.parse(today) - 365 * DAY_MS));
+    return yearBack < TRADES_SINCE ? TRADES_SINCE : yearBack;
+  });
+
+/**
+ * Der Wochenjob ist fällig sonntags (UTC) oder wenn der letzte erfolgreiche Wochenlauf (alle Abrufe
+ * vollständig, Lesekopie neu gebaut) mindestens 7 Tage zurückliegt oder fehlt.
+ */
+export function weeklyJobDue(entries: readonly JobRunEntry[], now: Date): boolean {
+  if (now.getUTCDay() === 0) return true;
+  const last = entries
+    .filter(
+      (e) =>
+        e.art === "woechentlich" &&
+        e.lesekopie === "neu gebaut" &&
+        Object.values(e.abrufe).every((f) => f?.vollstaendig),
+    )
+    .map((e) => Date.parse(e.ende))
+    .sort((a, b) => b - a)[0];
+  return last === undefined || now.getTime() - last >= 7 * DAY_MS;
+}
+
+/** Ein Joblauf: der Tagesjob, danach der Wochenjob, wenn er fällig ist; nie gleichzeitig. */
+export async function runScheduledJobs(context: JobContext): Promise<JobRunEntry[]> {
+  const daily = await runDailyJob(context);
+  const entries = readJobStatus(dataLayout(context.dataRoot).jobStatus);
+  if (!weeklyJobDue(entries, context.clock.now())) return [daily];
+  return [daily, await runWeeklyJob(context)];
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * Gemeinsamer Ablauf von Tages- und Wochenjob: je Kammer abrufen bis zur Zeitgrenze, Protokoll
+ * schreiben, danach die Lesekopie aus allen Rohdaten neu bauen und den Job-Status samt Meldungen
+ * (unvollständiger Abruf, gescheiterter Neubau) anhängen.
+ */
+async function runTradesJob(
+  { dataRoot, transport, clock }: JobContext,
+  art: JobKind,
+  cutoffFor: (chamber: Chamber, previous: ReturnType<typeof readProtocols>, today: string) => string,
+): Promise<JobRunEntry> {
   const layout = dataLayout(dataRoot);
   const beginn = clock.now();
-  const run = runDir(layout.fmpRaw, `${beginn.toISOString().replaceAll(":", "-")}-taeglich`);
+  const run = runDir(layout.fmpRaw, `${beginn.toISOString().replaceAll(":", "-")}-${art}`);
   const client = createFmpClient(transport, clock);
   const previous = readProtocols(layout.fmpRaw);
 
   const abrufe: JobRunEntry["abrufe"] = {};
   const meldungen: Problem[] = [];
   for (const chamber of CHAMBERS) {
-    const initialLoadDone = previous.some(
-      ({ protocol }) =>
-        protocol.kammer === chamber && protocol.vollstaendig && protocol.zeitgrenze <= TRADES_SINCE,
-    );
-    const cutoff = initialLoadDone ? oneMonthBefore(isoDay(beginn)) : TRADES_SINCE;
+    const cutoff = cutoffFor(chamber, previous, isoDay(beginn));
     const protocol = await fetchTrades({
       client,
       clock,
@@ -64,7 +115,7 @@ export async function runDailyJob({ dataRoot, transport, clock }: JobContext): P
       cutoff,
       rawFile: rawFileOf(run, TRADE_ENDPOINTS[chamber]),
     });
-    writeProtocol(run, protocol);
+    writeProtocol(run, { ...protocol, art });
     abrufe[chamber] = { vollstaendig: protocol.vollstaendig, zeitgrenze: cutoff, grund: protocol.grund };
     if (!protocol.vollstaendig) meldungen.push(incompleteFetch(run.laufId, protocol));
   }
@@ -72,7 +123,7 @@ export async function runDailyJob({ dataRoot, transport, clock }: JobContext): P
   const entry: JobRunEntry = {
     typ: "joblauf",
     lauf: run.laufId,
-    art: "taeglich",
+    art,
     beginn: beginn.toISOString(),
     ende: "",
     abrufe,

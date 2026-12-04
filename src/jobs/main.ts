@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { readConfig } from "../shared/config.ts";
 import { systemClock } from "./clock.ts";
-import { runDailyJob } from "./daily.ts";
 import { createHttpTransport } from "./fmp/transport.ts";
+import { runScheduledJobs } from "./jobs.ts";
 
 // Einstiegspunkt des Joblaufs im Container. Der FMP-Key liegt in einer Datei, die nur der
 // Job-Container eingebunden bekommt (CT_FMP_KEY_FILE).
@@ -11,6 +11,7 @@ const keyFile = process.env.CT_FMP_KEY_FILE;
 if (!keyFile) throw new Error("CT_FMP_KEY_FILE fehlt: Pfad zur Datei mit dem FMP-Key");
 const transport = createHttpTransport(readFileSync(keyFile, "utf8").trim());
 
-const entry = await runDailyJob({ dataRoot: config.dataRoot, transport, clock: systemClock });
-console.log(JSON.stringify({ lauf: entry.lauf, abrufe: entry.abrufe, lesekopie: entry.lesekopie }));
-if (entry.lesekopie === "fehlgeschlagen") process.exitCode = 1;
+for (const entry of await runScheduledJobs({ dataRoot: config.dataRoot, transport, clock: systemClock })) {
+  console.log(JSON.stringify({ lauf: entry.lauf, abrufe: entry.abrufe, lesekopie: entry.lesekopie }));
+  if (entry.lesekopie === "fehlgeschlagen") process.exitCode = 1;
+}

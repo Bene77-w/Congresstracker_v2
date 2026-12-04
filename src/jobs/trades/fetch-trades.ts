@@ -1,5 +1,6 @@
 import { isoDate, TRADE_ENDPOINTS } from "../../shared/fmp.ts";
 import type { Chamber } from "../../shared/trade-id.ts";
+import type { JobKind } from "../../storage/job-status.ts";
 import type { Clock } from "../clock.ts";
 import type { FmpClient } from "../fmp/client.ts";
 
@@ -20,6 +21,8 @@ export type FetchReason =
  * die Seiten des angenommenen Versuchs; Prüfabrufe und verworfene Versuche zählen nie.
  */
 export interface FetchProtocol {
+  /** Lauf, zu dem der Abruf gehört; nur ein vollständiger Wochenabruf entfernt Trades. */
+  art: JobKind;
   endpunkt: string;
   kammer: Chamber;
   /** Ältestes Meldedatum, bis zu dem der Abruf zurückreichen soll. */
@@ -60,7 +63,7 @@ export async function fetchTrades({
   chamber,
   cutoff,
   rawFile,
-}: FetchTradesOptions): Promise<FetchProtocol> {
+}: FetchTradesOptions): Promise<Omit<FetchProtocol, "art">> {
   const endpoint = TRADE_ENDPOINTS[chamber];
   const start = clock.now();
   const versuche: FetchProtocol["versuche"] = [];

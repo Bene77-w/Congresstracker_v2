@@ -52,3 +52,12 @@ Hier stehen Entscheidungen, die im Code leicht änderbar sind oder das Ergebnis 
 - **Rote Anzeige:** Der Server liefert `fetchOverdue` im Betriebsstatus, damit Anzeige und Meldung dieselbe Uhr nutzen. Ohne jeden vollständigen Abruf bleibt die Anzeige neutral („noch keiner“); dann melden die Läufe selbst, warum.
 - **Aufbau wie der Posteingang:** Liste und Lesebereich sind ein gemeinsamer Baustein (`MasterDetail`), ebenso Gelesen-Schalter und „Alle als gelesen markieren“. Die Liste trennt „Ungelesen“ und „Erledigt“, je neueste zuerst. URLs `/meldungen` und `/meldungen/<Schlüssel>`.
 - **E2E-Uhr:** Das Test-Dashboard (`e2e/serve.ts`) baut den Server selbst und gibt ihm eine feste Uhr (`E2E_NOW`), damit die 168-Stunden-Grenze nicht vom Testtag abhängt.
+
+## #26 Wochenabruf der Trades und „nicht mehr geliefert“
+
+- **Ein Ablauf für beide Jobs.** `src/jobs/jobs.ts` (vorher `daily.ts`) enthält Tages- und Wochenjob als Varianten desselben Ablaufs; sie unterscheiden sich nur in der Zeitgrenze. `runScheduledJobs` ist der Einstieg des Containers: erst der Tagesjob, danach der Wochenjob, wenn er fällig ist. Beide bauen die Lesekopie neu, sonntags also zweimal.
+- **Zeitgrenze des Wochenabrufs:** 365 Tage vor dem Lauftag, nicht vor 2025-01-01.
+- **Fällig** ist der Wochenjob sonntags (UTC) oder wenn der letzte erfolgreiche Wochenlauf (alle Abrufe vollständig, Lesekopie neu gebaut) mindestens 7 Tage zurückliegt oder fehlt.
+- **Das Protokoll trägt die Art des Laufs** (`art`), damit der Rebuild allein aus den Rohdaten erkennt, welcher Abruf ein Wochenabruf war.
+- **„Nicht mehr geliefert“ prüft gegen den jüngsten vollständigen Wochenabruf je Kammer**, wie im Glossar: Ein Trade fehlt, wenn seine letzte Lieferung davor lag und sein Meldedatum ab dessen Zeitgrenze liegt. Fehlerhafte Zeilen dieses Abrufs schützen ihre PTR-Meldung, eine ohne lesbaren `link` schützt alle. Weil immer nur der jüngste Wochenabruf zählt, kann ein späterer Wochenabruf mit solchen Zeilen einen entfernten Trade wieder zeigen.
+- Die Meldung hat den Schlüssel `nicht-mehr-geliefert:<Trade-ID>` und besteht, solange der Trade fehlt.

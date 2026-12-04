@@ -1,6 +1,6 @@
 import type { Problem, Trade } from "../../shared/api.ts";
 import { TRADES_SINCE, tradeRowSchema, type ValidTradeRow } from "../../shared/fmp.ts";
-import { hash16, numberTrades, ptrId, TRADE_FIELDS } from "../../shared/trade-id.ts";
+import { type Chamber, hash16, numberTrades, ptrId, TRADE_FIELDS } from "../../shared/trade-id.ts";
 import { readRawRecords } from "../fmp/raw-data.ts";
 import { rawFileOf, readProtocols } from "../fmp/runs.ts";
 import { parseRows } from "./fetch-trades.ts";
@@ -11,17 +11,24 @@ import { parseRows } from "./fetch-trades.ts";
  * dem Beginn des Bestands gemeldet wurden, liefert FMP auf der letzten Seite mit; sie bleiben draußen.
  * Fehlerhafte Zeilen und unbekannte Felder werden zu Problemen, die gültigen Zeilen zählen trotzdem.
  * Ein Problem steht einmal da, mit dem Zeitpunkt seines ersten Auftretens.
+ *
+ * „Nicht mehr geliefert“ (Glossar): Fehlt ein Trade im jüngsten vollständigen Wochenabruf seiner
+ * Kammer nach seiner letzten Lieferung, obwohl sein Meldedatum in dessen Zeitraum liegt, bleibt er
+ * draußen und wird zum Problem. Fehlerhafte Zeilen im Wochenabruf schützen ihre PTR-Meldung, ohne
+ * lesbaren `link` schützen sie alle.
  */
 export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Problem[] } {
-  const trades = new Map<string, Trade>();
+  const trades = new Map<string, { trade: Trade; lastSeen: number }>();
   const problems = new Map<string, Problem>();
+  const weekly = new Map<Chamber, WeeklyFetch>();
   const report = (problem: Problem) => {
     if (!problems.has(problem.schluessel)) problems.set(problem.schluessel, problem);
   };
 
-  for (const { run, protocol } of readProtocols(fmpRaw)) {
+  for (const [index, { run, protocol }] of readProtocols(fmpRaw).entries()) {
     if (protocol.angenommenerVersuch === null) continue;
     const { endpunkt, kammer: chamber } = protocol;
+    const bad = { links: new Set<string>(), withoutLink: false };
     const known = new Set<string>(["link", ...TRADE_FIELDS[chamber]]);
     const pages = new Map<number, { body: string; abrufzeit: string }>();
     for (const record of readRawRecords(rawFileOf(run, endpunkt))) {
@@ -49,6 +56,8 @@ export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Prob
           rows.push(parsed.data as ValidTradeRow);
           continue;
         }
+        if (typeof row.link === "string" && row.link) bad.links.add(row.link);
+        else bad.withoutLink = true;
         const raw = JSON.stringify(row);
         report({
           schluessel: `fehlerhafte-zeile:${endpunkt}:${hash16(raw)}`,
@@ -61,8 +70,44 @@ export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Prob
     for (const { row, tradeId } of numberTrades(chamber, rows)) {
       if (row.disclosureDate < TRADES_SINCE) continue;
       const fields = Object.fromEntries(TRADE_FIELDS[chamber].map((field) => [field, row[field] ?? null]));
-      trades.set(tradeId, { tradeId, ptrId: ptrId(row.link), chamber, link: row.link, ...fields } as Trade);
+      const trade = { tradeId, ptrId: ptrId(row.link), chamber, link: row.link, ...fields } as Trade;
+      trades.set(tradeId, { trade, lastSeen: index });
+    }
+    if (protocol.art === "woechentlich" && protocol.vollstaendig) {
+      weekly.set(chamber, { index, from: protocol.zeitgrenze, at: protocol.ende, bad });
     }
   }
-  return { trades: [...trades.values()], problems: [...problems.values()] };
+
+  const delivered: Trade[] = [];
+  for (const { trade, lastSeen } of trades.values()) {
+    const week = weekly.get(trade.chamber);
+    const missing =
+      week !== undefined &&
+      lastSeen < week.index &&
+      (trade.disclosureDate ?? "") >= week.from &&
+      !week.bad.withoutLink &&
+      !week.bad.links.has(trade.link);
+    if (!missing) {
+      delivered.push(trade);
+      continue;
+    }
+    const name = [trade.firstName, trade.lastName].filter(Boolean).join(" ") || trade.office || "unbekannt";
+    report({
+      schluessel: `nicht-mehr-geliefert:${trade.tradeId}`,
+      zeitpunkt: week.at,
+      titel: `Nicht mehr geliefert: ${trade.symbol || trade.assetDescription || "Trade"} von ${name}`,
+      text: `Der vollständige Wochenabruf von ${week.at} enthielt diesen Trade nicht mehr. Er ist aus der Lesekopie entfernt, in den Rohdaten bleibt er erhalten; liefert ein späterer Abruf ihn wieder, ist er zurück. Eine geänderte Zeile bei FMP erscheint als neuer Trade.\n\nMeldedatum ${trade.disclosureDate}, Handelsdatum ${trade.transactionDate ?? "–"}, ${trade.type ?? "–"}, ${trade.amount ?? "–"}\nPTR-Meldung ${trade.link}\nTrade-ID ${trade.tradeId}`,
+    });
+  }
+  return { trades: delivered, problems: [...problems.values()] };
+}
+
+/** Der jüngste vollständige Wochenabruf einer Kammer, gegen den „nicht mehr geliefert“ geprüft wird. */
+interface WeeklyFetch {
+  /** Position in der Laufreihenfolge. */
+  index: number;
+  /** Zeitgrenze: Trades mit älterem Meldedatum deckt der Abruf nicht ab. */
+  from: string;
+  at: string;
+  bad: { links: Set<string>; withoutLink: boolean };
 }
