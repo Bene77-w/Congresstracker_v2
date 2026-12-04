@@ -1,12 +1,14 @@
 import { createRootRoute, createRoute, createRouter, notFound, redirect } from "@tanstack/react-router";
 import type { JSX } from "react";
 import { AppShell } from "./components/AppShell.tsx";
+import { CommitteePage } from "./pages/committees/CommitteePage.tsx";
+import { CommitteesPage } from "./pages/committees/CommitteesPage.tsx";
 import { isFolder } from "./pages/inbox/folders.ts";
 import { InboxPage } from "./pages/inbox/InboxPage.tsx";
 import { EmptyInboxPane, FilingPane, TradePane } from "./pages/inbox/panes.tsx";
 import { MemberPage } from "./pages/members/MemberPage.tsx";
 import { MembersPage } from "./pages/members/MembersPage.tsx";
-import { CommitteesPage, NotFoundPage, SavedFiltersPage, TradesPage } from "./pages/placeholders.tsx";
+import { NotFoundPage, SavedFiltersPage, TradesPage } from "./pages/placeholders.tsx";
 import { EmptyProblemPane, ProblemPane, ProblemsPage } from "./pages/problems/ProblemsPage.tsx";
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFoundPage });
@@ -49,6 +51,7 @@ const routeTree = rootRoute.addChildren([
   page("/abgeordnete", MembersPage),
   page("/abgeordnete/$bioguide", MemberPage),
   page("/ausschuesse", CommitteesPage),
+  page("/ausschuesse/$code", CommitteePage),
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: "intent" });

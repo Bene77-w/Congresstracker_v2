@@ -9,7 +9,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { Member, Problem, PtrFiling, ReadCopyState, Trade } from "../shared/api.ts";
+import type {
+  Committee,
+  Member,
+  MembershipRow,
+  Problem,
+  PtrFiling,
+  ReadCopyState,
+  Trade,
+} from "../shared/api.ts";
 import { TRADE_FIELDS, type TradeField } from "../shared/trade-id.ts";
 import { type Database, openDatabase } from "./sqlite.ts";
 
@@ -17,7 +25,7 @@ import { type Database, openDatabase } from "./sqlite.ts";
  * Schemaversion der Lesekopie. Bei jeder Änderung am Schema erhöhen: Das Dashboard öffnet nur eine
  * Lesekopie mit passender Version, der nächste Joblauf baut sie im neuen Schema.
  */
-export const READ_COPY_SCHEMA_VERSION = 3;
+export const READ_COPY_SCHEMA_VERSION = 4;
 
 const POINTER = "aktuell.json";
 const FIELDS: readonly TradeField[] = [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])];
@@ -28,6 +36,10 @@ export interface ReadCopyContent {
   trades: readonly Trade[];
   /** Jedes Mitglied ab dem 119. Kongress mit dem jüngsten Stand seines Profils. */
   members: readonly Member[];
+  /** Jeder Ausschuss des Verzeichnisses mit seinem jüngsten Stand. */
+  committees: readonly Committee[];
+  /** Zeiträume der Mitgliedschaften der Mitglieder. */
+  memberships: readonly MembershipRow[];
   /** Probleme, die sich aus den Rohdaten ergeben, etwa fehlerhafte Zeilen. */
   problems: readonly Problem[];
 }
@@ -74,6 +86,10 @@ function writeSchema(db: Database) {
     CREATE INDEX trades_ptr ON trades (ptr_id);
     CREATE INDEX trades_bioguide ON trades (bioguide);
     CREATE TABLE abgeordnete (bioguide TEXT PRIMARY KEY, profil TEXT NOT NULL);
+    CREATE TABLE ausschuesse (code TEXT PRIMARY KEY, name TEXT NOT NULL, kammer TEXT NOT NULL, oberausschuss TEXT, aktiv INTEGER NOT NULL);
+    CREATE TABLE mitgliedschaften (bioguide TEXT NOT NULL, code TEXT NOT NULL, von TEXT NOT NULL, bis TEXT NOT NULL, sitz TEXT NOT NULL);
+    CREATE INDEX mitgliedschaften_code ON mitgliedschaften (code);
+    CREATE INDEX mitgliedschaften_bioguide ON mitgliedschaften (bioguide);
     CREATE TABLE meldungen (schluessel TEXT PRIMARY KEY, zeitpunkt TEXT NOT NULL, titel TEXT NOT NULL, text TEXT NOT NULL);
   `);
 }
@@ -92,6 +108,12 @@ function writeContent(db: Database, content: ReadCopyContent) {
   }
   const member = db.prepare("INSERT INTO abgeordnete VALUES (?, ?)");
   for (const m of content.members) member.run(m.bioguide, JSON.stringify(m.profile));
+  const committee = db.prepare("INSERT INTO ausschuesse VALUES (?, ?, ?, ?, ?)");
+  for (const c of content.committees)
+    committee.run(c.code, c.name, c.kammer, c.oberausschuss, c.aktiv ? 1 : 0);
+  const membership = db.prepare("INSERT INTO mitgliedschaften VALUES (?, ?, ?, ?, ?)");
+  for (const m of content.memberships)
+    membership.run(m.bioguide, m.code, m.von, m.bis, JSON.stringify(m.seat));
   const problem = db.prepare("INSERT INTO meldungen VALUES (?, ?, ?, ?)");
   for (const p of content.problems) problem.run(p.schluessel, p.zeitpunkt, p.titel, p.text);
   db.exec("COMMIT");
@@ -114,8 +136,20 @@ export interface ReadCopy {
   listProblems(): Problem[];
   /** Alle Mitglieder mit der Zahl ihrer Trades. */
   listMembers(): (Member & { tradeCount: number })[];
-  /** Ein Mitglied und seine Trades (neueste zuerst), `null` ohne Profil. */
-  member(bioguide: string): (Member & { trades: Trade[] }) | null;
+  /** Ein Mitglied mit seinen Trades (neueste zuerst) und Mitgliedschaften, `null` ohne Profil. */
+  member(
+    bioguide: string,
+  ): (Member & { trades: Trade[]; mitgliedschaften: (MembershipRow & { committee: Committee })[] }) | null;
+  /** Alle Ausschüsse mit der Zahl ihrer Mitglieder am Tag `day`. */
+  listCommittees(day: string): (Committee & { mitglieder: number })[];
+  /** Ein Ausschuss mit Unterausschüssen, Mitgliedschaften und den Trades während der Mitgliedschaft. */
+  committee(code: string): {
+    committee: Committee;
+    parent: Committee | null;
+    unterausschuesse: Committee[];
+    mitglieder: (MembershipRow & { profile: Member["profile"] })[];
+    trades: Trade[];
+  } | null;
 }
 
 export type ReadCopyLookup = { state: "ok"; readCopy: ReadCopy } | Exclude<ReadCopyState, { state: "ok" }>;
@@ -176,6 +210,21 @@ function readCopy(db: Database): ReadCopy {
   );
   const oneMember = db.prepare("SELECT profil FROM abgeordnete WHERE bioguide = ?");
   const memberTrades = db.prepare(`SELECT * FROM trades WHERE bioguide = ? ORDER BY ${TRADE_ORDER}`);
+  const memberSeats = db.prepare(
+    "SELECT m.*, c.name, c.kammer, c.oberausschuss, c.aktiv FROM mitgliedschaften m JOIN ausschuesse c USING (code) WHERE m.bioguide = ? ORDER BY m.code, m.von",
+  );
+  const allCommittees = db.prepare(
+    "SELECT c.*, (SELECT count(*) FROM mitgliedschaften m WHERE m.code = c.code AND m.von <= ? AND ? < m.bis) AS anzahl FROM ausschuesse c ORDER BY c.code",
+  );
+  const oneCommittee = db.prepare("SELECT * FROM ausschuesse WHERE code = ?");
+  const subcommittees = db.prepare("SELECT * FROM ausschuesse WHERE oberausschuss = ? ORDER BY name");
+  const committeeSeats = db.prepare(
+    "SELECT m.*, a.profil FROM mitgliedschaften m JOIN abgeordnete a USING (bioguide) WHERE m.code = ? ORDER BY m.von, m.bioguide",
+  );
+  // Trades, deren Handelsdatum in einen Zeitraum der Mitgliedschaft fällt.
+  const committeeTrades = db.prepare(
+    `SELECT t.* FROM trades t JOIN mitgliedschaften m ON m.bioguide = t.bioguide WHERE m.code = ? AND t."transactionDate" >= m.von AND t."transactionDate" < m.bis ORDER BY ${TRADE_ORDER}`,
+  );
   return {
     builtAt: metaValue(db, "gebaut_am") ?? "",
     listProblems: () => allProblems.all() as unknown as Problem[],
@@ -189,7 +238,35 @@ function readCopy(db: Database): ReadCopy {
       const row = oneMember.get(bioguide) as { profil: string } | undefined;
       if (!row) return null;
       const trades = (memberTrades.all(bioguide) as Record<string, string | null>[]).map(toTrade);
-      return { bioguide, profile: JSON.parse(row.profil), trades };
+      const mitgliedschaften = (memberSeats.all(bioguide) as unknown as CommitteeRow[]).map((r) => ({
+        ...toMembership(r),
+        committee: toCommittee(r),
+      }));
+      return { bioguide, profile: JSON.parse(row.profil), trades, mitgliedschaften };
+    },
+    listCommittees: (day) =>
+      (allCommittees.all(day, day) as unknown as (CommitteeRow & { anzahl: number })[]).map((r) => ({
+        ...toCommittee(r),
+        mitglieder: r.anzahl,
+      })),
+    committee(code) {
+      const row = oneCommittee.get(code) as unknown as CommitteeRow | undefined;
+      if (!row) return null;
+      const parent = row.oberausschuss
+        ? (oneCommittee.get(row.oberausschuss) as unknown as CommitteeRow | undefined)
+        : undefined;
+      return {
+        committee: toCommittee(row),
+        parent: parent ? toCommittee(parent) : null,
+        unterausschuesse: (subcommittees.all(code) as unknown as CommitteeRow[]).map(toCommittee),
+        mitglieder: (committeeSeats.all(code) as unknown as (CommitteeRow & { profil: string })[]).map(
+          (r) => ({
+            ...toMembership(r),
+            profile: JSON.parse(r.profil),
+          }),
+        ),
+        trades: (committeeTrades.all(code) as Record<string, string | null>[]).map(toTrade),
+      };
     },
     listPtrFilings() {
       const filings = new Map<string, PtrFiling>();
@@ -230,3 +307,31 @@ function toTrade(row: Record<string, string | null>): Trade {
   };
   return trade as Trade;
 }
+
+interface CommitteeRow {
+  code: string;
+  name: string;
+  kammer: Committee["kammer"];
+  oberausschuss: string | null;
+  aktiv: number;
+  bioguide: string;
+  von: string;
+  bis: string;
+  sitz: string;
+}
+
+const toCommittee = (r: CommitteeRow): Committee => ({
+  code: r.code,
+  name: r.name,
+  kammer: r.kammer,
+  oberausschuss: r.oberausschuss,
+  aktiv: r.aktiv === 1,
+});
+
+const toMembership = (r: CommitteeRow): MembershipRow => ({
+  bioguide: r.bioguide,
+  code: r.code,
+  von: r.von,
+  bis: r.bis,
+  seat: JSON.parse(r.sitz),
+});

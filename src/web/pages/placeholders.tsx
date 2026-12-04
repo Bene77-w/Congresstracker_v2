@@ -27,16 +27,6 @@ export function SavedFiltersPage() {
   );
 }
 
-export function CommitteesPage() {
-  return (
-    <Page title="Ausschüsse">
-      <EmptyState title="Noch keine Ausschüsse">
-        Nach dem ersten Profil-Update stehen hier alle Ausschüsse nach Kammer mit Unterausschüssen.
-      </EmptyState>
-    </Page>
-  );
-}
-
 export function NotFoundPage() {
   return (
     <Page title="Seite nicht gefunden">

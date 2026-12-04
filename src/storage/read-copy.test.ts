@@ -33,6 +33,8 @@ describe("Lesekopie", () => {
         trade("c", "p1", "2026-11-01"),
       ],
       members: [],
+      committees: [],
+      memberships: [],
       problems: [],
     });
     const lookup = createReadCopySource(dir).current();
@@ -46,13 +48,22 @@ describe("Lesekopie", () => {
   test("öffnet nach dem Umschalten des Verweises die neue Lesekopie", () => {
     const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
     const source = createReadCopySource(dir);
-    publishReadCopy(dir, "lauf-1", { builtAt: "eins", members: [], trades: [], problems: [] });
+    publishReadCopy(dir, "lauf-1", {
+      builtAt: "eins",
+      members: [],
+      committees: [],
+      memberships: [],
+      trades: [],
+      problems: [],
+    });
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "eins" } });
 
     publishReadCopy(dir, "lauf-2", {
       builtAt: "zwei",
       trades: [trade("a", "p1", "2026-11-01")],
       members: [],
+      committees: [],
+      memberships: [],
       problems: [],
     });
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "zwei" } });

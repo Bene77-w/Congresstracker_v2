@@ -129,7 +129,7 @@ describe("Profil-Update im Wochenjob", () => {
     const stale = await weekly(root, repo.url, "2026-11-09T06:00:00Z");
     expect(stale.meldungen.map((m) => m.titel)).toEqual([
       "Format von legislators-current.yaml geändert",
-      "congress-legislators seit 90 Tagen unverändert",
+      "Mitgliedschaften seit 90 Tagen unverändert",
     ]);
     expect(
       readCopyIn(root)
@@ -175,6 +175,116 @@ describe("Profil-Update im Wochenjob", () => {
   });
 });
 
+describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {
+  const erika = fakeLegislator("X000001");
+  const max = fakeLegislator("Y000002", {
+    name: { first: "Max", last: "Beispiel" },
+    terms: [
+      { type: "sen", start: "2025-01-21", end: "2029-01-03", state: "NY", class: 1, party: "Republican" },
+    ],
+  });
+  const committees = (subName: string) => [
+    {
+      type: "house",
+      name: "House Committee on Agriculture",
+      thomas_id: "HSAG",
+      subcommittees: [{ name: subName, thomas_id: "15" }],
+    },
+    { type: "joint", name: "Joint Economic Committee", thomas_id: "JSEC" },
+  ];
+  const seat = (bioguide: string, party: string, rank: number, title?: string) => ({
+    name: "Erfunden",
+    party,
+    rank,
+    ...(title && { title }),
+    bioguide,
+  });
+
+  test("Aufbauphase, Wiedereintritt, späterer Amtsantritt, leere Liste und unbekannter Titel", async () => {
+    const root = newRoot();
+    const repo = createLegislatorsRepo([
+      {
+        datum: "2025-01-20",
+        current: [erika, max],
+        committees: committees("Forestry"),
+        membership: { HSAG: [seat("X000001", "majority", 1, "Chairman")], HSAG15: [], JSEC: [] },
+      },
+      {
+        datum: "2025-02-01",
+        current: [erika, max],
+        membership: {
+          HSAG: [seat("Z000003", "majority", 1, "Chairman")],
+          HSAG15: [seat("X000001", "majority", 3)],
+          JSEC: [{ ...seat("Y000002", "minority", 1), chamber: "senate" }],
+        },
+      },
+      {
+        datum: "2025-03-01",
+        current: [erika, max],
+        membership: {
+          HSAG: [seat("X000001", "majority", 1, "Chairman")],
+          HSAG15: [seat("X000001", "majority", 3)],
+          JSEC: [{ ...seat("Y000002", "minority", 1), chamber: "senate" }],
+        },
+      },
+      {
+        datum: "2025-05-01",
+        current: [erika, max],
+        committees: committees("Forestry and Horticulture"),
+        membership: {
+          HSAG: [seat("X000001", "majority", 1, "Chairman")],
+          HSAG15: [],
+          JSEC: [
+            { ...seat("Y000002", "minority", 1, "Vice Chairman"), chamber: "senate" },
+            { ...seat("X000001", "majority", 2, "Dean"), chamber: "house" },
+          ],
+        },
+      },
+    ]);
+    const entry = await weekly(root, repo.url, "2025-05-04T06:00:00Z");
+
+    const changes = (id: string, code: string) =>
+      profileFile(root, id).mitgliedschaften[code]?.map((c) => [
+        c.datum,
+        c.wert?.title ?? c.wert?.rank ?? null,
+      ]);
+    // HSAG: Ende Januar eingetragen gilt ab Kongressbeginn; der Wiedereintritt behält sein Commit-Datum.
+    expect(changes("X000001", "119:HSAG")).toEqual([
+      ["2025-01-03", "Chairman"],
+      ["2025-02-01", null],
+      ["2025-03-01", "Chairman"],
+    ]);
+    // HSAG15 wird im Mai leer: Der Sitz bleibt, es gibt eine Meldung.
+    expect(changes("X000001", "119:HSAG15")).toEqual([["2025-01-03", 3]]);
+    // Ein Senator mit Amtsantritt am 21. Januar sitzt ab diesem Tag; Joint hat einen Code für beide Kammern.
+    expect(changes("Y000002", "119:JSEC")).toEqual([
+      ["2025-01-21", 1],
+      ["2025-05-01", "Vice Chairman"],
+    ]);
+    expect(entry.meldungen.map((m) => m.titel)).toEqual([
+      "Unbekannter Rollentitel „Dean“",
+      "Mitgliederliste von 119:HSAG15 leer geworden",
+    ]);
+
+    const directory = JSON.parse(readFileSync(join(dataLayout(root).profiles, "ausschuesse.json"), "utf8"));
+    expect(
+      directory["119:HSAG15"].map((c: { wert: { name: string; oberausschuss: string } }) => c.wert),
+    ).toEqual([
+      { name: "Forestry", kammer: "house", oberausschuss: "119:HSAG" },
+      { name: "Forestry and Horticulture", kammer: "house", oberausschuss: "119:HSAG" },
+    ]);
+    expect(directory["119:JSEC"][0].wert.kammer).toBe("joint");
+
+    const member = readCopyIn(root).member("X000001");
+    expect(member?.mitgliedschaften.map((m) => [m.code, m.von, m.bis])).toEqual([
+      ["119:HSAG", "2025-01-03", "2025-02-01"],
+      ["119:HSAG", "2025-03-01", "2027-01-03"],
+      ["119:HSAG15", "2025-01-03", "2027-01-03"],
+      ["119:JSEC", "2025-05-01", "2027-01-03"],
+    ]);
+  });
+});
+
 describe("Profil-Replay", () => {
   // Echte Quellstände von congress-legislators (CC0) seit 2025, gebaut mit
   // scripts/congress-legislators-fixture.sh.
@@ -187,7 +297,8 @@ describe("Profil-Replay", () => {
     const commits = git("-C", remote, "rev-list", "--reverse", "main").split("\n");
 
     const atOnce = newRoot();
-    await weekly(atOnce, remote, "2026-12-06T06:00:00Z");
+    const replay = await weekly(atOnce, remote, "2026-12-06T06:00:00Z");
+    expect(replay.meldungen).toEqual([]); // jedes Feld und jeder Rollentitel der Quelle ist bekannt
 
     // Schrittweise: `main` steht bei jedem Lauf ein Stück weiter, wie bei wöchentlichen Läufen.
     const stepwise = newRoot();
@@ -204,6 +315,9 @@ describe("Profil-Replay", () => {
     };
     const all = files(atOnce);
     expect(files(stepwise)).toEqual(all);
+    const directory = (root: string) =>
+      readFileSync(join(dataLayout(root).profiles, "ausschuesse.json"), "utf8");
+    expect(directory(stepwise)).toEqual(directory(atOnce));
     expect(readFileSync(join(dataLayout(stepwise).profiles, "quellstaende.json"), "utf8")).toEqual(
       readFileSync(join(dataLayout(atOnce).profiles, "quellstaende.json"), "utf8"),
     );
@@ -224,6 +338,24 @@ describe("Profil-Replay", () => {
       ["2025-01-03", "2027-01-03", "Republican"],
       ["2026-03-24", "2027-01-03", "Independent"], // Kevin Kiley, Parteiwechsel
     ]);
+    // Mitgliedschaften: Aufbauphase, späterer Amtsantritt, Austritt in der Aufbauphase, Lücke und Rückkehr.
+    const seats = (id: string, code: string) =>
+      profileFile(atOnce, id).mitgliedschaften[code]?.map((c) => [
+        c.datum,
+        c.wert?.title ?? c.wert?.rank ?? null,
+      ]);
+    expect(seats("K000401", "119:HSED14")).toEqual([
+      ["2025-01-03", "Chairman"], // eingetragen am 3. April 2025, Aufbauphase
+      ["2026-03-25", null], // Kevin Kiley verliert seine Sitze, die Quelle trägt es am 25. März nach
+      ["2026-07-15", "Chairman"], // Rückkehr behält das Commit-Datum
+    ]);
+    expect(seats("H001104", "119:SSHR")?.[0]?.[0]).toBe("2025-01-21"); // Jon Husted, Amtsantritt 21. Januar
+    expect(seats("G000553", "119:HSBA")?.slice(0, 3)).toEqual([
+      ["2025-01-03", 7],
+      ["2025-04-03", null], // Austritt in der Aufbauphase behält das Commit-Datum
+      ["2025-05-13", 7], // Wiedereintritt ebenso
+    ]);
+
     const members = readCopyIn(atOnce).listMembers();
     expect(members.length).toBe(all.size);
     expect(members.find((m) => m.bioguide === "S001150")?.profile.terms.map((t) => t.type)).toEqual(["sen"]);

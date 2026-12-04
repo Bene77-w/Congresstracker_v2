@@ -1,3 +1,5 @@
+import { type Seat as CommitteeSeat, type Role, roleOf } from "../../shared/committees.ts";
+
 const dateFormat = new Intl.DateTimeFormat("de-DE", {
   day: "2-digit",
   month: "2-digit",
@@ -64,3 +66,21 @@ export function memberLinks(bioguide: string, name: string) {
     congressGov: `https://www.congress.gov/member/${slug}/${bioguide}`,
   };
 }
+
+export const committeeChamberLabel = { house: "House", senate: "Senate", joint: "Joint" } as const;
+
+const ROLE_LABELS: Record<Role, string> = {
+  chair: "Chair",
+  vice_chair: "Vice Chair",
+  ranking_member: "Ranking Member",
+  ex_officio: "Ex Officio",
+  member: "Member",
+};
+
+/** Rolle nach Ebene, etwa „Subcommittee Chair“; ein unbekannter Titel erscheint, wie die Quelle ihn nennt. */
+export function roleLabel(seat: CommitteeSeat, subcommittee: boolean) {
+  const role = roleOf(seat.title);
+  return `${subcommittee ? "Subcommittee" : "Committee"} ${role ? ROLE_LABELS[role] : seat.title}`;
+}
+
+export const sideLabel = { majority: "Mehrheit", minority: "Minderheit" } as const;

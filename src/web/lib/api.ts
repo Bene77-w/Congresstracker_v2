@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   ApiError,
+  CommitteeDetail,
+  CommitteeSummary,
   MemberDetail,
   MemberSummary,
   OperationsStatus,
@@ -53,6 +55,22 @@ export const useMember = (bioguide: string) =>
   useQuery({
     queryKey: ["abgeordnete", bioguide],
     queryFn: () => request<MemberDetail>(`/api/abgeordnete/${encodeURIComponent(bioguide)}`),
+    staleTime: 60_000,
+  });
+
+/** Alle Ausschüsse mit der Zahl ihrer heutigen Mitglieder. */
+export const useCommittees = () =>
+  useQuery({
+    queryKey: ["ausschuesse"],
+    queryFn: () => request<CommitteeSummary[]>("/api/ausschuesse"),
+    staleTime: 60_000,
+  });
+
+/** Ein Ausschuss mit Mitgliedern und Trades. */
+export const useCommittee = (code: string) =>
+  useQuery({
+    queryKey: ["ausschuesse", code],
+    queryFn: () => request<CommitteeDetail>(`/api/ausschuesse/${encodeURIComponent(code)}`),
     staleTime: 60_000,
   });
 

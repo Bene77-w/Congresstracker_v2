@@ -1,6 +1,7 @@
 // Politikerprofile aus congress-legislators (CC0): Eintrittsprüfung der YAML-Einträge, der
 // gespeicherte Profilwert und Lesefunktionen dafür. Läuft auch im Browser.
 import { z } from "zod";
+import type { Memberships } from "./committees.ts";
 import { isoDate } from "./fmp.ts";
 
 /** Beginn des 119. Kongresses. Amtszeiten, die an diesem Tag oder früher enden, gehören nicht dazu. */
@@ -110,10 +111,14 @@ export interface ProfileValue {
   leadership_roles?: NonNullable<Legislator["leadership_roles"]>;
 }
 
-/** Profil-JSON je BioGuide-ID im Daten-Repo: jede Änderung des Profilwerts mit ihrem Quellstand. */
+/**
+ * Profil-JSON je BioGuide-ID im Daten-Repo: jede Änderung des Profilwerts mit ihrem Quellstand und
+ * die Mitgliedschaften als Änderungen je Ausschuss-Code.
+ */
 export interface ProfileFile {
   bioguide: string;
   profil: { quellstand: string; datum: string; wert: ProfileValue }[];
+  mitgliedschaften: Memberships;
 }
 
 const pick = <T extends object, K extends keyof T>(value: T, keys: readonly K[]) =>

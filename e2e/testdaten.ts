@@ -82,46 +82,92 @@ export function testFmp() {
   });
 }
 
+const people = {
+  current: [
+    fakeLegislator("X000001"),
+    fakeLegislator("Y000002", {
+      name: { first: "Max", last: "Beispiel", official_full: "Max Beispiel" },
+      terms: [
+        { type: "sen", start: "2025-01-03", end: "2031-01-03", state: "NY", class: 2, party: "Republican" },
+      ],
+      leadership_roles: [{ title: "Erfundene Führungsrolle", chamber: "senate", start: "2025-01-03" }],
+    }),
+  ],
+  historical: [
+    fakeLegislator("H000005", {
+      name: { first: "Hanna", last: "Frueher", official_full: "Hanna Frueher" },
+      terms: [
+        {
+          type: "rep",
+          start: "2025-01-03",
+          end: "2025-06-30",
+          state: "TX",
+          district: 4,
+          party: "Republican",
+        },
+      ],
+    }),
+  ],
+};
+const seat = (bioguide: string, party: string, rank: number, title?: string) => ({
+  name: "Erfunden",
+  party,
+  rank,
+  ...(title && { title }),
+  bioguide,
+});
+
 /**
  * congress-legislators für die E2E-Tests: Profile zu Erika Muster (House) und Max Beispiel (Senate)
- * sowie ein ausgeschiedenes Mitglied ohne Trades. Lena Probe hat kein Profil („nicht zugeordnet“).
+ * sowie ein ausgeschiedenes Mitglied ohne Trades; Lena Probe hat kein Profil („nicht zugeordnet“).
+ * Ausschüsse und Namen sind echt (CC0), die Besetzung ist erfunden: Erika Muster wechselt im
+ * November 2026 in den Vorsitz von Agriculture, Hanna Frueher tritt im Juli 2025 aus.
  */
 export function testLegislators(): string {
   return createLegislatorsRepo([
     {
+      datum: "2025-01-25",
+      ...people,
+      committees: [
+        {
+          type: "house",
+          name: "House Committee on Agriculture",
+          thomas_id: "HSAG",
+          subcommittees: [{ name: "Forestry and Horticulture", thomas_id: "15" }],
+        },
+        {
+          type: "senate",
+          name: "Senate Committee on Banking, Housing, and Urban Affairs",
+          thomas_id: "SSBK",
+        },
+        { type: "joint", name: "Joint Economic Committee", thomas_id: "JSEC" },
+      ],
+      membership: {
+        HSAG: [seat("X000001", "majority", 2), seat("H000005", "minority", 1, "Ranking Member")],
+        HSAG15: [],
+        SSBK: [seat("Y000002", "majority", 1, "Chairman")],
+        JSEC: [{ ...seat("Y000002", "majority", 1, "Vice Chairman"), chamber: "senate" }],
+      },
+    },
+    {
+      datum: "2025-07-10",
+      ...people,
+      membership: {
+        HSAG: [seat("X000001", "majority", 2)],
+        HSAG15: [seat("X000001", "majority", 1, "Chairwoman")],
+        SSBK: [seat("Y000002", "majority", 1, "Chairman")],
+        JSEC: [{ ...seat("Y000002", "majority", 1, "Vice Chairman"), chamber: "senate" }],
+      },
+    },
+    {
       datum: "2026-11-15",
-      current: [
-        fakeLegislator("X000001"),
-        fakeLegislator("Y000002", {
-          name: { first: "Max", last: "Beispiel", official_full: "Max Beispiel" },
-          terms: [
-            {
-              type: "sen",
-              start: "2025-01-03",
-              end: "2031-01-03",
-              state: "NY",
-              class: 2,
-              party: "Republican",
-            },
-          ],
-          leadership_roles: [{ title: "Erfundene Führungsrolle", chamber: "senate", start: "2025-01-03" }],
-        }),
-      ],
-      historical: [
-        fakeLegislator("H000005", {
-          name: { first: "Hanna", last: "Frueher", official_full: "Hanna Frueher" },
-          terms: [
-            {
-              type: "rep",
-              start: "2025-01-03",
-              end: "2025-06-30",
-              state: "TX",
-              district: 4,
-              party: "Republican",
-            },
-          ],
-        }),
-      ],
+      ...people,
+      membership: {
+        HSAG: [seat("X000001", "majority", 1, "Chairwoman")],
+        HSAG15: [seat("X000001", "majority", 1, "Chairwoman")],
+        SSBK: [seat("Y000002", "majority", 1, "Chairman")],
+        JSEC: [{ ...seat("Y000002", "majority", 1, "Vice Chairman"), chamber: "senate" }],
+      },
     },
   ]).url;
 }

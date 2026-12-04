@@ -4,6 +4,8 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
+  type CommitteeDetail,
+  type CommitteeSummary,
   FETCH_OVERDUE_HOURS,
   type MemberDetail,
   type MemberSummary,
@@ -103,9 +105,36 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
     const member = lookup.readCopy.member(c.req.param("bioguide"));
     if (!member) return c.json({ fehler: "Zu dieser BioGuide-ID gibt es kein Profil." }, 404);
+    const today = now().toISOString().slice(0, 10);
     const detail: MemberDetail = {
       ...member,
-      serving: servingOn(member.profile, now().toISOString().slice(0, 10)),
+      serving: servingOn(member.profile, today),
+      mitgliedschaften: member.mitgliedschaften.map((m) => ({
+        ...m,
+        aktuell: m.von <= today && today < m.bis,
+      })),
+    };
+    return c.json(detail);
+  });
+
+  app.get("/api/ausschuesse", (c) => {
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    const committees: CommitteeSummary[] = lookup.readCopy.listCommittees(now().toISOString().slice(0, 10));
+    return c.json(committees);
+  });
+
+  app.get("/api/ausschuesse/:code", (c) => {
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    const found = lookup.readCopy.committee(c.req.param("code"));
+    if (!found) return c.json({ fehler: "Zu diesem Ausschuss-Code gibt es keinen Ausschuss." }, 404);
+    const today = now().toISOString().slice(0, 10);
+    const { committee, mitglieder, ...rest } = found;
+    const detail: CommitteeDetail = {
+      ...committee,
+      ...rest,
+      mitglieder: mitglieder.map((m) => ({ ...m, aktuell: m.von <= today && today < m.bis })),
     };
     return c.json(detail);
   });

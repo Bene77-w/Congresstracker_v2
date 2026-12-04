@@ -1,4 +1,5 @@
 import type { Problem } from "../shared/api.ts";
+import { latestCommittee, membershipPeriods } from "../shared/committees.ts";
 import { TRADE_ENDPOINTS, TRADES_SINCE } from "../shared/fmp.ts";
 import { dataLayout } from "../shared/paths.ts";
 import type { Chamber } from "../shared/trade-id.ts";
@@ -11,7 +12,7 @@ import { createFmpClient } from "./fmp/client.ts";
 import { rawFileOf, readProtocols, runDir, writeProtocol } from "./fmp/runs.ts";
 import type { FmpTransport } from "./fmp/transport.ts";
 import { createSourceRepo } from "./profiles/source.ts";
-import { readProfiles, updateProfiles } from "./profiles/update-profiles.ts";
+import { readCommitteeDirectory, readProfiles, updateProfiles } from "./profiles/update-profiles.ts";
 import { type FetchProtocol, type FetchReason, fetchTrades } from "./trades/fetch-trades.ts";
 import { rebuildTrades } from "./trades/rebuild-trades.ts";
 
@@ -155,13 +156,22 @@ async function runTradesJob(
     meldungen.push(...result.meldungen);
   }
   try {
-    const members = readProfiles(layout.profiles).flatMap(({ bioguide, profil }) => {
-      const latest = profil.at(-1);
-      return latest ? [{ bioguide, profile: latest.wert }] : [];
+    // Nur wer ein Profil hat, ist Mitglied; Sitze ohne Profil bleiben im Daten-Repo.
+    const profiles = readProfiles(layout.profiles).flatMap((p) => {
+      const latest = p.profil.at(-1);
+      return latest ? [{ ...p, profile: latest.wert }] : [];
     });
+    const members = profiles.map(({ bioguide, profile }) => ({ bioguide, profile }));
     publishReadCopy(layout.readCopy, run.laufId, {
       builtAt: clock.now().toISOString(),
       members,
+      committees: Object.entries(readCommitteeDirectory(layout.profiles)).flatMap(([code, changes]) => {
+        const latest = latestCommittee(changes);
+        return latest ? [{ code, ...latest, oberausschuss: latest.oberausschuss ?? null }] : [];
+      }),
+      memberships: profiles.flatMap((p) =>
+        membershipPeriods(p.mitgliedschaften).map((period) => ({ bioguide: p.bioguide, ...period })),
+      ),
       ...rebuildTrades(layout.fmpRaw, members),
     });
   } catch (error) {

@@ -1,11 +1,12 @@
-import { Link, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import type { MemberDetail, Trade } from "../../../shared/api.ts";
+import type { MemberDetail } from "../../../shared/api.ts";
 import { latestTerm, memberName } from "../../../shared/legislators.ts";
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
+import { TradeTable } from "../../components/TradeTable.tsx";
 import { useMember } from "../../lib/api.ts";
 import { formatDay, memberLinks, seatLabel, termChamber, tradeDirection } from "../../lib/format.ts";
-import { TradeChip } from "../inbox/InboxPage.tsx";
+import { Timeline } from "./Timeline.tsx";
 
 /** Profil als Steckbrief: Stammdaten, Kennzahlen, Amtszeiten, Führungsrollen, Links und Trades. */
 export function MemberPage() {
@@ -123,7 +124,14 @@ function Profile({ member }: { member: MemberDetail }) {
         </div>
       </div>
 
-      <MemberTrades trades={trades} />
+      <section aria-labelledby="zeitstrahl" className={`${card} mt-6 px-5 py-4`}>
+        <h2 id="zeitstrahl" className="font-semibold text-lg">
+          Ausschüsse und Rollen seit dem 119. Kongress
+        </h2>
+        <Timeline periods={member.mitgliedschaften} />
+      </section>
+
+      <TradeTable trades={trades} caption="Trades" empty="Keine Trades seit 2025." />
     </Page>
   );
 }
@@ -151,55 +159,5 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
         <span className="sr-only"> (öffnet in neuem Tab)</span>
       </a>
     </li>
-  );
-}
-
-function MemberTrades({ trades }: { trades: Trade[] }) {
-  return (
-    <section aria-labelledby="trades" className={`${card} mt-6 overflow-x-auto`}>
-      <table className="w-full border-collapse">
-        <caption id="trades" className="px-3.5 pt-3 pb-2 text-left font-semibold text-lg">
-          Trades
-        </caption>
-        {trades.length > 0 && (
-          <thead>
-            <tr className="border-line border-y bg-surface-muted text-left text-ink-subtle text-sm">
-              {["Meldedatum", "Wertpapier", "Typ", "Handelsdatum", "Betrag"].map((label) => (
-                <th key={label} scope="col" className={`${cell} font-semibold`}>
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-        )}
-        <tbody>
-          {trades.length === 0 && (
-            <tr>
-              <td className={`${cell} text-ink-muted`}>Keine Trades seit 2025.</td>
-            </tr>
-          )}
-          {trades.map((trade) => (
-            <tr key={trade.tradeId} className="border-line-subtle border-b last:border-b-0">
-              <td className={`${cell} whitespace-nowrap`}>{formatDay(trade.disclosureDate)}</td>
-              <td className={cell}>
-                <Link
-                  to="/posteingang/$ordner/$ptrId/trade/$tradeId"
-                  params={{ ordner: "alle", ptrId: trade.ptrId, tradeId: trade.tradeId }}
-                  className="font-semibold text-accent underline underline-offset-3"
-                >
-                  {trade.symbol || "ohne Symbol"}
-                </Link>
-                <span className="block text-ink-muted text-sm">{trade.assetDescription}</span>
-              </td>
-              <td className={cell}>
-                <TradeChip type={trade.type} label={trade.type ?? "–"} />
-              </td>
-              <td className={`${cell} whitespace-nowrap`}>{formatDay(trade.transactionDate)}</td>
-              <td className={`${cell} whitespace-nowrap`}>{trade.amount ?? "–"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
   );
 }

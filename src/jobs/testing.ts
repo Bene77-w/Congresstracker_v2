@@ -1,7 +1,7 @@
 // Test-Adapter für die Test-Seams FMP-Transport und Uhr sowie ein erzeugtes Test-Repo von
 // congress-legislators. Nur von Tests und E2E-Testdaten genutzt.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dump } from "js-yaml";
@@ -91,11 +91,16 @@ export function fakeLegislator(bioguide: string, overrides: Record<string, unkno
   };
 }
 
-/** Ein Quellstand: Inhalt je Datei als Liste von Einträgen oder als Text (unverändert geschrieben). */
+/**
+ * Ein Quellstand: Inhalt je Datei als YAML-Wert oder als Text (unverändert geschrieben). Personen
+ * fehlen ohne Angabe; Ausschüsse und Mitgliedschaften bleiben ohne Angabe wie im vorigen Stand.
+ */
 export interface FakeSourceState {
   datum: string;
   current?: unknown[] | string;
   historical?: unknown[] | string;
+  committees?: unknown[] | string;
+  membership?: Record<string, unknown[]> | string;
 }
 
 /** Ein erzeugtes Git-Repo wie congress-legislators: je Quellstand ein Commit auf `main`. */
@@ -109,10 +114,16 @@ export function createLegislatorsRepo(states: FakeSourceState[] = []) {
   git(["init", "--quiet", "--initial-branch=main"]);
   const repo = {
     url: dir,
-    commit({ datum, current = [], historical = [] }: FakeSourceState) {
-      const yaml = (content: unknown[] | string) => (typeof content === "string" ? content : dump(content));
-      writeFileSync(join(dir, "legislators-current.yaml"), yaml(current));
-      writeFileSync(join(dir, "legislators-historical.yaml"), yaml(historical));
+    commit({ datum, current = [], historical = [], committees, membership }: FakeSourceState) {
+      const write = (file: string, content: unknown, empty: unknown) => {
+        if (content === undefined && existsSync(join(dir, file))) return;
+        const value = content ?? empty;
+        writeFileSync(join(dir, file), typeof value === "string" ? value : dump(value));
+      };
+      write("legislators-current.yaml", current, []);
+      write("legislators-historical.yaml", historical, []);
+      write("committees-current.yaml", committees, []);
+      write("committee-membership-current.yaml", membership, {});
       const at = `${datum}T12:00:00-05:00`;
       git(["add", "-A"]);
       git(["commit", "--quiet", "--allow-empty", "-m", `Stand ${datum}`], {

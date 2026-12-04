@@ -3,6 +3,18 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Problem } from "../../shared/api.ts";
 import {
+  AUFBAUPHASE_DAYS,
+  type Change,
+  COMMITTEES_FILE,
+  type CommitteeDirectory,
+  type CommitteeValue,
+  congressOf,
+  congressOn,
+  congressStart,
+  MEMBERSHIP_FILE,
+  type Seat,
+} from "../../shared/committees.ts";
+import {
   CONGRESS_119_START,
   LEGISLATOR_FILES,
   legislatorSchema,
@@ -12,6 +24,7 @@ import {
   unknownLegislatorFields,
 } from "../../shared/legislators.ts";
 import { hash16 } from "../../shared/trade-id.ts";
+import { formatProblem, readCommittees, readMembership } from "./committees.ts";
 import { type SourceEntry, type SourceRepo, type SourceState, splitYamlList } from "./source.ts";
 
 /** Ab so vielen Tagen ohne neuen Quellstand entsteht eine Meldung. */
@@ -35,16 +48,22 @@ export interface ProfileUpdateResult {
 
 /** Ablage der Profile im Daten-Repo. */
 export function profileLayout(profilesDir: string) {
-  return { persons: join(profilesDir, "politiker"), states: join(profilesDir, "quellstaende.json") };
+  return {
+    persons: join(profilesDir, "politiker"),
+    committees: join(profilesDir, "ausschuesse.json"),
+    states: join(profilesDir, "quellstaende.json"),
+  };
 }
 
 /**
  * Profil-Update (Spec #20, Politikerprofile): holt congress-legislators und spielt jeden neuen
  * Quellstand nacheinander ab. Je BioGuide-ID mit Amtszeit ab dem 119. Kongress wird eine neue
- * Version des Profilwerts angehängt, wenn er sich ändert; nichts wird gelöscht. Fehlerhafte Einträge
- * und unbekannte Felder werden gemeldet, die gültigen übernommen; eine unlesbare Datei behält ihren
- * vorigen Stand. Erst am Ende wird die Liste der Quellstände fortgeschrieben, sodass ein
- * abgebrochener Lauf beim nächsten Mal dieselben Stände erneut und ohne doppelte Versionen abspielt.
+ * Version des Profilwerts angehängt, wenn er sich ändert. Ändert ein Quellstand die Ausschüsse oder
+ * Mitgliedschaften, bekommen Verzeichnis und Profile je Ausschuss-Code eine Änderung (Eintritt,
+ * Austritt, neuer Sitzwert). Nichts wird gelöscht. Fehlerhafte Einträge und unbekannte Felder werden
+ * gemeldet, die gültigen übernommen; eine unlesbare Datei behält ihren vorigen Stand. Erst am Ende
+ * wird die Liste der Quellstände fortgeschrieben, sodass ein abgebrochener Lauf beim nächsten Mal
+ * dieselben Stände erneut und ohne doppelte Änderungen abspielt.
  */
 export function updateProfiles(
   repo: SourceRepo,
@@ -73,22 +92,48 @@ export function updateProfiles(
     return { quellstaende: 0, fehler, meldungen: [...meldungen.values()] };
   }
 
-  const states = repo.statesAfter(processed.at(-1)?.commit ?? null);
-  const profiles = new Map<string, ProfileFile>();
+  const after = processed.at(-1)?.commit ?? null;
+  const states = repo.statesAfter(after);
+  const profiles = new Map(readProfiles(profilesDir).map((p) => [p.bioguide, p]));
   const changed = new Set<string>();
   const profileOf = (id: string) => {
     let profile = profiles.get(id);
     if (!profile) {
-      const file = join(layout.persons, `${id}.json`);
-      profile = existsSync(file)
-        ? (JSON.parse(readFileSync(file, "utf8")) as ProfileFile)
-        : { bioguide: id, profil: [] };
+      profile = { bioguide: id, profil: [], mitgliedschaften: {} };
       profiles.set(id, profile);
     }
     return profile;
   };
+  const directory = readCommitteeDirectory(profilesDir);
+  let directoryChanged = false;
 
-  // Je Datei die zuletzt gelesenen Einträge; eine unlesbare Datei behält sie.
+  // Je Ausschuss-Code die Personen mit Sitz und ihre letzte Änderung.
+  const seated = new Map<string, Map<string, Change<Seat>>>();
+  for (const profile of profiles.values()) {
+    for (const [code, changes] of Object.entries(profile.mitgliedschaften)) {
+      const last = changes.at(-1);
+      if (last?.wert) seated.set(code, (seated.get(code) ?? new Map()).set(profile.bioguide, last));
+    }
+  }
+
+  // Ausschüsse und Mitgliedschaften werden nur gelesen, wenn ihr Blob sich gegenüber dem vorigen
+  // Quellstand ändert: Der Kongress ihrer Codes ist der des ändernden Quellstands.
+  const lastBlob: Record<string, string | null> = after ? repo.blobsAt(after) : {};
+  const readChanged = <T>(
+    state: SourceState,
+    file: string,
+    expected: string,
+    read: (content: string) => T | null,
+  ): T | null => {
+    const blob = state.dateien[file] ?? null;
+    if (file in lastBlob && lastBlob[file] === blob) return null;
+    lastBlob[file] = blob;
+    const result = blob === null ? null : read(repo.read(blob));
+    if (!result) report(formatProblem(file, blob, state, expected));
+    return result;
+  };
+
+  // Je Personendatei die zuletzt gelesenen Einträge; eine unlesbare Datei behält sie.
   const current = new Map<string, { blob: string | null; values: Map<string, ProfileValue> }>();
   const cache = new Map<string, SourceEntry>();
   for (const state of states) {
@@ -109,6 +154,68 @@ export function updateProfiles(
       profile.profil.push({ quellstand: state.commit, datum: state.datum, wert });
       changed.add(id);
     }
+
+    const congress = congressOn(state.datum);
+    const change = <T>(wert: T | null, datum = state.datum): Change<T> => ({
+      quellstand: state.commit,
+      datum,
+      wert,
+    });
+
+    const committees = readChanged(state, COMMITTEES_FILE, "YAML-Liste von Ausschüssen", (content) =>
+      readCommittees(content, congress, state, report),
+    );
+    if (committees) {
+      for (const [code, wert] of committees.werte) {
+        const changes = directory[code] ?? [];
+        if (isDeepStrictEqual(changes.at(-1)?.wert, wert)) continue;
+        directory[code] = [...changes, change(wert)];
+        directoryChanged = true;
+      }
+      for (const [code, changes] of Object.entries(directory)) {
+        const kept = [...committees.geschuetzt].some((c) => code.startsWith(c));
+        if (congressOf(code) !== congress || committees.werte.has(code) || kept || !changes.at(-1)?.wert)
+          continue;
+        changes.push(change<CommitteeValue>(null));
+        directoryChanged = true;
+      }
+    }
+
+    const membership = readChanged(state, MEMBERSHIP_FILE, "Zuordnung von Ausschüssen zu Sitzen", (content) =>
+      readMembership(content, congress, state, report),
+    );
+    const codes = new Set([
+      ...(membership?.keys() ?? []),
+      ...[...seated.keys()].filter((c) => congressOf(c) === congress),
+    ]);
+    for (const code of membership ? codes : []) {
+      const list = membership?.get(code) ?? { werte: new Map<string, Seat>(), geschuetzt: new Set<string>() };
+      const before = seated.get(code) ?? new Map<string, Change<Seat>>();
+      if (list.werte.size === 0 && list.geschuetzt.size === 0 && before.size > 0) {
+        report(emptyListProblem(code, before, state));
+        continue;
+      }
+      for (const [id, seat] of list.werte) {
+        const profile = profileOf(id);
+        const changes = profile.mitgliedschaften[code] ?? [];
+        if (isDeepStrictEqual(changes.at(-1)?.wert ?? null, seat)) continue;
+        const entry = change(
+          seat,
+          changes.length === 0 ? entryDay(profile, congress, state.datum) : state.datum,
+        );
+        profile.mitgliedschaften[code] = [...changes, entry];
+        before.set(id, entry);
+        changed.add(id);
+      }
+      for (const id of [...before.keys()]) {
+        if (list.werte.has(id) || list.geschuetzt.has(id)) continue;
+        profileOf(id).mitgliedschaften[code]?.push(change<Seat>(null));
+        before.delete(id);
+        changed.add(id);
+      }
+      seated.set(code, before);
+    }
+
     processed.push({
       commit: state.commit,
       zeitpunkt: state.zeitpunkt,
@@ -118,18 +225,49 @@ export function updateProfiles(
 
   mkdirSync(layout.persons, { recursive: true });
   for (const id of changed) writeJson(join(layout.persons, `${id}.json`), profiles.get(id));
+  if (directoryChanged) writeJson(layout.committees, directory);
   if (states.length > 0) writeJson(layout.states, processed);
 
-  const last = processed.at(-1);
-  if (last && now.getTime() - Date.parse(last.zeitpunkt) > SOURCE_STALE_DAYS * 24 * 60 * 60_000) {
+  // Die Mitgliedschaften ändern sich am seltensten (Median 36,5 Tage, höchstens 86): Ihr letzter
+  // Quellstand bestimmt, ob die Quelle stillsteht.
+  const last = repo.lastChange(MEMBERSHIP_FILE);
+  const staleAt = last && Date.parse(last.zeitpunkt) + SOURCE_STALE_DAYS * 24 * 60 * 60_000;
+  if (last && staleAt && now.getTime() > staleAt) {
     report({
       schluessel: `profil-quelle-unveraendert:${last.commit}`,
-      zeitpunkt: new Date(Date.parse(last.zeitpunkt) + SOURCE_STALE_DAYS * 24 * 60 * 60_000).toISOString(),
-      titel: `congress-legislators seit ${SOURCE_STALE_DAYS} Tagen unverändert`,
-      text: `Der letzte Quellstand ${last.commit.slice(0, 7)} ist vom ${last.zeitpunkt.slice(0, 10)}. Wechsel seitdem fehlen in den Profilen, bis die Quelle nachträgt.`,
+      zeitpunkt: new Date(staleAt).toISOString(),
+      titel: `Mitgliedschaften seit ${SOURCE_STALE_DAYS} Tagen unverändert`,
+      text: `congress-legislators hat ${MEMBERSHIP_FILE} zuletzt am ${last.zeitpunkt.slice(0, 10)} geändert (${last.commit.slice(0, 7)}). Wechsel seitdem fehlen in den Profilen, bis die Quelle nachträgt.`,
     });
   }
   return { quellstaende: states.length, meldungen: [...meldungen.values()] };
+}
+
+/**
+ * Tag eines ersten Eintritts: in der Aufbauphase der Kongressbeginn oder der spätere Amtsantritt,
+ * sonst das Commit-Datum.
+ */
+function entryDay(profile: ProfileFile, congress: number, day: string): string {
+  const start = congressStart(congress);
+  const phaseEnd = new Date(Date.parse(start) + AUFBAUPHASE_DAYS * 24 * 60 * 60_000)
+    .toISOString()
+    .slice(0, 10);
+  if (day >= phaseEnd) return day;
+  const terms = profile.profil.at(-1)?.wert.terms ?? [];
+  return terms
+    .filter((t) => t.start <= day && t.end > start)
+    .reduce((latest, t) => (t.start > latest ? t.start : latest), start);
+}
+
+function emptyListProblem(code: string, before: Map<string, Change<Seat>>, state: SourceState): Problem {
+  // Stabil, solange die Liste leer bleibt; nach Neubesetzung und erneutem Leeren ein neuer Schlüssel.
+  const since = [...before.values()].reduce((a, c) => (c.datum > a ? c.datum : a), "");
+  return {
+    schluessel: `profil-liste-leer:${code}:${since}`,
+    zeitpunkt: state.zeitpunkt,
+    titel: `Mitgliederliste von ${code} leer geworden`,
+    text: `Im Quellstand ${state.commit.slice(0, 7)} vom ${state.datum} hat ${code} keine Mitglieder mehr, im selben Kongress waren es ${before.size}. Die bisherigen Mitgliedschaften bleiben, bis die Quelle die Liste wieder füllt.`,
+  };
 }
 
 /** Enthält der Eintrag eine Amtszeit oder Rolle, die nach Beginn des 119. Kongresses endet? */
@@ -147,12 +285,7 @@ function readLegislators(
 ): Map<string, ProfileValue> | null {
   const entries = blob === null ? null : splitYamlList(repo.read(blob), endsAfter119, cache);
   if (!entries) {
-    report({
-      schluessel: `profil-format:${file}:${blob ?? "fehlt"}`,
-      zeitpunkt: state.zeitpunkt,
-      titel: `Format von ${file} geändert`,
-      text: `Im Quellstand ${state.commit.slice(0, 7)} vom ${state.datum} ist ${file} ${blob === null ? "nicht vorhanden" : "keine YAML-Liste von Personen"}. Bis ein lesbarer Stand kommt, gilt der vorige.`,
-    });
+    report(formatProblem(file, blob, state, "YAML-Liste von Personen"));
     return null;
   }
   const values = new Map<string, ProfileValue>();
@@ -196,4 +329,10 @@ export function readProfiles(profilesDir: string): ProfileFile[] {
   return readdirSync(persons)
     .filter((name) => name.endsWith(".json"))
     .map((name) => JSON.parse(readFileSync(join(persons, name), "utf8")) as ProfileFile);
+}
+
+/** Das Ausschussverzeichnis des Daten-Repos. */
+export function readCommitteeDirectory(profilesDir: string): CommitteeDirectory {
+  const { committees } = profileLayout(profilesDir);
+  return existsSync(committees) ? JSON.parse(readFileSync(committees, "utf8")) : {};
 }

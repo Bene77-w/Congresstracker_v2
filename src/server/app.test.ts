@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
 import type {
+  Committee,
+  CommitteeDetail,
+  CommitteeSummary,
   MemberDetail,
   MemberSummary,
   OperationsStatus,
@@ -128,6 +131,8 @@ describe("Meldungen", () => {
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-03T06:00:00Z",
       members: [],
+      committees: [],
+      memberships: [],
       trades: [],
       problems: [problem("neues-feld:x", "2026-12-02T06:00:00Z")],
     });
@@ -161,6 +166,8 @@ describe("PTR-Meldungen", () => {
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
       members: [],
+      committees: [],
+      memberships: [],
       trades: [trade],
       problems: [],
     });
@@ -225,12 +232,12 @@ describe("PTR-Meldungen", () => {
   });
 });
 
-describe("Abgeordnete", () => {
+describe("Abgeordnete und Ausschüsse", () => {
   const profile = (last: string, end: string): ProfileValue => ({
     name: { first: "Erika", last },
     terms: [{ type: "rep", start: "2025-01-03", end, state: "CA", district: 1, party: "Democrat" }],
   });
-  const trade = (tradeId: string, bioguide: string | null, disclosureDate: string) =>
+  const trade = (tradeId: string, bioguide: string | null, disclosureDate: string, transactionDate = "") =>
     ({
       tradeId,
       ptrId: tradeId,
@@ -238,7 +245,15 @@ describe("Abgeordnete", () => {
       link: `https://example.org/${tradeId}.pdf`,
       bioguide,
       disclosureDate,
+      transactionDate,
     }) as Trade;
+  const committee = (code: string, name: string, oberausschuss: string | null = null): Committee => ({
+    code,
+    name,
+    kammer: "house",
+    oberausschuss,
+    aktiv: true,
+  });
 
   function withMembers() {
     const dataRoot = newDataRoot();
@@ -248,10 +263,36 @@ describe("Abgeordnete", () => {
         { bioguide: "X000001", profile: profile("Muster", "2027-01-03") },
         { bioguide: "Y000002", profile: profile("Ausgeschieden", "2025-06-30") },
       ],
+      committees: [committee("119:HSAG", "Agriculture"), committee("119:HSAG15", "Forestry", "119:HSAG")],
+      memberships: [
+        {
+          bioguide: "X000001",
+          code: "119:HSAG",
+          von: "2025-01-03",
+          bis: "2026-03-01",
+          seat: { side: "majority" },
+        },
+        {
+          bioguide: "X000001",
+          code: "119:HSAG",
+          von: "2026-03-01",
+          bis: "2027-01-03",
+          seat: { side: "majority", rank: 1, title: "Chairman" },
+        },
+        {
+          bioguide: "Y000002",
+          code: "119:HSAG",
+          von: "2025-01-03",
+          bis: "2025-06-30",
+          seat: { side: "minority" },
+        },
+      ],
       trades: [
-        trade("t1", "X000001", "2026-11-01"),
+        trade("t1", "X000001", "2026-11-01", "2026-10-30"),
         trade("t2", "X000001", "2026-11-20"),
-        trade("t3", null, "2026-11-21"),
+        trade("t3", null, "2026-11-21", "2026-11-01"),
+        trade("t4", "Y000002", "2025-03-10", "2025-03-01"),
+        trade("t5", "Y000002", "2025-08-10", "2025-08-01"),
       ],
       problems: [],
     });
@@ -262,7 +303,7 @@ describe("Abgeordnete", () => {
     const members = (await (await withMembers().request("/api/abgeordnete")).json()) as MemberSummary[];
     expect(members.map((m) => [m.bioguide, m.serving, m.tradeCount])).toEqual([
       ["X000001", true, 2],
-      ["Y000002", false, 0],
+      ["Y000002", false, 2],
     ]);
   });
 
@@ -271,6 +312,37 @@ describe("Abgeordnete", () => {
     const detail = (await (await server.request("/api/abgeordnete/X000001")).json()) as MemberDetail;
     expect(detail.profile.name.last).toBe("Muster");
     expect(detail.trades.map((t) => t.tradeId)).toEqual(["t2", "t1"]);
+    expect(detail.mitgliedschaften.map((m) => [m.committee.name, m.von, m.seat.title])).toEqual([
+      ["Agriculture", "2025-01-03", undefined],
+      ["Agriculture", "2026-03-01", "Chairman"],
+    ]);
     expect((await server.request("/api/abgeordnete/Z000003")).status).toBe(404);
+  });
+
+  test("listet die Ausschüsse mit der Zahl der heutigen Mitglieder", async () => {
+    const list = (await (await withMembers().request("/api/ausschuesse")).json()) as CommitteeSummary[];
+    expect(list.map((c) => [c.code, c.oberausschuss, c.mitglieder])).toEqual([
+      ["119:HSAG", null, 1],
+      ["119:HSAG15", "119:HSAG", 0],
+    ]);
+  });
+
+  test("Ausschuss-Seite: Unterausschüsse, Mitglieder mit Zeitraum, Trades nur während der Mitgliedschaft", async () => {
+    const server = withMembers();
+    const detail = (await (
+      await server.request(`/api/ausschuesse/${encodeURIComponent("119:HSAG")}`)
+    ).json()) as CommitteeDetail;
+    expect(detail.parent).toBeNull();
+    expect(detail.unterausschuesse.map((c) => c.code)).toEqual(["119:HSAG15"]);
+    expect(detail.mitglieder.map((m) => [m.bioguide, m.von, m.bis, m.aktuell])).toEqual([
+      ["X000001", "2025-01-03", "2026-03-01", false],
+      ["Y000002", "2025-01-03", "2025-06-30", false],
+      ["X000001", "2026-03-01", "2027-01-03", true],
+    ]);
+    expect(detail.trades.map((t) => t.tradeId)).toEqual(["t1", "t4"]);
+
+    const sub = (await (await server.request("/api/ausschuesse/119:HSAG15")).json()) as CommitteeDetail;
+    expect(sub.parent?.name).toBe("Agriculture");
+    expect((await server.request("/api/ausschuesse/119:XXXX")).status).toBe(404);
   });
 });

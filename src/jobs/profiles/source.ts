@@ -2,7 +2,11 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { CORE_SCHEMA, load } from "js-yaml";
+import { COMMITTEES_FILE, MEMBERSHIP_FILE } from "../../shared/committees.ts";
 import { LEGISLATOR_FILES } from "../../shared/legislators.ts";
+
+/** Alle gelesenen Dateien; ein Commit, der eine davon ändert, ist ein Quellstand. */
+export const SOURCE_FILES = [...LEGISLATOR_FILES, COMMITTEES_FILE, MEMBERSHIP_FILE] as const;
 
 /** Ein Commit auf `main`, der eine gelesene Datei ändert (Glossar). */
 export interface SourceState {
@@ -28,7 +32,23 @@ export function createSourceRepo(dir: string, remote: string) {
       stdio: ["ignore", "pipe", "pipe"],
     });
 
+  /** Git-Blob je gelesener Datei in einem Commit, `null` wenn sie fehlt. */
+  const blobsAt = (commit: string): Record<string, string | null> => {
+    const blobs = new Map(
+      git("ls-tree", commit, "--", ...SOURCE_FILES)
+        .split("\n")
+        .filter(Boolean)
+        .map((entry) => {
+          const [meta, path] = entry.split("\t") as [string, string];
+          return [path, meta.split(" ")[2] ?? null] as const;
+        }),
+    );
+    return Object.fromEntries(SOURCE_FILES.map((f) => [f, blobs.get(f) ?? null]));
+  };
+
   return {
+    blobsAt,
+
     /** Klont beim ersten Mal (ohne Blobs, sie kommen bei Bedarf), holt sonst `main`. */
     fetch() {
       if (!existsSync(dir)) {
@@ -57,29 +77,23 @@ export function createSourceRepo(dir: string, remote: string) {
         "--format=%H %cI %cs",
         ...range,
         "--",
-        ...LEGISLATOR_FILES,
+        ...SOURCE_FILES,
       );
       return log
         .split("\n")
         .filter(Boolean)
         .map((line) => {
           const [commit, zeitpunkt, datum] = line.split(" ") as [string, string, string];
-          const blobs = new Map(
-            git("ls-tree", commit, "--", ...LEGISLATOR_FILES)
-              .split("\n")
-              .filter(Boolean)
-              .map((entry) => {
-                const [meta, path] = entry.split("\t") as [string, string];
-                return [path, meta.split(" ")[2] ?? null] as const;
-              }),
-          );
-          return {
-            commit,
-            zeitpunkt,
-            datum,
-            dateien: Object.fromEntries(LEGISLATOR_FILES.map((f) => [f, blobs.get(f) ?? null])),
-          };
+          return { commit, zeitpunkt, datum, dateien: blobsAt(commit) };
         });
+    },
+
+    /** Letzter Commit auf `main`, der `file` ändert; `null`, wenn es keinen gibt. */
+    lastChange(file: string): { commit: string; zeitpunkt: string } | null {
+      const [commit, zeitpunkt] = git("log", "-1", "--format=%H %cI", `origin/${BRANCH}`, "--", file)
+        .trim()
+        .split(" ");
+      return commit && zeitpunkt ? { commit, zeitpunkt } : null;
     },
 
     /** Inhalt eines Blobs. */

@@ -1,4 +1,5 @@
 // Verträge der JSON-API zwischen Server und SPA.
+import type { CommitteeValue, Seat } from "./committees.ts";
 import type { ProfileValue } from "./legislators.ts";
 import type { Chamber, TradeField } from "./trade-id.ts";
 
@@ -44,9 +45,42 @@ export interface MemberSummary extends Member {
   tradeCount: number;
 }
 
-/** Profilseite: Steckbrief und alle Trades der Person, neueste zuerst. */
+/** Ein Ausschuss mit seinem jüngsten Stand im Verzeichnis. */
+export interface Committee {
+  code: string;
+  name: string;
+  kammer: CommitteeValue["kammer"];
+  oberausschuss: string | null;
+  /** Falsch, wenn die Quelle ihn nicht mehr führt. */
+  aktiv: boolean;
+}
+
+/** Ein Zeitraum `[von, bis)` mit gleichem Sitz in einem Ausschuss. */
+export interface MembershipRow {
+  bioguide: string;
+  code: string;
+  von: string;
+  bis: string;
+  seat: Seat;
+}
+
+/** Profilseite: Steckbrief, alle Trades der Person (neueste zuerst) und der Zeitstrahl. */
 export interface MemberDetail extends Member {
   serving: boolean;
+  trades: Trade[];
+  mitgliedschaften: (MembershipRow & { committee: Committee; aktuell: boolean })[];
+}
+
+/** Zeile der Seite „Ausschüsse“ mit der Zahl der heutigen Mitglieder. */
+export interface CommitteeSummary extends Committee {
+  mitglieder: number;
+}
+
+/** Ausschuss-Seite: Ober- und Unterausschüsse, Mitglieder mit Zeiträumen, Trades während der Mitgliedschaft. */
+export interface CommitteeDetail extends Committee {
+  parent: Committee | null;
+  unterausschuesse: Committee[];
+  mitglieder: (MembershipRow & { profile: ProfileValue; aktuell: boolean })[];
   trades: Trade[];
 }
 
