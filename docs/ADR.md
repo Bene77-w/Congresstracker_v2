@@ -23,3 +23,11 @@ Das Dashboard nach Variante D braucht ohnehin ein echtes Frontend in TypeScript.
 ## Lesekopie wird neu gebaut statt migriert, Nutzerdaten liegen getrennt
 
 Abfragen brauchen eine Datenbank, die Rohdaten sollen aber unverändert und per Git gesichert bleiben. Die Lesekopie ist deshalb eine SQLite-Datei, die nach jedem Lauf vollständig aus Rohdaten und Profilen neu gebaut und unter eigenem Dateinamen veröffentlicht wird; Schemaänderungen brauchen keine Migration. Was sich nicht neu bauen lässt, die Nutzerdaten, liegt in einer eigenen SQLite-Datei mit einer festen Tabelle `(user_id, art, schlüssel, wert)` ([Ticket](https://github.com/Bene77-w/Congresstracker_v2/issues/7)).
+
+## Kurse kommen aus der splitbereinigten Reihe und werden bei Abweichung neu geladen
+
+Rohpreise würden die Rendite bei jedem Split brechen, und FMP rechnet die bereinigte Reihe nach einem Split rückwirkend neu. Wir nutzen deshalb `historical-price-eod/full` für Wertpapiere und `^GSPC` gleichermaßen, rufen täglich mit sieben Tagen Überlappung ab und laden die ganze Reihe eines Symbols neu, sobald ein Wert im Überlappungsfenster abweicht. Ein abweichender Tagesabruf zählt erst, wenn danach ein Vollabruf gelingt, damit ein gescheiterter Vollabruf nie bereinigte und unbereinigte Kurse mischt ([Ticket](https://github.com/Bene77-w/Congresstracker_v2/issues/18), [Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/20)).
+
+## Release 1 läuft auf einem privaten Host im Tailnet und aktualisiert sich aus GHCR selbst
+
+FMP-Daten und alles daraus Berechnete dürfen niemand außer dem Nutzer erreichen, deshalb läuft Release 1 nicht auf dem öffentlichen VPS, sondern auf `agentbox` und ist nur über `tailscale serve` im Tailnet erreichbar. Das Image entsteht bei jedem Merge auf `main` in GHCR und wird vor dem täglichen Job automatisch gezogen, weil Merges nur mit grüner CI möglich sind und der Normalbetrieb keine Handarbeit braucht; erst baut der Job die Lesekopie im neuen Schema, dann startet das Dashboard neu, und ein Fehlschlag erzeugt eine Meldung statt eines automatischen Rückfalls. Ein Installationsskript richtet jeden Host gleich ein, damit nichts an `agentbox` gebunden ist ([Ticket](https://github.com/Bene77-w/Congresstracker_v2/issues/8)).
