@@ -7,7 +7,11 @@ export const TRADE_ENDPOINTS = { house: "house-latest", senate: "senate-latest" 
   string
 >;
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum im Format JJJJ-MM-TT erwartet");
+/** Beginn des Bestands (119. Kongress): ältere Trades gehören nicht dazu. */
+export const TRADES_SINCE = "2025-01-01";
+
+/** Gültiges Kalenderdatum JJJJ-MM-TT. */
+export const isoDate = z.iso.date();
 const text = z.string().nullable().optional();
 
 /**
@@ -18,10 +22,9 @@ const text = z.string().nullable().optional();
 export const tradeRowSchema = z.looseObject({
   link: z.string().min(1),
   disclosureDate: isoDate,
-  transactionDate: isoDate.nullable().optional(),
   ...Object.fromEntries(
     [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])]
-      .filter((field) => !["disclosureDate", "transactionDate"].includes(field))
+      .filter((field) => field !== "disclosureDate")
       .map((field) => [field, text]),
   ),
 });
@@ -29,6 +32,3 @@ export const tradeRowSchema = z.looseObject({
 export type TradeRowFields = { [K in TradeField]?: string | null };
 export type ValidTradeRow = { link: string; disclosureDate: string } & TradeRowFields &
   Record<string, unknown>;
-
-/** Die Antwort eines Trade-Endpunkts ist ein JSON-Array von Objekten. */
-export const tradePageSchema = z.array(z.unknown());

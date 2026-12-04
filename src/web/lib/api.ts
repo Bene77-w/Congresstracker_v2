@@ -20,5 +20,10 @@ export const useOperationsStatus = () =>
     refetchInterval: 60_000,
   });
 
+/** Der ganze Bestand; Liste und Lesebereich teilen ihn, neu geladen wird höchstens minütlich. */
 export const usePtrFilings = () =>
-  useQuery({ queryKey: ["ptr-meldungen"], queryFn: () => getJson<PtrFiling[]>("/api/ptr-meldungen") });
+  useQuery({
+    queryKey: ["ptr-meldungen"],
+    queryFn: () => getJson<PtrFiling[]>("/api/ptr-meldungen"),
+    staleTime: 60_000,
+  });

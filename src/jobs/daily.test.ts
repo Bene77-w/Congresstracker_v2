@@ -1,10 +1,12 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { dataLayout } from "../shared/paths.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
 import { runDailyJob } from "./daily.ts";
+import { readRawRecords } from "./fmp/raw-data.ts";
+import { fmpUrl } from "./fmp/transport.ts";
 import { createFakeFmp, createTestClock, type FakeDeliveries, fakeTrade } from "./testing.ts";
 
 const newRoot = () => mkdtempSync(join(tmpdir(), "ct-job-"));
@@ -32,14 +34,13 @@ describe("Tagesjob", () => {
 
     const filing = filingsIn(root).find((f) => f.link === trade.link);
     expect(filing?.chamber).toBe("house");
-    expect(filing?.trades[0]).toMatchObject({
-      comment: "Teilverkauf",
-      capitalGainsOver200USD: "True",
-      symbol: "",
-      senateID: "X000001",
-      amount: "$1,001 - $15,000",
-      transactionDate: "2026-11-02",
+    expect(filing?.trades[0]).toEqual({
+      ...trade,
+      chamber: "house",
+      ptrId: filing?.ptrId,
+      tradeId: expect.any(String),
     });
+    expect(filingsIn(root).map((f) => f.link)).not.toContain(OLD.link); // vor 2025 gemeldet
   });
 
   test("identische Lots derselben PTR-Meldung bekommen getrennte IDs, auch über Seiten hinweg", async () => {
@@ -76,7 +77,7 @@ describe("Tagesjob", () => {
     await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock });
 
     expect(tradeIdsIn(root).sort()).toEqual(first.sort());
-    expect(first).toHaveLength(5);
+    expect(first).toHaveLength(3);
   });
 
   test("der Erstabruf reicht bis 2025-01-01, danach ruft der Tagesjob einen Monat zurück", async () => {
@@ -102,7 +103,7 @@ describe("Tagesjob", () => {
     const second = await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock });
     expect(second.abrufe.house?.zeitgrenze).toBe("2026-11-05");
     expect(second.abrufe.house?.vollstaendig).toBe(true);
-    expect(tradeIdsIn(root)).toHaveLength(4);
+    expect(tradeIdsIn(root)).toHaveLength(2);
   });
 
   test("ein abgebrochener Erstabruf wird beim nächsten Lauf bis 2025-01-01 fortgesetzt", async () => {
@@ -139,5 +140,57 @@ describe("Tagesjob", () => {
     });
     expect(resumed.abrufe.senate?.zeitgrenze).toBe("2026-11-05");
     expect(filingsIn(root).map((f) => f.link)).toEqual(expect.arrayContaining([recent.link, older.link]));
+  });
+
+  test("ein Meldedatum ohne gültiges Datum beendet den Erstabruf nicht", async () => {
+    const root = newRoot();
+    const older = fakeTrade({ disclosureDate: "2025-06-01" });
+    const entry = await runDailyJob({
+      dataRoot: root,
+      transport: createFakeFmp({
+        "house-latest": [[fakeTrade({ disclosureDate: "" })], [older, OLD]],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+    expect(entry.abrufe.house?.vollstaendig).toBe(true);
+    expect(filingsIn(root).map((f) => f.link)).toContain(older.link);
+  });
+
+  test("eine leere erste Seite gilt nicht als vollständiger Abruf", async () => {
+    const entry = await runDailyJob({
+      dataRoot: newRoot(),
+      transport: createFakeFmp({ "house-latest": [[]], "senate-latest": [[OLD_SENATE]] }),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+    expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "ende der daten" });
+  });
+
+  test("wiederholt nach HTTP 429 mit Backoff und legt jede Antwort ohne Key in den Rohdaten ab", async () => {
+    const root = newRoot();
+    const trade = fakeTrade();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({
+      dataRoot: root,
+      transport: createFakeFmp({
+        "house-latest": (params, call) =>
+          call === 0 ? { status: 429, body: "Limit Reach" } : params.page === "0" ? [trade, OLD] : [],
+        "senate-latest": [[OLD_SENATE]],
+      }),
+      clock,
+    });
+
+    const [run] = readdirSync(join(dataLayout(root).fmpRaw, "2026"));
+    const records = readRawRecords(
+      join(dataLayout(root).fmpRaw, "2026", String(run), "house-latest.jsonl.gz"),
+    );
+    const [limited, retried] = records;
+    expect(limited).toMatchObject({ status: 429, body: "Limit Reach", seite: 0 });
+    expect(retried).toMatchObject({ status: 200, seite: 0 });
+    expect(Date.parse(String(retried?.abrufzeit)) - Date.parse(String(limited?.abrufzeit))).toBe(5_000);
+    expect(
+      records.every((r) => r.url === fmpUrl("house-latest", { page: String(r.seite), limit: "250" })),
+    ).toBe(true);
+    expect(filingsIn(root).map((f) => f.link)).toContain(trade.link);
   });
 });

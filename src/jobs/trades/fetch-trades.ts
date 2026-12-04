@@ -1,4 +1,4 @@
-import { TRADE_ENDPOINTS } from "../../shared/fmp.ts";
+import { isoDate, TRADE_ENDPOINTS } from "../../shared/fmp.ts";
 import type { Chamber } from "../../shared/trade-id.ts";
 import type { Clock } from "../clock.ts";
 import type { FmpClient } from "../fmp/client.ts";
@@ -84,10 +84,10 @@ export async function fetchTrades({
     if (seite === 0) firstPage = response.body;
     if (rows.length === 0) {
       reason = "ende der daten";
-      reached = true;
+      reached = seite > 0; // eine leere Seite 0 belegt nicht, dass es keine Trades gibt
       break;
     }
-    if (rows.some((row) => typeof row.disclosureDate === "string" && row.disclosureDate < cutoff)) {
+    if (rows.some((row) => (isoDate.safeParse(row.disclosureDate).data ?? cutoff) < cutoff)) {
       reason = "zeitgrenze erreicht";
       reached = true;
       break;

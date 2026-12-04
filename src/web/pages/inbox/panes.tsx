@@ -22,12 +22,23 @@ function useOpenFiling(render: (filing: PtrFiling, params: PaneParams) => ReactN
   return render(filing, params);
 }
 
-/** Überschrift des Lesebereichs; erhält beim Öffnen eines neuen Inhalts den Fokus. */
+/** Ob schon eine Überschrift des Lesebereichs zu sehen war, seit die Seite geladen wurde. */
+let paneShownBefore = false;
+
+/**
+ * Überschrift des Lesebereichs; erhält beim Öffnen eines neuen Inhalts den Fokus, damit die
+ * Tastatur dort weitermacht, auch wenn der angeklickte Link mit dem alten Inhalt verschwindet.
+ * Nur ein Direktlink beim Laden der Seite lässt den Fokus am Anfang des Dokuments.
+ */
 function PaneHeading({ id, children }: { id: string; children: ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null);
+  const router = useRouter();
   // biome-ignore lint/correctness/useExhaustiveDependencies: Fokus nur, wenn ein anderer Inhalt geöffnet wird.
   useEffect(() => {
-    if (document.activeElement !== document.body) ref.current?.focus({ preventScroll: true });
+    if (paneShownBefore || router.history.location.state.__TSR_index > 0) {
+      ref.current?.focus({ preventScroll: true });
+    }
+    paneShownBefore = true;
   }, [id]);
   return (
     <h2 ref={ref} tabIndex={-1} className="font-bold text-2xl leading-tight tracking-tight">
@@ -62,7 +73,7 @@ export function FilingPane() {
       </p>
 
       <div className="mt-6 overflow-x-auto rounded-lg border border-line bg-surface shadow-card">
-        <table className="w-full border-collapse text-[0.9375rem]">
+        <table className="w-full border-collapse">
           <caption className="sr-only">Trades dieser PTR-Meldung</caption>
           <thead>
             <tr className="border-line border-b bg-surface-muted text-left text-ink-subtle text-sm">

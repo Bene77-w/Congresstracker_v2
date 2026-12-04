@@ -14,7 +14,7 @@ const buttonVariants = cva(
         ghost: "text-accent hover:bg-accent-soft",
       },
       size: {
-        default: "px-3.5 py-1.5 text-[0.90625rem]",
+        default: "px-3.5 py-1.5 text-sm",
         sm: "px-2.5 py-0.5 text-sm",
       },
     },

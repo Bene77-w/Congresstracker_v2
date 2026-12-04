@@ -8,7 +8,6 @@ test("der Posteingang zeigt die PTR-Meldungen nach Meldetag gruppiert", async ({
     "Gemeldet am 01.12.2026",
     "Gemeldet am 24.11.2026",
     "Gemeldet am 20.11.2026",
-    "Gemeldet am 18.12.2024",
   ]);
   await expect(list.getByRole("region", { name: "Gemeldet am 01.12.2026" }).getByRole("link")).toContainText([
     "Erika Muster",
@@ -74,9 +73,16 @@ test("die Liste ist per Tastatur bedienbar", async ({ page }) => {
   const card = page.getByRole("link", { name: /Max Beispiel/ });
   await card.focus();
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByRole("region", { name: "Lesebereich" }).getByRole("heading", { level: 2 }),
-  ).toBeFocused();
+  const heading = page.getByRole("region", { name: "Lesebereich" }).getByRole("heading", { level: 2 });
+  await expect(heading).toBeFocused();
+
+  // Der geklickte Link verschwindet mit dem alten Inhalt; der Fokus geht an den neuen.
+  await page.getByRole("link", { name: "INIT", exact: true }).press("Enter");
+  await expect(heading).toBeFocused();
+  await expect(heading).toContainText("INIT");
+  await page.getByRole("button", { name: "← Zurück" }).press("Enter");
+  await expect(heading).toHaveText("Max Beispiel");
+  await expect(heading).toBeFocused();
 });
 
 test.describe("schmale Ansicht", () => {

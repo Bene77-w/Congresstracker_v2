@@ -1,4 +1,4 @@
-import { TRADE_ENDPOINTS } from "../shared/fmp.ts";
+import { TRADE_ENDPOINTS, TRADES_SINCE } from "../shared/fmp.ts";
 import { dataLayout } from "../shared/paths.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 import { appendJobStatus, type JobRunEntry } from "../storage/job-status.ts";
@@ -10,8 +10,6 @@ import type { FmpTransport } from "./fmp/transport.ts";
 import { fetchTrades } from "./trades/fetch-trades.ts";
 import { rebuildTrades } from "./trades/rebuild-trades.ts";
 
-/** Beginn des Bestands: der 119. Kongress. */
-export const INITIAL_CUTOFF = "2025-01-01";
 const CHAMBERS: readonly Chamber[] = ["house", "senate"];
 
 export interface JobContext {
@@ -36,9 +34,9 @@ export async function runDailyJob({ dataRoot, transport, clock }: JobContext): P
   for (const chamber of CHAMBERS) {
     const initialLoadDone = previous.some(
       ({ protocol }) =>
-        protocol.kammer === chamber && protocol.vollstaendig && protocol.zeitgrenze <= INITIAL_CUTOFF,
+        protocol.kammer === chamber && protocol.vollstaendig && protocol.zeitgrenze <= TRADES_SINCE,
     );
-    const cutoff = initialLoadDone ? oneMonthBefore(isoDay(beginn)) : INITIAL_CUTOFF;
+    const cutoff = initialLoadDone ? oneMonthBefore(isoDay(beginn)) : TRADES_SINCE;
     const protocol = await fetchTrades({
       client,
       clock,

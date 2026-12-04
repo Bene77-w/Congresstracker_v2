@@ -13,9 +13,12 @@ const dateTimeFormat = new Intl.DateTimeFormat("de-DE", {
   timeZone: "Europe/Berlin",
 });
 
-/** Kalenderdatum JJJJ-MM-TT als TT.MM.JJJJ. */
-export const formatDay = (day: string | null) =>
-  day ? dateFormat.format(new Date(`${day}T00:00:00Z`)) : "–";
+/** Kalenderdatum JJJJ-MM-TT als TT.MM.JJJJ; anderen Text (FMP liefert ihn ungeprüft) unverändert. */
+export function formatDay(day: string | null): string {
+  if (!day) return "–";
+  const date = new Date(`${day}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? day : dateFormat.format(date);
+}
 
 /** Zeitpunkt (ISO) in Berliner Zeit. */
 export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(iso));

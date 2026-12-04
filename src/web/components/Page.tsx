@@ -24,7 +24,7 @@ export function Page({ title, children }: PageProps) {
   const heading = usePageHeading(title);
   return (
     <div className="px-5 pt-6 pb-24 lg:px-10 lg:pt-9">
-      <h1 ref={heading} tabIndex={-1} className="mb-4 font-bold text-[1.75rem] leading-tight tracking-tight">
+      <h1 ref={heading} tabIndex={-1} className="mb-4 font-bold text-2xl leading-tight tracking-tight">
         {title}
       </h1>
       {children}
