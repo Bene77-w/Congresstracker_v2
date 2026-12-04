@@ -288,6 +288,8 @@ test("Unit-Dateien sind für systemd gültig", () => {
   });
   const result = spawnSync("systemd-analyze", ["verify", ...files], { encoding: "utf8" });
   if ((result.error as { code?: string } | undefined)?.code === "ENOENT") return; // Host ohne systemd
-  // Unbekannte Schlüssel meldet systemd nur als Warnung, deshalb zählt jede Ausgabe.
-  expect({ code: result.status, err: result.stderr }).toEqual({ code: 0, err: "" });
+  // Unbekannte Schlüssel meldet systemd nur als Warnung, deshalb zählt jede Ausgabe zu unseren Units.
+  // Warnungen zu Units des Hosts (etwa auf dem CI-Runner) gehören nicht dazu.
+  const ours = result.stderr.split("\n").filter((line) => line.includes("congresstracker-joblauf"));
+  expect({ code: result.status, err: ours }).toEqual({ code: 0, err: [] });
 });
