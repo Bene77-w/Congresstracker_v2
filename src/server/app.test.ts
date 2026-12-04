@@ -15,6 +15,7 @@ import type {
 } from "../shared/api.ts";
 import type { ProfileValue } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
+import type { SavedFilter } from "../shared/trade-filter.ts";
 import { appendJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
 import { type AppOptions, createApp } from "./app.ts";
@@ -344,5 +345,64 @@ describe("Abgeordnete und Ausschüsse", () => {
     const sub = (await (await server.request("/api/ausschuesse/119:HSAG15")).json()) as CommitteeDetail;
     expect(sub.parent?.name).toBe("Agriculture");
     expect((await server.request("/api/ausschuesse/119:XXXX")).status).toBe(404);
+  });
+});
+
+describe("Gespeicherte Filter", () => {
+  const A = "aaaaaaaaaaaaaaaa";
+  const B = "bbbbbbbbbbbbbbbb";
+  const send = (server: ReturnType<typeof app>, method: "PUT" | "DELETE", id: string, body?: unknown) =>
+    server.request(`/api/filter/${id}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: body === undefined ? null : JSON.stringify(body),
+    });
+  const list = async (server: ReturnType<typeof app>) =>
+    (await (await server.request("/api/filter")).json()) as SavedFilter[];
+
+  test("legt Filter an, benennt sie um und löscht sie, nach Namen geordnet", async () => {
+    const server = app();
+    expect(await list(server)).toEqual([]);
+
+    const kaeufe = { name: "Käufe im House", filter: { kammer: ["house"], typ: ["Purchase"] } };
+    expect((await send(server, "PUT", A, kaeufe)).status).toBe(204);
+    expect((await send(server, "PUT", A, kaeufe)).status).toBe(204); // Wiederholung legt nichts doppelt an
+    await send(server, "PUT", B, { name: "Alle nach Person", filter: { status: "alle", gruppe: "person" } });
+    expect(await list(server)).toEqual([
+      { id: B, name: "Alle nach Person", filter: { status: "alle", gruppe: "person" } },
+      { id: A, ...kaeufe },
+    ]);
+
+    expect((await send(server, "PUT", A, { ...kaeufe, name: "  Zukäufe  " })).status).toBe(204);
+    expect((await list(server)).map((f) => f.name)).toEqual(["Alle nach Person", "Zukäufe"]);
+
+    expect((await send(server, "DELETE", B)).status).toBe(204);
+    expect(await list(server)).toEqual([{ id: A, ...kaeufe, name: "Zukäufe" }]);
+  });
+
+  test("gelten je user_id und überstehen einen Neustart des Servers", async () => {
+    const dataRoot = newDataRoot();
+    await send(app(dataRoot), "PUT", A, { name: "Senat", filter: { kammer: ["senate"] } });
+
+    expect(await list(app(dataRoot))).toEqual([{ id: A, name: "Senat", filter: { kammer: ["senate"] } }]);
+    expect(await list(app(dataRoot, { userId: "jemand-anderes" }))).toEqual([]);
+  });
+
+  test("weist ungültige IDs, leere Namen, unbekannte Filter und Text statt JSON ab, ohne etwas zu schreiben", async () => {
+    const server = app();
+    const valid = { name: "Senat", filter: { kammer: ["senate"] } };
+    expect((await send(server, "PUT", "keine-hex-id", valid)).status).toBe(400);
+    expect((await send(server, "PUT", A, { ...valid, name: "   " })).status).toBe(400);
+    const unknown = await send(server, "PUT", A, { ...valid, filter: { kammer: ["mond"] } });
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toHaveProperty("fehler");
+    expect((await send(server, "PUT", A, { ...valid, filter: { sonstwas: 1 } })).status).toBe(400);
+    const asText = await server.request(`/api/filter/${A}`, {
+      method: "PUT",
+      headers: { "content-type": "text/plain" },
+      body: JSON.stringify(valid),
+    });
+    expect(asText.status).toBe(415);
+    expect(await list(server)).toEqual([]);
   });
 });

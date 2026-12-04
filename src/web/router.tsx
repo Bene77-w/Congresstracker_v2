@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, notFound, redirect } from "@tanstack/react-router";
 import type { JSX } from "react";
+import { parseTradeFilter } from "../shared/trade-filter.ts";
 import { AppShell } from "./components/AppShell.tsx";
 import { CommitteePage } from "./pages/committees/CommitteePage.tsx";
 import { CommitteesPage } from "./pages/committees/CommitteesPage.tsx";
@@ -8,8 +9,10 @@ import { InboxPage } from "./pages/inbox/InboxPage.tsx";
 import { EmptyInboxPane, FilingPane, TradePane } from "./pages/inbox/panes.tsx";
 import { MemberPage } from "./pages/members/MemberPage.tsx";
 import { MembersPage } from "./pages/members/MembersPage.tsx";
-import { NotFoundPage, SavedFiltersPage, TradesPage } from "./pages/placeholders.tsx";
+import { NotFoundPage } from "./pages/placeholders.tsx";
 import { EmptyProblemPane, ProblemPane, ProblemsPage } from "./pages/problems/ProblemsPage.tsx";
+import { SavedFiltersPage } from "./pages/trades/SavedFiltersPage.tsx";
+import { TradesPage } from "./pages/trades/TradesPage.tsx";
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFoundPage });
 
@@ -46,7 +49,13 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => problemsRoute, path: "/", component: EmptyProblemPane }),
     createRoute({ getParentRoute: () => problemsRoute, path: "$schluessel", component: ProblemPane }),
   ]),
-  page("/trades", TradesPage),
+  // Filterzustand der Trade-Tabelle in den Suchparametern.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/trades",
+    validateSearch: parseTradeFilter,
+    component: TradesPage,
+  }),
   page("/filter", SavedFiltersPage),
   page("/abgeordnete", MembersPage),
   page("/abgeordnete/$bioguide", MemberPage),

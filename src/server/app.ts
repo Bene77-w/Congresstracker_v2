@@ -16,6 +16,7 @@ import {
 } from "../shared/api.ts";
 import { servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
+import { parseTradeFilter, type SavedFilter, tradeFilterSchema } from "../shared/trade-filter.ts";
 import { containerProblems, lastCompleteFetch, readJobStatus } from "../storage/job-status.ts";
 import { createReadCopySource, type ReadCopyLookup } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
@@ -58,6 +59,12 @@ function overdueFetch(last: string | null, now: Date): Problem[] {
     },
   ];
 }
+const savedFilterId = z.string().regex(/^[0-9a-f]{16}$/);
+const savedFilterBody = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  filter: tradeFilterSchema,
+});
+
 const isReadScope = (value: string): value is ReadScope => (READ_SCOPES as readonly string[]).includes(value);
 
 /**
@@ -158,7 +165,17 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     const scope = c.req.param("bereich");
     if (!isReadScope(scope)) return c.json({ fehler: `Unbekannter Bereich: ${scope}` }, 404);
     const prefix = `${scope}:`;
-    return c.json(userData.keys(userId, "gelesen", prefix).map((key) => key.slice(prefix.length)));
+    return c.json(userData.entries(userId, "gelesen", prefix).map(({ key }) => key.slice(prefix.length)));
+  });
+
+  // Gespeicherte Filter: Art „filter“, Schlüssel ist die ID, Wert `{ name, filter }` als JSON.
+  app.get("/api/filter", (c) => {
+    const filters: SavedFilter[] = userData.entries(userId, "filter").map(({ key, value }) => {
+      const { name, filter } = JSON.parse(value) as Omit<SavedFilter, "id">;
+      // Nachsichtig gelesen: Ändert sich der Filterzustand, bleiben ältere Filter nutzbar.
+      return { id: key, name, filter: parseTradeFilter(filter) };
+    });
+    return c.json(filters.sort((a, b) => a.name.localeCompare(b.name, "de")));
   });
 
   // Schreibende Anfragen nur als JSON: Eine fremde Seite kann dann nicht ohne CORS-Vorabfrage schreiben.
@@ -183,6 +200,26 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
       ids.map((id) => `${scope}:${id}`),
       gelesen ? new Date().toISOString() : null,
     );
+    return c.body(null, 204);
+  });
+
+  // Anlegen und Umbenennen: Ein PUT schreibt den ganzen Filter und lässt sich gefahrlos wiederholen.
+  app.put("/api/filter/:id", async (c) => {
+    const id = savedFilterId.safeParse(c.req.param("id"));
+    const body = savedFilterBody.safeParse(await c.req.json().catch(() => null));
+    if (!id.success) return c.json({ fehler: "Erwartet: ID aus 16 Hex-Zeichen" }, 400);
+    if (!body.success)
+      return c.json(
+        { fehler: "Erwartet: { name: Text bis 100 Zeichen, filter: gültiger Filterzustand }" },
+        400,
+      );
+    const { name, filter } = body.data;
+    userData.write(userId, "filter", [id.data], JSON.stringify({ name, filter: parseTradeFilter(filter) }));
+    return c.body(null, 204);
+  });
+
+  app.delete("/api/filter/:id", (c) => {
+    userData.write(userId, "filter", [c.req.param("id")], null);
     return c.body(null, 204);
   });
 

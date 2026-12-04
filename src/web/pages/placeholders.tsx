@@ -1,32 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { EmptyState, Page } from "../components/Page.tsx";
 
-// Leere Seiten des Projektgerüsts (#22). Die folgenden Tickets ersetzen sie durch echte Inhalte.
-
-export function TradesPage() {
-  return (
-    <Page title="Trades">
-      <EmptyState title="Noch keine Trades">
-        Nach dem ersten Abruf stehen hier alle Trades seit 2025 mit Filtern und Gruppierung.
-      </EmptyState>
-    </Page>
-  );
-}
-
-export function SavedFiltersPage() {
-  return (
-    <Page title="Gespeicherte Filter">
-      <EmptyState title="Noch keine gespeicherten Filter">
-        Filter der{" "}
-        <Link to="/trades" className="text-accent underline underline-offset-3">
-          Trade-Tabelle
-        </Link>{" "}
-        lassen sich unter einem Namen speichern und erscheinen dann hier.
-      </EmptyState>
-    </Page>
-  );
-}
-
 export function NotFoundPage() {
   return (
     <Page title="Seite nicht gefunden">

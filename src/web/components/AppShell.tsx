@@ -1,5 +1,6 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { useSavedFilters } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
 import { StatusBar } from "./StatusBar.tsx";
 import { Button } from "./ui/button.tsx";
@@ -58,8 +59,14 @@ export function AppShell() {
         </NavSection>
         <NavSection title="Daten">
           <NavItem to="/meldungen">Meldungen</NavItem>
-          <NavItem to="/trades">Trades</NavItem>
+          <li>
+            {/* Aktiv bei jedem Filterzustand der Tabelle. */}
+            <Link to="/trades" activeOptions={{ includeSearch: false }} className={navLinkClass}>
+              Trades
+            </Link>
+          </li>
           <NavItem to="/filter">Gespeicherte Filter</NavItem>
+          <SavedFilterLinks />
           <NavItem to="/abgeordnete">Abgeordnete</NavItem>
           <NavItem to="/ausschuesse">Ausschüsse</NavItem>
         </NavSection>
@@ -102,7 +109,7 @@ function NavSection({ title, children }: { title: string; children: ReactNode })
   );
 }
 
-type NavTarget = "/meldungen" | "/trades" | "/filter" | "/abgeordnete" | "/ausschuesse";
+type NavTarget = "/meldungen" | "/filter" | "/abgeordnete" | "/ausschuesse";
 
 const navLinkClass =
   "mb-0.5 flex items-center justify-between gap-2 rounded-md px-3 py-2 font-medium text-ink-muted no-underline transition-colors hover:bg-sidebar-hover hover:text-ink data-[status=active]:bg-surface data-[status=active]:font-semibold data-[status=active]:text-accent-strong data-[status=active]:shadow-[inset_3px_0_0_var(--color-accent)]";
@@ -113,6 +120,30 @@ function NavItem({ to, children }: { to: NavTarget; children: ReactNode }) {
       <Link to={to} className={navLinkClass}>
         {children}
       </Link>
+    </li>
+  );
+}
+
+/** Gespeicherte Filter öffnen die Trade-Tabelle mit ihrem Filterzustand. */
+function SavedFilterLinks() {
+  const filters = useSavedFilters();
+  if (!filters.data?.length) return null;
+  return (
+    <li>
+      <ul aria-label="Gespeicherte Filter" className="ml-3 border-line border-l pl-2">
+        {filters.data.map((f) => (
+          <li key={f.id}>
+            <Link
+              to="/trades"
+              search={f.filter}
+              activeOptions={{ exact: true, includeSearch: true }}
+              className={cn(navLinkClass, "py-1.5 text-sm")}
+            >
+              {f.name}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </li>
   );
 }

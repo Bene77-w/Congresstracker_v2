@@ -548,7 +548,7 @@ describe("Daten-Repo", () => {
     const clone = cloneOf(remote);
     expect(readdirSync(clone).filter((name) => name !== ".git")).toEqual(["nutzerdaten", "rohdaten"]);
     const backup = openUserData(join(clone, "nutzerdaten/nutzerdaten.sqlite"));
-    expect(backup.keys("ich", "gelesen", "")).toEqual(["meldung:b", "ptr:a"]);
+    expect(backup.entries("ich", "gelesen").map((e) => e.key)).toEqual(["meldung:b", "ptr:a"]);
   });
 
   test("committet die Sicherung der Nutzerdaten nur, wenn sie sich inhaltlich geändert hat", async () => {

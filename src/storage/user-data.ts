@@ -24,14 +24,16 @@ export function openUserData(file: string) {
     "INSERT INTO nutzerdaten VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET wert = excluded.wert",
   );
   const remove = db.prepare("DELETE FROM nutzerdaten WHERE user_id = ? AND art = ? AND schlüssel = ?");
-  const keys = db.prepare(
-    "SELECT schlüssel AS key FROM nutzerdaten WHERE user_id = ? AND art = ? AND substr(schlüssel, 1, ?) = ? ORDER BY schlüssel",
+  const entries = db.prepare(
+    "SELECT schlüssel AS key, wert AS value FROM nutzerdaten WHERE user_id = ? AND art = ? AND substr(schlüssel, 1, ?) = ? ORDER BY schlüssel",
   );
 
   return {
-    /** Schlüssel einer Art, die mit `prefix` beginnen. */
-    keys(userId: string, kind: UserDataKind, prefix: string): string[] {
-      return keys.all(userId, kind, prefix.length, prefix).map((row) => String(row.key));
+    /** Schlüssel und Werte einer Art, deren Schlüssel mit `prefix` beginnt, nach Schlüssel geordnet. */
+    entries(userId: string, kind: UserDataKind, prefix = ""): { key: string; value: string }[] {
+      return entries
+        .all(userId, kind, prefix.length, prefix)
+        .map((row) => ({ key: String(row.key), value: String(row.value) }));
     },
     /** Setzt `wert` für alle Schlüssel oder entfernt sie (`null`), in einer Transaktion. */
     write(userId: string, kind: UserDataKind, entries: string[], value: string | null): void {

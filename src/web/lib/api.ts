@@ -11,6 +11,7 @@ import type {
   ReadScope,
   SetReadRequest,
 } from "../../shared/api.ts";
+import type { SavedFilter } from "../../shared/trade-filter.ts";
 
 /** Fehler einer API-Anfrage mit der Meldung des Servers. */
 export class ApiRequestError extends Error {}
@@ -111,5 +112,33 @@ export function useSetRead(scope: ReadScope) {
     },
     onError: (_error, _change, context) => queryClient.setQueryData(key, context?.previous),
     onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  });
+}
+
+const filterKey = ["filter"];
+
+/** Gespeicherte Filter der Trade-Tabelle, nach Namen geordnet. */
+export const useSavedFilters = () =>
+  useQuery({ queryKey: filterKey, queryFn: () => request<SavedFilter[]>("/api/filter") });
+
+/** Neue ID für einen gespeicherten Filter (16 Hex-Zeichen, auch ohne sicheren Kontext verfügbar). */
+export const newFilterId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Legt einen Filter an oder benennt ihn um (`PUT` mit dem ganzen Filter). */
+export function useSaveFilter() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: SavedFilter) =>
+      request<void>(`/api/filter/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: filterKey }),
+  });
+}
+
+export function useDeleteFilter() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => request<void>(`/api/filter/${id}`, { method: "DELETE" }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: filterKey }),
   });
 }
