@@ -1,0 +1,19 @@
+# Wöchentlich ein gebündelter PR über alle Ökosysteme; gemergt wird nur mit grüner CI (Pflicht-Checks).
+version: 2
+multi-ecosystem-groups:
+  wochenupdate:
+    schedule:
+      interval: weekly
+updates:
+  - package-ecosystem: npm
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: wochenupdate
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: wochenupdate
+  - package-ecosystem: docker
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: wochenupdate

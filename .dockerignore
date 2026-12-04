@@ -1,0 +1,10 @@
+node_modules
+dist
+test-results
+playwright-report
+.git
+.githooks
+e2e
+docs
+*.md
+src/**/*.test.ts

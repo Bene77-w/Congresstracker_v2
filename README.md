@@ -2,7 +2,21 @@
 
 Neubau des Congress Trade Trackers. Die Architektur und die Konventionen entstehen in der Planung und gelten als einziger Maßstab.
 
-**Stand:** Planung, noch kein Code.
+**Stand:** Umsetzung von Release 1 ([Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/20)).
+
+## Entwicklung
+
+Voraussetzungen: Node 26, `pnpm` 11, [gitleaks](https://github.com/gitleaks/gitleaks) im `PATH` (Pre-commit-Hook und `pnpm check`).
+
+```sh
+pnpm install                 # setzt auch den Pre-commit-Hook (.githooks/)
+pnpm check                   # Biome, tsc, Vitest, gitleaks, dependency-cruiser
+pnpm e2e                     # baut die SPA und prüft sie mit Playwright
+pnpm dev:web                 # Vite-Entwicklungsserver, /api geht an Port 8080
+CT_DATA_ROOT=/tmp/ct CT_USER_ID=ich pnpm start   # Dashboard aus dist/web
+```
+
+Das Image entsteht mit `docker build .`; der Container startet das Dashboard, der Joblauf startet mit `docker run --rm <image> node src/jobs/main.ts`.
 
 **Entschieden (2026-11-28):** Release 1 ist ein Werkzeug nur für den Nutzer selbst, nicht öffentlich. Einziger Datenanbieter ist FMP (Financial Modeling Prep), Tarif Starter, für Trades, Kurse und Sektor/Industry. Rückfall ist der Quiver-Export. Die Planung läuft auf der Karte [Congresstracker v2: Release 1 planen](https://github.com/Bene77-w/Congresstracker_v2/issues/1).
 
