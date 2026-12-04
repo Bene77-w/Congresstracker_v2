@@ -32,6 +32,6 @@ Die Kernfragen in dieser Reihenfolge, weil die späteren von den früheren abhä
 | 4 | **Zweck des Scores** | Auffälligkeit erklärbar markieren oder Rendite vorhersagen. Braucht v2 einen Score oder nur Flags? Nie entschieden. |
 | 5 | **Ausschuss→Industry-Mapping** | Bestehendes Mapping übernehmen und von Hand pflegen (Audit E1) oder den Submapper kompakt neu bauen (`docs/uebernahme/submapper.md`). Dazu: Ist die Abhängigkeit von den Claude-Code-/Codex-CLIs akzeptabel? |
 | 6 | **Signale und Vote-Timing** | Welche Signale v2 baut (O6), ob Vote-Timing neu entsteht oder entfällt (O8). Belastbar erst nach einem Lauf auf sauberen Daten. |
-| 7 | **Qualitätsvertrag** | Grundregeln, Architekturgrenzen und Zeilenbudget für v2. |
+| 7 | **Qualitätsvertrag** | Entschieden: Stack, Prüfskript und Qualitätsgrenze in `AGENTS.md`, kein Zeilenbudget ([Stack und Prüfskript](https://github.com/Bene77-w/Congresstracker_v2/issues/7)). |
 
 Fachregeln aus dem Audit, die voraussichtlich übernommen werden und noch bestätigt werden müssen: ein Committee-Signal ohne Halbtreffer (E2), Vererbung von Elternausschüssen nur an Chair und Ranking Member (E4), Lots statt Duplikate (O3), Optionen und Closed-End-Fonds ausschließen und Ticker zum Handelsdatum auflösen (O9–O12), ein Schreibweg mit Datenvertrag (O14), knappe Doku-Regel (O16).
