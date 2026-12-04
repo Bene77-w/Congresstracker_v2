@@ -27,16 +27,6 @@ export function SavedFiltersPage() {
   );
 }
 
-export function MembersPage() {
-  return (
-    <Page title="Abgeordnete">
-      <EmptyState title="Noch keine Profile">
-        Nach dem ersten Profil-Update stehen hier alle Mitglieder ab dem 119. Kongress.
-      </EmptyState>
-    </Page>
-  );
-}
-
 export function CommitteesPage() {
   return (
     <Page title="Ausschüsse">

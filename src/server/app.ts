@@ -5,11 +5,14 @@ import { Hono } from "hono";
 import { z } from "zod";
 import {
   FETCH_OVERDUE_HOURS,
+  type MemberDetail,
+  type MemberSummary,
   type OperationsStatus,
   type Problem,
   READ_SCOPES,
   type ReadScope,
 } from "../shared/api.ts";
+import { servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { lastCompleteFetch, readJobStatus } from "../storage/job-status.ts";
 import { createReadCopySource, type ReadCopyLookup } from "../storage/read-copy.ts";
@@ -83,6 +86,28 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     const lookup = readCopies.current();
     if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
     return c.json(lookup.readCopy.listPtrFilings());
+  });
+
+  app.get("/api/abgeordnete", (c) => {
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    const today = now().toISOString().slice(0, 10);
+    const members: MemberSummary[] = lookup.readCopy
+      .listMembers()
+      .map((m) => ({ ...m, serving: servingOn(m.profile, today) }));
+    return c.json(members);
+  });
+
+  app.get("/api/abgeordnete/:bioguide", (c) => {
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    const member = lookup.readCopy.member(c.req.param("bioguide"));
+    if (!member) return c.json({ fehler: "Zu dieser BioGuide-ID gibt es kein Profil." }, 404);
+    const detail: MemberDetail = {
+      ...member,
+      serving: servingOn(member.profile, now().toISOString().slice(0, 10)),
+    };
+    return c.json(detail);
   });
 
   // Meldungen aus Job-Status, Lesekopie und Betriebszustand; jede nur einmal, neueste zuerst.

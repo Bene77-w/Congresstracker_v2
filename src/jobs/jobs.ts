@@ -8,6 +8,8 @@ import { type Clock, isoDay, oneMonthBefore } from "./clock.ts";
 import { createFmpClient } from "./fmp/client.ts";
 import { rawFileOf, readProtocols, runDir, writeProtocol } from "./fmp/runs.ts";
 import type { FmpTransport } from "./fmp/transport.ts";
+import { createSourceRepo } from "./profiles/source.ts";
+import { readProfiles, updateProfiles } from "./profiles/update-profiles.ts";
 import { type FetchProtocol, type FetchReason, fetchTrades } from "./trades/fetch-trades.ts";
 import { rebuildTrades } from "./trades/rebuild-trades.ts";
 
@@ -35,6 +37,8 @@ export interface JobContext {
   dataRoot: string;
   transport: FmpTransport;
   clock: Clock;
+  /** Git-Remote von congress-legislators; Tests geben ein lokales Repo vor. */
+  legislators: string;
 }
 
 /**
@@ -51,8 +55,9 @@ export const runDailyJob = (context: JobContext) =>
   });
 
 /**
- * Wochenjob: holt die Trades 365 Tage zurück (nicht vor 2025-01-01). Nur ein vollständiger
- * Wochenabruf entfernt Trades als „nicht mehr geliefert“ (beim Neubau aus den Rohdaten).
+ * Wochenjob: holt die Trades 365 Tage zurück (nicht vor 2025-01-01) und führt das Profil-Update aus.
+ * Nur ein vollständiger Wochenabruf entfernt Trades als „nicht mehr geliefert“ (beim Neubau aus den
+ * Rohdaten).
  */
 export const runWeeklyJob = (context: JobContext) =>
   runTradesJob(context, "woechentlich", (_chamber, _previous, today) => {
@@ -62,7 +67,7 @@ export const runWeeklyJob = (context: JobContext) =>
 
 /**
  * Der Wochenjob ist fällig sonntags (UTC) oder wenn der letzte erfolgreiche Wochenlauf (alle Abrufe
- * vollständig, Lesekopie neu gebaut) mindestens 7 Tage zurückliegt oder fehlt.
+ * vollständig, Profile geholt, Lesekopie neu gebaut) mindestens 7 Tage zurückliegt oder fehlt.
  */
 export function weeklyJobDue(entries: readonly JobRunEntry[], now: Date): boolean {
   if (now.getUTCDay() === 0) return true;
@@ -71,6 +76,7 @@ export function weeklyJobDue(entries: readonly JobRunEntry[], now: Date): boolea
       (e) =>
         e.art === "woechentlich" &&
         e.lesekopie === "neu gebaut" &&
+        !e.profile?.fehler &&
         Object.values(e.abrufe).every((f) => f?.vollstaendig),
     )
     .map((e) => Date.parse(e.ende))
@@ -90,11 +96,12 @@ const DAY_MS = 24 * 60 * 60_000;
 
 /**
  * Gemeinsamer Ablauf von Tages- und Wochenjob: je Kammer abrufen bis zur Zeitgrenze, Protokoll
- * schreiben, danach die Lesekopie aus allen Rohdaten neu bauen und den Job-Status samt Meldungen
- * (unvollständiger Abruf, gescheiterter Neubau) anhängen.
+ * schreiben, wöchentlich die Profile aktualisieren, danach die Lesekopie aus allen Rohdaten und
+ * Profilen neu bauen und den Job-Status samt Meldungen (unvollständiger Abruf, Profil-Update,
+ * gescheiterter Neubau) anhängen.
  */
 async function runTradesJob(
-  { dataRoot, transport, clock }: JobContext,
+  { dataRoot, transport, clock, legislators }: JobContext,
   art: JobKind,
   cutoffFor: (chamber: Chamber, previous: ReturnType<typeof readProtocols>, today: string) => string,
 ): Promise<JobRunEntry> {
@@ -130,10 +137,24 @@ async function runTradesJob(
     lesekopie: "neu gebaut",
     meldungen,
   };
+  if (art === "woechentlich") {
+    const repo = createSourceRepo(layout.legislators, legislators);
+    const { fehler, ...result } = updateProfiles(repo, layout.profiles, {
+      now: clock.now(),
+      laufId: run.laufId,
+    });
+    entry.profile = { quellstaende: result.quellstaende, ...(fehler && { fehler }) };
+    meldungen.push(...result.meldungen);
+  }
   try {
+    const members = readProfiles(layout.profiles).flatMap(({ bioguide, profil }) => {
+      const latest = profil.at(-1);
+      return latest ? [{ bioguide, profile: latest.wert }] : [];
+    });
     publishReadCopy(layout.readCopy, run.laufId, {
       builtAt: clock.now().toISOString(),
-      ...rebuildTrades(layout.fmpRaw),
+      members,
+      ...rebuildTrades(layout.fmpRaw, members),
     });
   } catch (error) {
     entry.lesekopie = "fehlgeschlagen";

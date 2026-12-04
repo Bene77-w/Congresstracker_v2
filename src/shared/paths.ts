@@ -9,6 +9,10 @@ export function dataLayout(root: string) {
     dataRepo: repo,
     /** Rohdaten von FMP, je Abruflauf ein Verzeichnis. */
     fmpRaw: `${repo}/rohdaten/fmp`,
+    /** Profil-JSON je BioGuide-ID und Liste der verarbeiteten Quellstände. */
+    profiles: `${repo}/profile`,
+    /** Lokale Git-Kopie von congress-legislators. */
+    legislators: `${root}/congress-legislators`,
     /** Lesekopien und Verweis auf die aktive. */
     readCopy: `${root}/lesekopie`,
     /** Job-Status als JSON-Zeilen. */

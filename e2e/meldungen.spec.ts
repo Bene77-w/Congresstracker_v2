@@ -13,6 +13,7 @@ test("„Meldungen“ zeigt Probleme der Lieferung wie der Posteingang, gelesen 
     const ungelesen = page.getByRole("region", { name: /Ungelesen/ });
     await expect(ungelesen.getByRole("link")).toHaveText([
       /Neues Feld „erfundenesFeld“ von senate-latest/, // später abgerufen, steht oben
+      /Nicht zugeordnet: Lena Probe/, // Trade ohne Profil
       /Fehlerhafte Zeile von house-latest/,
     ]);
     await expectNoA11yViolations(page);
@@ -29,7 +30,7 @@ test("„Meldungen“ zeigt Probleme der Lieferung wie der Posteingang, gelesen 
         .getByRole("link", { name: /Fehlerhafte Zeile.* gelesen/ }),
     ).toBeVisible();
     await page.reload();
-    await expect(ungelesen.getByRole("link")).toHaveCount(1);
+    await expect(ungelesen.getByRole("link")).toHaveCount(2);
   } finally {
     await dashboard.stop();
   }

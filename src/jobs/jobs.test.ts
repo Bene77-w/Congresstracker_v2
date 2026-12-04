@@ -8,9 +8,43 @@ import { createReadCopySource } from "../storage/read-copy.ts";
 import { readRawRecords } from "./fmp/raw-data.ts";
 import { fmpUrl } from "./fmp/transport.ts";
 import { runDailyJob, runScheduledJobs, runWeeklyJob } from "./jobs.ts";
-import { createFakeFmp, createTestClock, type FakeDeliveries, fakeTrade } from "./testing.ts";
+import { createSourceRepo } from "./profiles/source.ts";
+import { updateProfiles } from "./profiles/update-profiles.ts";
+import {
+  createFakeFmp,
+  createLegislatorsRepo,
+  createTestClock,
+  type FakeDeliveries,
+  fakeLegislator,
+  fakeTrade,
+} from "./testing.ts";
 
-const newRoot = () => mkdtempSync(join(tmpdir(), "ct-job-"));
+/** Profile zu den IDs der erfundenen Trades (`X000001`, `Y000002`). */
+const { url: legislators } = createLegislatorsRepo([
+  {
+    datum: "2026-11-01",
+    current: [
+      fakeLegislator("X000001"),
+      fakeLegislator("Y000002", {
+        name: { first: "Max", last: "Beispiel" },
+        terms: [
+          { type: "sen", start: "2025-01-03", end: "2031-01-03", state: "NY", class: 2, party: "Republican" },
+        ],
+      }),
+    ],
+  },
+]);
+
+/** Eine frische Datenwurzel, deren Daten-Repo schon die Profile enthält. */
+function newRoot() {
+  const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+  const layout = dataLayout(root);
+  updateProfiles(createSourceRepo(layout.legislators, legislators), layout.profiles, {
+    now: new Date("2026-12-01T00:00:00Z"),
+    laufId: "vorbereitung",
+  });
+  return root;
+}
 
 function readCopyIn(dataRoot: string) {
   const lookup = createReadCopySource(dataLayout(dataRoot).readCopy).current();
@@ -30,6 +64,7 @@ describe("Tagesjob", () => {
     const trade = fakeTrade({ comment: "Teilverkauf", capitalGainsOver200USD: "True", symbol: "" });
     await runDailyJob({
       dataRoot: root,
+      legislators,
       transport: createFakeFmp({ "house-latest": [[trade, OLD]], "senate-latest": [[OLD_SENATE]] }),
       clock: createTestClock("2026-12-04T06:00:00Z"),
     });
@@ -39,6 +74,7 @@ describe("Tagesjob", () => {
     expect(filing?.trades[0]).toEqual({
       ...trade,
       chamber: "house",
+      bioguide: "X000001",
       ptrId: filing?.ptrId,
       tradeId: expect.any(String),
     });
@@ -50,6 +86,7 @@ describe("Tagesjob", () => {
     const lot = fakeTrade();
     await runDailyJob({
       dataRoot: root,
+      legislators,
       transport: createFakeFmp({
         "house-latest": [
           [lot, lot],
@@ -72,11 +109,11 @@ describe("Tagesjob", () => {
       "house-latest": [[fakeTrade(), fakeTrade(), OLD]],
       "senate-latest": [[fakeTrade({ senateID: "Y000002" }), OLD_SENATE]],
     };
-    await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock });
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock });
     const first = tradeIdsIn(root);
 
     clock.set("2026-12-05T06:00:00Z");
-    await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock });
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock });
 
     expect(tradeIdsIn(root).sort()).toEqual(first.sort());
     expect(first).toHaveLength(3);
@@ -94,7 +131,12 @@ describe("Tagesjob", () => {
       "senate-latest": [[OLD_SENATE]],
     };
 
-    const first = await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock });
+    const first = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp(deliveries),
+      clock,
+    });
     expect(first.abrufe.house).toEqual({
       vollstaendig: true,
       zeitgrenze: "2025-01-01",
@@ -102,7 +144,12 @@ describe("Tagesjob", () => {
     });
 
     clock.set("2026-12-05T06:00:00Z");
-    const second = await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock });
+    const second = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp(deliveries),
+      clock,
+    });
     expect(second.abrufe.house?.zeitgrenze).toBe("2026-11-05");
     expect(second.abrufe.house?.vollstaendig).toBe(true);
     expect(tradeIdsIn(root)).toHaveLength(2);
@@ -116,6 +163,7 @@ describe("Tagesjob", () => {
 
     const broken = await runDailyJob({
       dataRoot: root,
+      legislators,
       transport: createFakeFmp({
         "house-latest": [[recent], { status: 503, body: "Service Unavailable" }],
         "senate-latest": [[OLD_SENATE]],
@@ -132,6 +180,7 @@ describe("Tagesjob", () => {
     clock.set("2026-12-05T06:00:00Z");
     const resumed = await runDailyJob({
       dataRoot: root,
+      legislators,
       transport: createFakeFmp({ "house-latest": [[recent], [older, OLD]], "senate-latest": [[OLD_SENATE]] }),
       clock,
     });
@@ -149,6 +198,7 @@ describe("Tagesjob", () => {
     const older = fakeTrade({ disclosureDate: "2025-06-01" });
     const entry = await runDailyJob({
       dataRoot: root,
+      legislators,
       transport: createFakeFmp({
         "house-latest": [[fakeTrade({ disclosureDate: "" })], [older, OLD]],
         "senate-latest": [[OLD_SENATE]],
@@ -162,6 +212,7 @@ describe("Tagesjob", () => {
   test("eine leere erste Seite gilt nicht als vollständiger Abruf", async () => {
     const entry = await runDailyJob({
       dataRoot: newRoot(),
+      legislators,
       transport: createFakeFmp({ "house-latest": [[]], "senate-latest": [[OLD_SENATE]] }),
       clock: createTestClock("2026-12-04T06:00:00Z"),
     });
@@ -174,6 +225,7 @@ describe("Tagesjob", () => {
     const clock = createTestClock("2026-12-04T06:00:00Z");
     await runDailyJob({
       dataRoot: root,
+      legislators,
       transport: createFakeFmp({
         "house-latest": (params, call) =>
           call === 0 ? { status: 429, body: "Limit Reach" } : params.page === "0" ? [trade, OLD] : [],
@@ -203,6 +255,7 @@ describe("Prüfung der Lieferungen", () => {
   test("fehlende Seite und unerwartetes Format: Abruf unvollständig, mit Meldung", async () => {
     const entry = await runDailyJob({
       dataRoot: newRoot(),
+      legislators,
       transport: createFakeFmp({
         "house-latest": [[fakeTrade()], { status: 503, body: "Service Unavailable" }],
         "senate-latest": [{ status: 200, body: '[null, "Wartung"]' }],
@@ -225,9 +278,9 @@ describe("Prüfung der Lieferungen", () => {
       "house-latest": [[{ ...plain, neuesFeld: "x" }, fakeTrade({ disclosureDate: "unbekannt" }), OLD]],
       "senate-latest": [[OLD_SENATE]],
     };
-    await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock: c });
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock: c });
     c.set("2026-12-05T06:00:00Z");
-    await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock: c });
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock: c });
 
     expect(tradeIdsIn(root)).toEqual([tradeId("house", plain as { link: string }, 1)]);
     const problems = readCopyIn(root).listProblems();
@@ -252,6 +305,7 @@ describe("Prüfung der Lieferungen", () => {
     ];
     const entry = await runDailyJob({
       dataRoot: root,
+      legislators,
       transport: createFakeFmp({
         "house-latest": (params, call) => (call < 2 ? before : after)[Number(params.page)] ?? [],
         "senate-latest": [[OLD_SENATE]],
@@ -267,6 +321,7 @@ describe("Prüfung der Lieferungen", () => {
     const root = newRoot();
     const entry = await runDailyJob({
       dataRoot: root,
+      legislators,
       transport: createFakeFmp({
         "house-latest": (params) => (params.page === "0" ? [fakeTrade()] : [OLD]),
         "senate-latest": [[OLD_SENATE]],
@@ -283,6 +338,7 @@ describe("Prüfung der Lieferungen", () => {
     const recent = fakeTrade({ disclosureDate: "2026-06-01" });
     const entry = await runDailyJob({
       dataRoot: newRoot(),
+      legislators,
       transport: createFakeFmp({ "house-latest": () => [recent], "senate-latest": [[OLD_SENATE]] }),
       clock: clock(),
     });
@@ -299,12 +355,17 @@ describe("Prüfung der Lieferungen", () => {
     const c = clock();
     const trade = fakeTrade();
     const deliveries: FakeDeliveries = { "house-latest": [[trade, OLD]], "senate-latest": [[OLD_SENATE]] };
-    await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock: c });
+    await runDailyJob({ dataRoot: root, legislators, transport: createFakeFmp(deliveries), clock: c });
 
     c.set("2026-12-05T06:00:00Z");
     // Der Neubau dieses Laufs kann seine Datei nicht anlegen.
     mkdirSync(join(dataLayout(root).readCopy, "lesekopie-2026-12-05T06-00-00.000Z-taeglich.sqlite.tmp"));
-    const entry = await runDailyJob({ dataRoot: root, transport: createFakeFmp(deliveries), clock: c });
+    const entry = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp(deliveries),
+      clock: c,
+    });
 
     expect(entry.lesekopie).toBe("fehlgeschlagen");
     expect(entry.meldungen.map((m) => m.titel)).toEqual(["Neubau der Lesekopie gescheitert"]);
@@ -324,14 +385,14 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
   async function afterDailyRun() {
     const root = newRoot();
     const clock = createTestClock("2026-12-04T06:00:00Z");
-    await runDailyJob({ dataRoot: root, transport: deliver(a, b), clock });
+    await runDailyJob({ dataRoot: root, legislators, transport: deliver(a, b), clock });
     clock.set("2026-12-06T06:00:00Z");
     return { root, clock };
   }
 
   test("ein Trade, der im vollständigen Wochenabruf fehlt, verschwindet mit Meldung und kommt mit der nächsten Lieferung zurück", async () => {
     const { root, clock } = await afterDailyRun();
-    const weekly = await runWeeklyJob({ dataRoot: root, transport: deliver(a), clock });
+    const weekly = await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a), clock });
     expect(weekly.abrufe.house).toMatchObject({ vollstaendig: true, zeitgrenze: "2025-12-06" });
     expect(symbolsIn(root)).toEqual(["AAA"]);
     expect(
@@ -341,7 +402,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     ).toEqual(["Nicht mehr geliefert: BBB von Erika Muster"]);
 
     clock.set("2026-12-07T06:00:00Z");
-    await runDailyJob({ dataRoot: root, transport: deliver(a, b), clock });
+    await runDailyJob({ dataRoot: root, legislators, transport: deliver(a, b), clock });
     expect(symbolsIn(root)).toEqual(["AAA", "BBB"]);
     expect(readCopyIn(root).listProblems()).toEqual([]);
   });
@@ -350,6 +411,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     const { root, clock } = await afterDailyRun();
     const weekly = await runWeeklyJob({
       dataRoot: root,
+      legislators,
       transport: createFakeFmp({
         "house-latest": [[a], { status: 503, body: "Service Unavailable" }],
         "senate-latest": [[OLD_SENATE]],
@@ -363,11 +425,16 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
   test("fehlerhafte Zeilen im Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren link alle", async () => {
     const { root, clock } = await afterDailyRun();
     const badSamePtr = { ...b, symbol: "BBB", disclosureDate: "kaputt" };
-    await runWeeklyJob({ dataRoot: root, transport: deliver(badSamePtr), clock });
+    await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(badSamePtr), clock });
     expect(symbolsIn(root)).toEqual(["BBB"]); // AAA fehlt ungeschützt, BBB schützt die fehlerhafte Zeile
 
     const other = await afterDailyRun();
-    await runWeeklyJob({ dataRoot: other.root, transport: deliver({ ...a, link: "" }), clock: other.clock });
+    await runWeeklyJob({
+      dataRoot: other.root,
+      legislators,
+      transport: deliver({ ...a, link: "" }),
+      clock: other.clock,
+    });
     expect(symbolsIn(other.root)).toEqual(["AAA", "BBB"]);
   });
 
@@ -376,15 +443,15 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     const clock = createTestClock("2026-12-04T06:00:00Z");
     const early = fakeTrade({ symbol: "ALT", disclosureDate: "2025-03-01" }); // vor dem Wochenzeitraum
     const corrected = fakeTrade({ symbol: "KOR", disclosureDate: "2025-12-10" });
-    await runDailyJob({ dataRoot: root, transport: deliver(a, corrected, early), clock });
+    await runDailyJob({ dataRoot: root, legislators, transport: deliver(a, corrected, early), clock });
 
     // FMP korrigiert den Betrag: neuer Trade, der alte fehlt im Wochenabruf.
     const fixed = { ...corrected, amount: "$15,001 - $50,000" };
     clock.set("2026-12-06T06:00:00Z");
-    await runWeeklyJob({ dataRoot: root, transport: deliver(a, fixed), clock });
+    await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, fixed), clock });
     // Eine Woche später liegt sein Meldedatum vor der Zeitgrenze des Wochenabrufs.
     clock.set("2026-12-13T06:00:00Z");
-    await runWeeklyJob({ dataRoot: root, transport: deliver(a, fixed), clock });
+    await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, fixed), clock });
 
     const trades = filingsIn(root).flatMap((f) => f.trades);
     expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
@@ -399,7 +466,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
   test("eine geänderte Zeile ist ein neuer Trade, der alte gilt als nicht mehr geliefert", async () => {
     const { root, clock } = await afterDailyRun();
     const changed = { ...b, amount: "$15,001 - $50,000" };
-    await runWeeklyJob({ dataRoot: root, transport: deliver(a, changed), clock });
+    await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, changed), clock });
 
     const trades = filingsIn(root).flatMap((f) => f.trades);
     expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
@@ -417,7 +484,9 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     const root = newRoot();
     const clock = createTestClock("2026-12-06T06:00:00Z"); // Sonntag
     const run = async () =>
-      (await runScheduledJobs({ dataRoot: root, transport: deliver(a), clock })).map((e) => e.art);
+      (await runScheduledJobs({ dataRoot: root, legislators, transport: deliver(a), clock })).map(
+        (e) => e.art,
+      );
 
     expect(await run()).toEqual(["taeglich", "woechentlich"]);
     clock.set("2026-12-07T06:00:00Z");

@@ -41,3 +41,26 @@ export function tradeDirection(type: string | null): "buy" | "sell" | "other" {
 }
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+type Seat = { type: "rep" | "sen"; state: string; district?: number | undefined };
+
+/** Kammer einer Amtszeit. */
+export const termChamber = (term: Seat) => (term.type === "sen" ? "Senate" : "House");
+
+/** Wahlkreis: Staat und Distrikt im House (`CA-3`, ein Sitz für den ganzen Staat `AK-AL`), im Senate der Staat. */
+export const seatLabel = (term: Seat) =>
+  term.type === "sen" ? term.state : `${term.state}-${term.district ? term.district : "AL"}`;
+
+/** Links zu Bioguide und congress.gov. */
+export function memberLinks(bioguide: string, name: string) {
+  const slug = name
+    .normalize("NFD")
+    .replace(/[^\p{L}\p{N} -]/gu, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+  return {
+    bioguide: `https://bioguide.congress.gov/search/bio/${bioguide}`,
+    congressGov: `https://www.congress.gov/member/${slug}/${bioguide}`,
+  };
+}

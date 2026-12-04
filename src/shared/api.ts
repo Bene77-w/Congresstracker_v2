@@ -1,12 +1,17 @@
 // Verträge der JSON-API zwischen Server und SPA.
+import type { ProfileValue } from "./legislators.ts";
 import type { Chamber, TradeField } from "./trade-id.ts";
 
-/** Ein Trade der Lesekopie: IDs, Kammer und die Felder der festen Feldliste unverändert. */
+/**
+ * Ein Trade der Lesekopie: IDs, Kammer und die Felder der festen Feldliste unverändert, dazu die
+ * BioGuide-ID des Profils, dem er zugeordnet ist (`null`: „nicht zugeordnet“).
+ */
 export type Trade = {
   tradeId: string;
   ptrId: string;
   chamber: Chamber;
   link: string;
+  bioguide: string | null;
 } & { [K in TradeField]: string | null };
 
 /** Eine PTR-Meldung mit ihren Trades. */
@@ -14,6 +19,8 @@ export interface PtrFiling {
   ptrId: string;
   link: string;
   chamber: Chamber;
+  /** Profil der Person, `null`: nicht zugeordnet. */
+  bioguide: string | null;
   /** Meldetag (spätestes `disclosureDate` ihrer Trades). */
   disclosureDate: string;
   senateID: string | null;
@@ -21,6 +28,25 @@ export interface PtrFiling {
   lastName: string | null;
   office: string | null;
   district: string | null;
+  trades: Trade[];
+}
+
+/** Ein Mitglied ab dem 119. Kongress mit dem jüngsten Stand seines Profils. */
+export interface Member {
+  bioguide: string;
+  profile: ProfileValue;
+}
+
+/** Zeile der Seite „Abgeordnete“. */
+export interface MemberSummary extends Member {
+  /** Heute im Amt. */
+  serving: boolean;
+  tradeCount: number;
+}
+
+/** Profilseite: Steckbrief und alle Trades der Person, neueste zuerst. */
+export interface MemberDetail extends Member {
+  serving: boolean;
   trades: Trade[];
 }
 

@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
-import type { OperationsStatus, Problem, PtrFiling, Trade } from "../shared/api.ts";
+import type {
+  MemberDetail,
+  MemberSummary,
+  OperationsStatus,
+  Problem,
+  PtrFiling,
+  Trade,
+} from "../shared/api.ts";
+import type { ProfileValue } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { appendJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
@@ -119,6 +127,7 @@ describe("Meldungen", () => {
     appendJobStatus(dataLayout(dataRoot).jobStatus, run("2", [problem("neubau:2", "2026-12-03T06:00:00Z")]));
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-03T06:00:00Z",
+      members: [],
       trades: [],
       problems: [problem("neues-feld:x", "2026-12-02T06:00:00Z")],
     });
@@ -151,6 +160,7 @@ describe("PTR-Meldungen", () => {
     } as Trade;
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
+      members: [],
       trades: [trade],
       problems: [],
     });
@@ -212,5 +222,55 @@ describe("PTR-Meldungen", () => {
       expect((await server.request("/api/gelesen/sonstwas")).status).toBe(404);
       expect(await readIds(server)).toEqual([]);
     });
+  });
+});
+
+describe("Abgeordnete", () => {
+  const profile = (last: string, end: string): ProfileValue => ({
+    name: { first: "Erika", last },
+    terms: [{ type: "rep", start: "2025-01-03", end, state: "CA", district: 1, party: "Democrat" }],
+  });
+  const trade = (tradeId: string, bioguide: string | null, disclosureDate: string) =>
+    ({
+      tradeId,
+      ptrId: tradeId,
+      chamber: "house",
+      link: `https://example.org/${tradeId}.pdf`,
+      bioguide,
+      disclosureDate,
+    }) as Trade;
+
+  function withMembers() {
+    const dataRoot = newDataRoot();
+    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
+      builtAt: "2026-12-04T06:05:00Z",
+      members: [
+        { bioguide: "X000001", profile: profile("Muster", "2027-01-03") },
+        { bioguide: "Y000002", profile: profile("Ausgeschieden", "2025-06-30") },
+      ],
+      trades: [
+        trade("t1", "X000001", "2026-11-01"),
+        trade("t2", "X000001", "2026-11-20"),
+        trade("t3", null, "2026-11-21"),
+      ],
+      problems: [],
+    });
+    return app(dataRoot);
+  }
+
+  test("listet alle Mitglieder mit Amtsstatus und Zahl der Trades, auch ausgeschiedene ohne Trades", async () => {
+    const members = (await (await withMembers().request("/api/abgeordnete")).json()) as MemberSummary[];
+    expect(members.map((m) => [m.bioguide, m.serving, m.tradeCount])).toEqual([
+      ["X000001", true, 2],
+      ["Y000002", false, 0],
+    ]);
+  });
+
+  test("liefert ein Profil mit seinen Trades, neueste zuerst; unbekannte ID ergibt 404", async () => {
+    const server = withMembers();
+    const detail = (await (await server.request("/api/abgeordnete/X000001")).json()) as MemberDetail;
+    expect(detail.profile.name.last).toBe("Muster");
+    expect(detail.trades.map((t) => t.tradeId)).toEqual(["t2", "t1"]);
+    expect((await server.request("/api/abgeordnete/Z000003")).status).toBe(404);
   });
 });

@@ -1,4 +1,10 @@
-// Test-Adapter für die Test-Seams FMP-Transport und Uhr. Nur von Tests und E2E-Testdaten genutzt.
+// Test-Adapter für die Test-Seams FMP-Transport und Uhr sowie ein erzeugtes Test-Repo von
+// congress-legislators. Nur von Tests und E2E-Testdaten genutzt.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { dump } from "js-yaml";
 import type { Clock } from "./clock.ts";
 import type { FmpResponse, FmpTransport } from "./fmp/transport.ts";
 
@@ -69,4 +75,53 @@ export function fakeTrade(overrides: Record<string, unknown> = {}): Record<strin
     senateID: "X000001",
     ...overrides,
   };
+}
+
+/** Ein erfundenes Mitglied im Format von congress-legislators. */
+export function fakeLegislator(bioguide: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id: { bioguide, govtrack: 400001 },
+    name: { first: "Erika", last: "Muster", official_full: "Erika Muster" },
+    bio: { birthday: "1970-01-01", gender: "F" },
+    terms: [
+      { type: "rep", start: "2023-01-03", end: "2025-01-03", state: "CA", district: 1, party: "Democrat" },
+      { type: "rep", start: "2025-01-03", end: "2027-01-03", state: "CA", district: 1, party: "Democrat" },
+    ],
+    ...overrides,
+  };
+}
+
+/** Ein Quellstand: Inhalt je Datei als Liste von Einträgen oder als Text (unverändert geschrieben). */
+export interface FakeSourceState {
+  datum: string;
+  current?: unknown[] | string;
+  historical?: unknown[] | string;
+}
+
+/** Ein erzeugtes Git-Repo wie congress-legislators: je Quellstand ein Commit auf `main`. */
+export function createLegislatorsRepo(states: FakeSourceState[] = []) {
+  const dir = mkdtempSync(join(tmpdir(), "ct-legislators-"));
+  const git = (args: string[], env: Record<string, string> = {}) =>
+    execFileSync("git", ["-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.org", ...args], {
+      env: { ...process.env, ...env },
+      stdio: "ignore",
+    });
+  git(["init", "--quiet", "--initial-branch=main"]);
+  const repo = {
+    url: dir,
+    commit({ datum, current = [], historical = [] }: FakeSourceState) {
+      const yaml = (content: unknown[] | string) => (typeof content === "string" ? content : dump(content));
+      writeFileSync(join(dir, "legislators-current.yaml"), yaml(current));
+      writeFileSync(join(dir, "legislators-historical.yaml"), yaml(historical));
+      const at = `${datum}T12:00:00-05:00`;
+      git(["add", "-A"]);
+      git(["commit", "--quiet", "--allow-empty", "-m", `Stand ${datum}`], {
+        GIT_AUTHOR_DATE: at,
+        GIT_COMMITTER_DATE: at,
+      });
+      return repo;
+    },
+  };
+  for (const state of states) repo.commit(state);
+  return repo;
 }

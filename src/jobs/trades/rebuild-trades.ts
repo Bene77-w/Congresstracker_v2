@@ -1,4 +1,4 @@
-import type { Problem, Trade } from "../../shared/api.ts";
+import type { Member, Problem, Trade } from "../../shared/api.ts";
 import { TRADES_SINCE, tradeRowSchema, type ValidTradeRow } from "../../shared/fmp.ts";
 import { type Chamber, hash16, numberTrades, ptrId, TRADE_FIELDS } from "../../shared/trade-id.ts";
 import { readRawRecords } from "../fmp/raw-data.ts";
@@ -16,9 +16,21 @@ import { parseRows } from "./fetch-trades.ts";
  * nach seiner letzten Lieferung, obwohl sein Meldedatum in dessen Zeitraum liegt, bleibt er draußen
  * und wird zum Problem, auch wenn spätere Wochenabrufe sein Meldedatum nicht mehr abdecken.
  * Fehlerhafte Zeilen in diesem Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren `link` alle.
+ *
+ * Zuordnung: Die BioGuide-ID steht im ID-Feld `senateID`, auch frühere IDs eines Profils
+ * (`bioguide_previous`) passen. Ohne passendes Profil ist ein Trade „nicht zugeordnet“; je Person
+ * (ID, ohne ID der Name) entsteht eine Meldung.
  */
-export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Problem[] } {
-  const trades = new Map<string, { trade: Trade; lastSeen: number }>();
+export function rebuildTrades(
+  fmpRaw: string,
+  members: readonly Member[],
+): { trades: Trade[]; problems: Problem[] } {
+  const memberOf = new Map<string, string>();
+  for (const { bioguide, profile } of members) {
+    for (const previous of profile.bioguide_previous ?? []) memberOf.set(previous, bioguide);
+  }
+  for (const { bioguide } of members) memberOf.set(bioguide, bioguide);
+  const trades = new Map<string, { trade: Trade; lastSeen: number; firstSeen: string }>();
   const problems = new Map<string, Problem>();
   const weekly: WeeklyFetch[] = [];
   const report = (problem: Problem) => {
@@ -40,7 +52,7 @@ export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Prob
         continue;
       pages.set(record.seite, record); // bei Wiederholung zählt die letzte Antwort der Seite
     }
-    const rows: ValidTradeRow[] = [];
+    const rows: { row: ValidTradeRow; abrufzeit: string }[] = [];
     for (const [, { body, abrufzeit }] of [...pages].sort(([a], [b]) => a - b)) {
       for (const row of parseRows(body) ?? []) {
         for (const field of Object.keys(row).filter((key) => !known.has(key))) {
@@ -53,7 +65,7 @@ export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Prob
         }
         const parsed = tradeRowSchema.safeParse(row);
         if (parsed.success) {
-          rows.push(parsed.data as ValidTradeRow);
+          rows.push({ row: parsed.data as ValidTradeRow, abrufzeit });
           continue;
         }
         if (typeof row.link === "string" && row.link) bad.links.add(row.link);
@@ -67,11 +79,23 @@ export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Prob
         });
       }
     }
-    for (const { row, tradeId } of numberTrades(chamber, rows)) {
+    for (const [i, { row, tradeId }] of numberTrades(
+      chamber,
+      rows.map((r) => r.row),
+    ).entries()) {
       if (row.disclosureDate < TRADES_SINCE) continue;
       const fields = Object.fromEntries(TRADE_FIELDS[chamber].map((field) => [field, row[field] ?? null]));
-      const trade = { tradeId, ptrId: ptrId(row.link), chamber, link: row.link, ...fields } as Trade;
-      trades.set(tradeId, { trade, lastSeen: index });
+      const bioguide = memberOf.get(row.senateID ?? "") ?? null;
+      const trade = {
+        tradeId,
+        ptrId: ptrId(row.link),
+        chamber,
+        link: row.link,
+        bioguide,
+        ...fields,
+      } as Trade;
+      const firstSeen = trades.get(tradeId)?.firstSeen ?? rows[i]?.abrufzeit ?? "";
+      trades.set(tradeId, { trade, lastSeen: index, firstSeen });
     }
     if (protocol.art === "woechentlich" && protocol.vollstaendig) {
       weekly.push({ chamber, index, from: protocol.zeitgrenze, at: protocol.ende, bad });
@@ -79,7 +103,7 @@ export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Prob
   }
 
   const delivered: Trade[] = [];
-  for (const { trade, lastSeen } of trades.values()) {
+  for (const { trade, lastSeen, firstSeen } of trades.values()) {
     // Der erste vollständige Wochenabruf nach der letzten Lieferung, der ihn hätte liefern müssen.
     const week = weekly.find(
       (w) =>
@@ -89,11 +113,19 @@ export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Prob
         !w.bad.withoutLink &&
         !w.bad.links.has(trade.link),
     );
+    const name = [trade.firstName, trade.lastName].filter(Boolean).join(" ") || trade.office || "unbekannt";
     if (!week) {
       delivered.push(trade);
+      if (trade.bioguide === null) {
+        report({
+          schluessel: `nicht-zugeordnet:${trade.chamber}:${trade.senateID || `ohne-id:${hash16(name)}`}`,
+          zeitpunkt: firstSeen,
+          titel: `Nicht zugeordnet: ${name}`,
+          text: `${trade.senateID ? `Zur ID „${trade.senateID}“ gibt es kein Profil.` : "FMP liefert keine Politiker-ID."} Die Trades von ${name} (${trade.chamber === "house" ? "House" : "Senate"}) werden gespeichert und angezeigt, aber keinem Profil zugeordnet, bis ein Profil mit dieser BioGuide-ID entsteht.\n\nErste PTR-Meldung ${trade.link}`,
+        });
+      }
       continue;
     }
-    const name = [trade.firstName, trade.lastName].filter(Boolean).join(" ") || trade.office || "unbekannt";
     report({
       schluessel: `nicht-mehr-geliefert:${trade.tradeId}`,
       zeitpunkt: week.at,

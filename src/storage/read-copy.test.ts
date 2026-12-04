@@ -7,7 +7,14 @@ import { createReadCopySource, publishReadCopy, READ_COPY_SCHEMA_VERSION } from 
 import { openDatabase } from "./sqlite.ts";
 
 const trade = (tradeId: string, ptrId: string, disclosureDate: string): Trade =>
-  ({ tradeId, ptrId, chamber: "house", link: `https://example.org/${ptrId}.pdf`, disclosureDate }) as Trade;
+  ({
+    tradeId,
+    ptrId,
+    chamber: "house",
+    link: `https://example.org/${ptrId}.pdf`,
+    bioguide: null,
+    disclosureDate,
+  }) as Trade;
 
 describe("Lesekopie", () => {
   test("ohne veröffentlichte Lesekopie meldet die Quelle ‚fehlt‘", () => {
@@ -25,6 +32,7 @@ describe("Lesekopie", () => {
         trade("b", "p2", "2026-11-20"),
         trade("c", "p1", "2026-11-01"),
       ],
+      members: [],
       problems: [],
     });
     const lookup = createReadCopySource(dir).current();
@@ -38,12 +46,13 @@ describe("Lesekopie", () => {
   test("öffnet nach dem Umschalten des Verweises die neue Lesekopie", () => {
     const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
     const source = createReadCopySource(dir);
-    publishReadCopy(dir, "lauf-1", { builtAt: "eins", trades: [], problems: [] });
+    publishReadCopy(dir, "lauf-1", { builtAt: "eins", members: [], trades: [], problems: [] });
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "eins" } });
 
     publishReadCopy(dir, "lauf-2", {
       builtAt: "zwei",
       trades: [trade("a", "p1", "2026-11-01")],
+      members: [],
       problems: [],
     });
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "zwei" } });

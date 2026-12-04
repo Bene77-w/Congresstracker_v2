@@ -18,6 +18,8 @@ export interface JobRunEntry {
   ende: string;
   /** Je Trade-Endpunkt, ob der Abruf vollständig war. */
   abrufe: Partial<Record<Chamber, { vollstaendig: boolean; zeitgrenze: string; grund: string }>>;
+  /** Profil-Update des Wochenjobs: neu verarbeitete Quellstände, Fehler beim Holen der Quelle. */
+  profile?: { quellstaende: number; fehler?: string };
   lesekopie: "neu gebaut" | "fehlgeschlagen";
   fehler?: string;
   /** Probleme dieses Laufs für die Seite „Meldungen“. */

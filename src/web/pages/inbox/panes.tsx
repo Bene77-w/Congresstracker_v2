@@ -9,7 +9,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { usePtrFilings } from "../../lib/api.ts";
 import { chamberLabel, formatDay, personName } from "../../lib/format.ts";
 import type { Folder } from "./folders.ts";
-import { TradeChip } from "./InboxPage.tsx";
+import { TradeChip, UnassignedBadge } from "./InboxPage.tsx";
 
 type PaneParams = { ordner: Folder; ptrId: string; tradeId?: string };
 
@@ -35,6 +35,19 @@ export function FilingPane() {
         PTR-Meldung · {chamberLabel[filing.chamber]}
       </p>
       <PaneHeading id={filing.ptrId}>{personName(filing)}</PaneHeading>
+      <p className="mt-1">
+        {filing.bioguide ? (
+          <Link
+            to="/abgeordnete/$bioguide"
+            params={{ bioguide: filing.bioguide }}
+            className="text-accent underline underline-offset-3"
+          >
+            Profil von {personName(filing)}
+          </Link>
+        ) : (
+          <UnassignedBadge />
+        )}
+      </p>
       <p className="mt-1 text-ink-muted">
         Gemeldet am {formatDay(filing.disclosureDate)}
         {filing.district ? ` · ${filing.district}` : ""} ·{" "}

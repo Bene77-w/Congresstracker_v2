@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   ApiError,
+  MemberDetail,
+  MemberSummary,
   OperationsStatus,
   Problem,
   PtrFiling,
@@ -35,6 +37,22 @@ export const usePtrFilings = () =>
   useQuery({
     queryKey: ["ptr-meldungen"],
     queryFn: () => request<PtrFiling[]>("/api/ptr-meldungen"),
+    staleTime: 60_000,
+  });
+
+/** Alle Mitglieder ab dem 119. Kongress. */
+export const useMembers = () =>
+  useQuery({
+    queryKey: ["abgeordnete"],
+    queryFn: () => request<MemberSummary[]>("/api/abgeordnete"),
+    staleTime: 60_000,
+  });
+
+/** Ein Profil mit seinen Trades. */
+export const useMember = (bioguide: string) =>
+  useQuery({
+    queryKey: ["abgeordnete", bioguide],
+    queryFn: () => request<MemberDetail>(`/api/abgeordnete/${encodeURIComponent(bioguide)}`),
     staleTime: 60_000,
   });
 

@@ -10,6 +10,7 @@ describe("Konfiguration", () => {
       port: 8080,
       webRoot: "dist/web",
       image: { tag: "lokal", sha: "unbekannt" },
+      legislators: "https://github.com/unitedstates/congress-legislators.git",
     });
   });
 

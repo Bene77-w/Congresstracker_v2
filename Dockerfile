@@ -17,6 +17,9 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts
 
 FROM node:26-slim AS runtime
+# git holt congress-legislators für das Profil-Update.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production CT_WEB_ROOT=/app/dist/web CT_DATA_ROOT=/data CT_PORT=8080
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules

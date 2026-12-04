@@ -1,5 +1,6 @@
-// Erfundene FMP-Lieferungen für die E2E-Tests: echte Feldnamen, ausgedachte Personen und Werte.
-import { createFakeFmp, fakeTrade } from "../src/jobs/testing.ts";
+// Erfundene FMP-Lieferungen und Profile für die E2E-Tests: echte Feldnamen, ausgedachte Personen
+// und Werte.
+import { createFakeFmp, createLegislatorsRepo, fakeLegislator, fakeTrade } from "../src/jobs/testing.ts";
 
 const house = (link: string, overrides: Record<string, unknown>) =>
   fakeTrade({ link: `https://example.org/house/ptr/${link}.pdf`, ...overrides });
@@ -79,4 +80,48 @@ export function testFmp() {
     "house-latest": [[...TESTDATEN.musterDezember, ...TESTDATEN.probeNovember, fehlerhaft], [vorher.house]],
     "senate-latest": [[mitNeuemFeld, vorher.senate]],
   });
+}
+
+/**
+ * congress-legislators für die E2E-Tests: Profile zu Erika Muster (House) und Max Beispiel (Senate)
+ * sowie ein ausgeschiedenes Mitglied ohne Trades. Lena Probe hat kein Profil („nicht zugeordnet“).
+ */
+export function testLegislators(): string {
+  return createLegislatorsRepo([
+    {
+      datum: "2026-11-15",
+      current: [
+        fakeLegislator("X000001"),
+        fakeLegislator("Y000002", {
+          name: { first: "Max", last: "Beispiel", official_full: "Max Beispiel" },
+          terms: [
+            {
+              type: "sen",
+              start: "2025-01-03",
+              end: "2031-01-03",
+              state: "NY",
+              class: 2,
+              party: "Republican",
+            },
+          ],
+          leadership_roles: [{ title: "Erfundene Führungsrolle", chamber: "senate", start: "2025-01-03" }],
+        }),
+      ],
+      historical: [
+        fakeLegislator("H000005", {
+          name: { first: "Hanna", last: "Frueher", official_full: "Hanna Frueher" },
+          terms: [
+            {
+              type: "rep",
+              start: "2025-01-03",
+              end: "2025-06-30",
+              state: "TX",
+              district: 4,
+              party: "Republican",
+            },
+          ],
+        }),
+      ],
+    },
+  ]).url;
 }

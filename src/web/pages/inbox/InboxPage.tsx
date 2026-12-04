@@ -133,6 +133,7 @@ function FilingCard({
       <span className="flex flex-wrap items-baseline gap-x-2">
         <span className={isRead ? "font-normal" : "font-bold"}>{personName(filing)}</span>
         <ReadMarker isRead={isRead} />
+        {filing.bioguide === null && <UnassignedBadge />}
         <span className="text-ink-subtle text-sm">
           {chamberLabel[filing.chamber]}
           {filing.district ? ` · ${filing.district}` : ""}
@@ -173,6 +174,15 @@ export function TradeChip({ type, label }: { type: string | null; label: string 
         {direction === "buy" ? "Kauf " : direction === "sell" ? "Verkauf " : ""}
       </span>
       {label.length > 16 ? `${label.slice(0, 15)}…` : label}
+    </span>
+  );
+}
+
+/** Markierung eines Trades ohne zugeordnetes Profil. */
+export function UnassignedBadge() {
+  return (
+    <span className="whitespace-nowrap rounded-sm bg-warn-soft px-2 font-semibold text-sm text-warn">
+      nicht zugeordnet
     </span>
   );
 }

@@ -1,21 +1,26 @@
 // Startet das gebaute Dashboard für die E2E-Tests. Ohne Lesekopie in der Datenwurzel (Standard:
-// eine frische) läuft vorher ein Tagesjob mit erfundenen Lieferungen; mit `CT_DATA_ROOT` startet
+// eine frische) läuft vorher ein Joblauf (Tages- und Wochenjob) mit erfundenen Lieferungen; mit `CT_DATA_ROOT` startet
 // ein Test das Dashboard mehrmals auf derselben Datenwurzel (Neustart). Die Uhr des Servers steht
 // fest (`E2E_NOW`), damit die 168-Stunden-Grenze nicht vom Testtag abhängt.
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
-import { runDailyJob } from "../src/jobs/jobs.ts";
+import { runScheduledJobs } from "../src/jobs/jobs.ts";
 import { createTestClock } from "../src/jobs/testing.ts";
 import { createApp } from "../src/server/app.ts";
 import { readConfig } from "../src/shared/config.ts";
 import { dataLayout } from "../src/shared/paths.ts";
-import { testFmp } from "./testdaten.ts";
+import { testFmp, testLegislators } from "./testdaten.ts";
 
 const dataRoot = process.env.CT_DATA_ROOT ?? mkdtempSync(join(tmpdir(), "ct-e2e-"));
 if (!existsSync(dataLayout(dataRoot).readCopy)) {
-  await runDailyJob({ dataRoot, transport: testFmp(), clock: createTestClock("2026-12-04T06:00:00Z") });
+  await runScheduledJobs({
+    dataRoot,
+    transport: testFmp(),
+    clock: createTestClock("2026-12-04T06:00:00Z"),
+    legislators: testLegislators(),
+  });
 }
 
 const config = readConfig({
