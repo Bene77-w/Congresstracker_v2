@@ -10,7 +10,7 @@ import {
   secProfileRowSchema,
 } from "../../shared/fmp.ts";
 import type { FmpClient } from "../fmp/client.ts";
-import { checkRow, createProblemLog, parseRows } from "../fmp/entry-check.ts";
+import { acceptedRows, checkRow, createProblemLog } from "../fmp/entry-check.ts";
 import { type RawRecord, readRawRecords } from "../fmp/raw-data.ts";
 import { listRuns, type RunDir, rawFileOf } from "../fmp/runs.ts";
 
@@ -50,8 +50,7 @@ export function replayClassifications(fmpRaw: string) {
     fields: ReadonlySet<string>,
     schema: z.ZodType<T>,
   ) {
-    const rows = record.status === 200 ? (parseRows(record.body) ?? []) : [];
-    const checked = rows.map((row) =>
+    const checked = acceptedRows(record, endpoint, log).map((row) =>
       checkRow(row, { endpoint, fields, schema, abrufzeit: record.abrufzeit, log }),
     );
     return checked.find((row) => row !== null) ?? null;

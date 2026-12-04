@@ -2,6 +2,7 @@
 // gespeicherten Filtern; die SPA wendet ihn lokal auf den Gesamtbestand an.
 import { z } from "zod";
 import type { Trade, TradeContext } from "./api.ts";
+import { isoDate } from "./fmp.ts";
 
 /**
  * Ein Trade der Tabelle mit den Angaben aus dem Profil, dem Gelesen-Status seiner PTR-Meldung und
@@ -96,7 +97,7 @@ export function parseTradeFilter(search: Record<string, unknown>): TradeFilter {
 /** Gewählte Werte einer Facette (leer: keine Einschränkung). */
 export const selectedValues = (filter: TradeFilter, key: FacetKey): readonly string[] => filter[key] ?? [];
 
-const isDay = (value: string | null): value is string => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const isDay = (value: string | null): value is string => isoDate.safeParse(value).success;
 
 /** Passt der Trade zum Filter? `skip` lässt eine Facette oder den Status außer Acht (für Zähler). */
 function matches(row: TradeRow, filter: TradeFilter, skip?: FacetKey | "status"): boolean {

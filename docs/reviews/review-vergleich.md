@@ -10,13 +10,13 @@ Je Review-Etappe der [Spec Release 1](https://github.com/Bene77-w/Congresstracke
 
 | | GPT | Sonnet | DeepSeek |
 |---|---|---|---|
-| Befunde gemeldet | 20 | 18 | 15 |
-| bestätigt | 14 | 11 | 11 |
-| verworfen | 6 | 7 | 4 |
-| bestätigt und nur von ihm gefunden | 8 | 4 | 4 |
-| Fehleinstufungen der Schwere | 0 | 2 | 0 |
+| Befunde gemeldet | 42 | 28 | 23 |
+| bestätigt | 31 | 18 | 17 |
+| verworfen | 11 | 10 | 6 |
+| bestätigt und nur von ihm gefunden | 19 | 7 | 4 |
+| Fehleinstufungen der Schwere | 4 | 2 | 1 |
 
-**Fazit bisher:** GPT findet die folgenreichsten Fehler (beide Etappen: stille Falschdaten) und prüft im Browser nach, meldet aber auch am meisten, was nicht hält. Sonnet prüft am plantreuesten und belegt Testlücken durch Mutation, stuft Sicherheitsfragen zu niedrig ein. DeepSeek ist knapp und präzise bei Inkonsistenzen, findet aber keine tiefen Logikfehler mehr allein.
+**Fazit bisher:** GPT findet die meisten und folgenreichsten Fehler (stille Falschdaten in Etappe 1 und 2, elf Alleinfunde in Etappe 3) und prüft im Browser nach. Dafür meldet GPT am meisten, was nicht hält, und stuft seit Etappe 3 zu hoch ein. Sonnet prüft am plantreuesten und belegt Testlücken durch Mutation. DeepSeek ist knapp und präzise bei Widersprüchen zu Decision.md, findet aber seit Etappe 2 nichts mehr allein. Den einzigen Fehler, der den Betrieb ganz verhindert hätte, fanden alle drei.
 
 ## Etappe 1 (nach #23, `72dbe54..fcc9fa5`)
 
@@ -86,3 +86,48 @@ Schwere in Klammern; ✓ = bestätigt, ✗ = verworfen.
 **DeepSeek:** Vier knappe Befunde, die zwei mittleren davon richtig und mit Nachstellung. Eigenes hat DeepSeek diesmal nicht gefunden, die beiden niedrigen Punkte waren Kosmetik ohne Fehler.
 
 **Fazit Etappe 2:** Wieder ergänzen sich die drei: Sieben der zehn bestätigten Befunde fand nur einer, der kritische nur GPT. Nur Nr. 2 fanden alle drei. Ohne GPT wäre ein Fall stiller Falschdaten durchgegangen, ohne Sonnet die Testlücke, die ihn hätte zeigen können.
+
+## Etappe 3 (nach #29, `eff0e3d..8a7afd2`: #27, #35, #28, #36, #32, #30, #29)
+
+| # | Befund | GPT | Sonnet | DeepSeek | Einordnung |
+|---|---|---|---|---|---|
+| 1 | congress-legislators wird nie geklont, weil `installieren.sh` das Verzeichnis leer anlegt; keine Profile, alle Trades „nicht zugeordnet“ | HOCH | HOCH | HOCH | ✓ HOCH, behoben: Klon an `.git` erkannt, Test legt das Verzeichnis leer an. |
+| 2 | Fehler im Wochenjob nach dem Tagesjob bleibt ohne Eintrag und ohne Meldung (Profil-Update nur bei `fetch` abgesichert, `containerProblems` unterdrückt den Abbruch) | MITTEL | MITTEL | MITTEL | ✓ MITTEL, behoben: Profil-Update fängt jeden Fehler ab, „Joblauf abgebrochen“ bei jedem nicht erklärten Exit-Code, SQLite wartet auf Sperren. |
+| 3 | Daten-API liefert 503, wenn der Tagesjob das neue Schema veröffentlicht und der Wochenjob danach scheitert | HOCH | – | – | ✓ MITTEL, Ursache mit Nr. 2 behoben; ein echter Absturz meldet weiter „Job mit neuem Image gescheitert“. |
+| 4 | Rendite vergleicht verschiedene Zeiträume, wenn der Aktie ein Kurs fehlt | HOCH | – | – | ✓ MITTEL (nur bei Kurslücke), behoben: `^GSPC` von Start- bis Endtag der Aktie, Test ergänzt. |
+| 5 | Korrektur „kein Mitglied“ (Vakanz) ist im Zeitstrahl nicht markiert | HOCH | – | – | ✓ HOCH, behoben: Zeitraum mit `seat = null` und Korrektur; Zählung, Mitgliederlisten und Trades lassen ihn aus. |
+| 6 | `tailscale serve` scheitert ohne Operator-Recht des Nutzers | HOCH | – | – | ✓ MITTEL (sichtbarer Abbruch, ein Befehl behebt ihn), Voraussetzung in der README. |
+| 7 | Kursreihe mischt bereinigte und unbereinigte Kurse nach gescheitertem Vollabruf | MITTEL | – | – | ✗ Setzt voraus, dass FMP genau den abweichenden Tag weglässt; nach einem Split weichen alle Tage im Überlappungsfenster ab. |
+| 8 | Abgebrochenes Profil-Update erzeugt beim Wiederholen falsche Austritte und doppelte Versionen | MITTEL | – | MITTEL | ✓ MITTEL, behoben: Änderungen nicht verzeichneter Quellstände werden verworfen und neu abgespielt; der schrittweise Replay-Test simuliert den Abbruch. |
+| 9 | Profile aus #27 ohne `mitgliedschaften` brechen den Wochenjob | MITTEL | – | – | ✗ #27 lief nie in Betrieb; Release 1 geht als Ganzes live. |
+| 10 | Ersatzhost überschreibt die Sicherung der Nutzerdaten mit einer leeren Datenbank | MITTEL | – | – | ✓ MITTEL (Git-Historie behält die alte), Schritt in der README. |
+| 11 | Zwei gleiche fehlerhafte Korrekturen lassen den Neubau der Lesekopie scheitern | MITTEL | – | – | ✓ MITTEL, behoben: Meldungen mit gleichem Schlüssel einmal (`INSERT OR IGNORE`). |
+| 12 | Korrekturfenster ab vor Kongressbeginn fällt aus der Lesekopie | MITTEL | – | – | ✓ MITTEL, behoben: Zeiträume prüfen auch den Kongressbeginn. |
+| 13 | Antwort ohne Liste von Zeilen bei Kursen (und Klassifikation) wird still verworfen | MITTEL | – | NIEDRIG | ✓ MITTEL (Eintrittsprüfung laut AGENTS.md), behoben: Meldung `unerwartetes-format`. |
+| 14 | Personeneintrag mit unlesbarem `end` umgeht die Eintrittsprüfung | MITTEL | – | – | ✗ Spekulativ, congress-legislators liefert Daten nur in diesem Format. |
+| 15 | Unmögliches Handelsdatum (`2026-02-30`) liegt im Zeitraum und in der Mitgliedschaft | MITTEL | – | MITTEL | ✓ MITTEL (Decision.md #32 schließt Nicht-Daten aus), behoben in Filter und Lesekopie. |
+| 16 | Langes FMP-Feld sprengt die schmale Trade-Seite | MITTEL | – | – | ✓ MITTEL, behoben (Umbruch). |
+| 17 | Fokus fällt beim Zurück auf die erste Seite auf `body` | MITTEL | – | – | ✓ MITTEL, behoben. |
+| 18 | Textalternative des Kurscharts nennt nicht gezeichnete Marker | MITTEL | – | – | ✓ NIEDRIG, behoben. |
+| 19 | Tailnet-Prüfung warnt nicht vor später hinzukommenden Geräten | MITTEL | – | – | ✗ Spekulativ; das Skript prüft den Stand bei der Einrichtung, wie im Ticket verlangt. |
+| 20 | Anhaltender FMP-Ausfall verzögert den Lauf um Tage | MITTEL | – | – | ✗ Die Wartezeiten fallen nur an, solange FMP ausfällt; danach läuft der Abruf normal weiter. |
+| 21 | Klickreihenfolge der Facetten ändert die URL | NIEDRIG | – | – | ✓ NIEDRIG, behoben: Listen sortiert. |
+| 22 | Zweite Biome-Unterdrückung aus #30 nicht im Commit | NIEDRIG | NIEDRIG | – | ✓ NIEDRIG, im Fix-Commit nachgetragen. |
+| 23 | Tickerwechsel gelten ohne Datum, ein neu vergebenes Symbol bekäme fremde Kurse | – | MITTEL | – | ✓ MITTEL, offen bis #37: mit echten `symbol-change`-Daten prüfen (Decision.md). |
+| 24 | Zeitpunkt der Korrektur-Meldungen wandert mit jedem Neubau | – | NIEDRIG | – | ✓ NIEDRIG, für „aufgehoben“ behoben (Aufhebungsdatum); ein fehlerhafter Eintrag hat keinen stabilen Zeitpunkt. |
+| 25 | Zellen der zwei Trade-Tabellen doppelt | – | NIEDRIG | – | ✗ Begründet in Decision.md (#30): Die Trades-Seite gruppiert mit TanStack Table. |
+| 26 | Komponenten importieren aus Seiten | – | NIEDRIG | – | ✗ Struktur ohne Folge. |
+| 27 | Variable `repo` im Wochenjob verdeckt das Daten-Repo | – | NIEDRIG | – | ✓ NIEDRIG, beim Umbau von Nr. 2 umbenannt. |
+| 28 | Test-Bundle (2,8 MB) im Image | – | NIEDRIG | NIEDRIG | ✓ NIEDRIG, `.dockerignore` ergänzt. |
+| 29 | Nachgeholter Lauf beim Boot ohne Reihenfolge und Wiederholung | – | NIEDRIG | – | ✗ Scheitern ist sichtbar; die Probe gehört laut Spec zu #37. |
+| 30 | `CT_USER_DATA_BACKUP` und `CT_LEGISLATORS_REMOTE` erreichen den Container nicht | – | – | MITTEL | ✗ Der Wrapper legt die Pfade über die Mounts fest; ein Ziel außerhalb wäre im Container nicht erreichbar. Die Variablen gelten für direkte Aufrufe des Images. |
+| 31 | `DELETE /api/filter/:id` prüft die ID nicht | – | – | NIEDRIG | ✗ Löscht nur Filter des Nutzers, kein Schaden. |
+
+**GPT:** 22 Befunde, 17 davon bestätigt und elf nur von GPT gefunden, fast alle nachgestellt, im Browser oder mit erfundenen Lieferungen. Drei HOCH waren zu hoch, weil sie nur in Randfällen eintreten. Die fünf verworfenen Befunde setzen Auslöser voraus, die im Betrieb kaum vorkommen.
+
+**Sonnet:** Zehn knappe Befunde mit genauem Ablauf, darunter beide Betriebsfehler (Klon, unsichtbarer Abbruch) samt der Testlücke dahinter. Als einziger sah Sonnet die Tickerwechsel ohne Datum. Drei Strukturpunkte ohne Folge.
+
+**DeepSeek:** Fand Klon, Abbruch und Wiederholung unabhängig und belegte das Handelsdatum treffend mit Decision.md. Nichts allein Gefundenes. Beim Container übersah DeepSeek die Grenze der Mounts, und das stille Kursformat stufte es zu niedrig ein.
+
+**Fazit Etappe 3:** Den Fehler, der den Betrieb ganz verhindert hätte, fanden alle drei, den unsichtbaren Abbruch ebenso. Ohne GPT wären die Vakanz-Markierung, die blockierte Lesekopie und mehrere Fehler in der Oberfläche durchgegangen. Ohne Sonnet hätte niemand die Tickerwechsel ohne Datum gesehen.
+

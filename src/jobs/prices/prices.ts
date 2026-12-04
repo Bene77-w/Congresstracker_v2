@@ -11,7 +11,7 @@ import {
 import { INDEX_SYMBOL, type PricePoint } from "../../shared/prices.ts";
 import type { PriceData } from "../../storage/read-copy.ts";
 import type { FmpClient } from "../fmp/client.ts";
-import { checkRow, createProblemLog, parseRows } from "../fmp/entry-check.ts";
+import { acceptedRows, checkRow, createProblemLog } from "../fmp/entry-check.ts";
 import { type RawRecord, readRawRecords } from "../fmp/raw-data.ts";
 import { listRuns, type RunDir, rawFileOf } from "../fmp/runs.ts";
 
@@ -47,10 +47,8 @@ export function replayPrices(fmpRaw: string) {
     return current;
   };
 
-  const rowsOf = (record: RawRecord) => (record.status === 200 ? parseRows(record.body) : null);
-
   function applySymbolChanges(record: RawRecord) {
-    for (const row of rowsOf(record) ?? []) {
+    for (const row of acceptedRows(record, SYMBOL_CHANGE_ENDPOINT, log)) {
       const change = checkRow(row, {
         endpoint: SYMBOL_CHANGE_ENDPOINT,
         fields: CHANGE_KNOWN,
@@ -69,7 +67,7 @@ export function replayPrices(fmpRaw: string) {
     if (!symbol) return "ohne kurse";
     requested.add(symbol);
     const byDay = new Map<string, number>();
-    for (const row of rowsOf(record) ?? []) {
+    for (const row of acceptedRows(record, PRICE_ENDPOINT, log)) {
       const point = checkRow(row, {
         endpoint: PRICE_ENDPOINT,
         fields: PRICE_KNOWN,

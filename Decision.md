@@ -175,6 +175,8 @@ Hier stehen Entscheidungen, die im Code leicht änderbar sind oder das Ergebnis 
 - **Vakanz aus einer Korrektur** ist ein Zeitraum mit `seat = null` und Korrektur, damit der Zeitstrahl sie markiert. Mitgliederzahlen, Mitgliederlisten und Trades der Ausschuss-Seite lassen solche Zeiträume aus. Zeiträume beginnen frühestens am Kongressbeginn ihres Codes.
 - **Meldungen der Lesekopie** mit gleichem Schlüssel stehen einmal darin (`INSERT OR IGNORE`); doppelte Korrekturen ließen sonst den Neubau scheitern. „Korrektur durch Quelle aufgehoben“ trägt das Aufhebungsdatum als Zeitpunkt.
 - **Facetten** schreiben ihre Werte sortiert in die URL. Lange Felder brechen auf der Trade-Seite um. Der Fokus geht nach jeder Navigation auf die Überschrift, auch beim Zurück auf die erste Seite. Die Textalternative des Kurscharts nennt nur gezeichnete Marker.
+- **Unerwartetes Format bei Kursen und Klassifikation:** Eine 200-Antwort, die keine Liste von Zeilen ist, meldet `unerwartetes-format:<Endpunkt>` (`acceptedRows` in `entry-check.ts`); die Daten bleiben beim letzten Stand.
+- **Unmögliche Kalenderdaten** (etwa `2026-02-30`) liegen in keinem Zeitraum: Der Filter prüft mit `isoDate`, die Lesekopie mit `date()`.
 - **Offen bis #37:** Tickerwechsel gelten ohne Datum. Wird ein Symbol nach einem Wechsel neu vergeben, bekäme ein späterer Trade die Kurse des neuen Symbols. Mit echten `symbol-change`-Daten prüfen, ob das vorkommt.
 
 

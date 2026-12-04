@@ -102,6 +102,9 @@ describe("Filter der Trade-Tabelle", () => {
     expect(
       ids(filterTrades(rows, { status: "alle", datum: "handel", von: "2026-11-02", bis: "2026-11-02" })),
     ).toEqual(["b", "d"]);
+    // Ebenso ein Datum, das es nicht gibt.
+    const impossible = rows.map((r) => ({ ...r, trade: { ...r.trade, transactionDate: "2026-11-31" } }));
+    expect(filterTrades(impossible, { status: "alle", datum: "handel", von: "2026-11-01" })).toEqual([]);
   });
 });
 

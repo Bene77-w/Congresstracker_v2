@@ -805,7 +805,9 @@ describe("Kurse", () => {
         [PRICES]: (params) =>
           params.symbol === "ACME"
             ? [{ ...rows[0], erfundenesFeld: 1 }, { ...rows[1], close: "teuer" }, rows[2] ?? {}]
-            : [],
+            : params.symbol === "^GSPC"
+              ? { status: 200, body: '{"Error Message": "erfunden"}' }
+              : [],
       }),
       clock: createTestClock("2026-12-04T06:00:00Z"),
     });
@@ -815,7 +817,13 @@ describe("Kurse", () => {
       readCopyIn(root)
         .listProblems()
         .map((p) => p.schluessel.replace(/:[0-9a-f]{16}$/, "")),
-    ).toEqual(expect.arrayContaining([`neues-feld:${PRICES}:erfundenesFeld`, `fehlerhafte-zeile:${PRICES}`]));
+    ).toEqual(
+      expect.arrayContaining([
+        `neues-feld:${PRICES}:erfundenesFeld`,
+        `fehlerhafte-zeile:${PRICES}`,
+        `unerwartetes-format:${PRICES}`,
+      ]),
+    );
   });
 });
 

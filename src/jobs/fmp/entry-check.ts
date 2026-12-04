@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { Problem } from "../../shared/api.ts";
 import { hash16 } from "../../shared/trade-id.ts";
+import type { RawRecord } from "./raw-data.ts";
 
 /** Eine Antwort mit Zeilen ist ein JSON-Array von Objekten; sonst `null` (unerwartetes Format). */
 export function parseRows(body: string): Record<string, unknown>[] | null {
@@ -25,6 +26,27 @@ export function createProblemLog() {
 }
 
 export type ProblemLog = ReturnType<typeof createProblemLog>;
+
+/**
+ * Zeilen einer angenommenen Antwort (Status 200), ohne eigenes Protokoll wie bei Kursen und
+ * Klassifikation. Ein anderes Format meldet sie je Endpunkt einmal; die Daten bleiben beim letzten Stand.
+ */
+export function acceptedRows(
+  record: RawRecord,
+  endpoint: string,
+  log: ProblemLog,
+): Record<string, unknown>[] {
+  if (record.status !== 200) return [];
+  const rows = parseRows(record.body);
+  if (!rows)
+    log.report({
+      schluessel: `unerwartetes-format:${endpoint}`,
+      zeitpunkt: record.abrufzeit,
+      titel: `Unerwartetes Format von ${endpoint}`,
+      text: `FMP liefert keine Liste von Zeilen. Die Daten dieses Endpunkts bleiben beim letzten Stand, bis das Format wieder passt.\n\n${record.body.slice(0, 500)}`,
+    });
+  return rows ?? [];
+}
 
 /**
  * Eintrittsprüfung einer FMP-Zeile: Felder außerhalb der festen Feldliste werden je Endpunkt und

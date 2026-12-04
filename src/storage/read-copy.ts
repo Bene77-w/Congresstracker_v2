@@ -257,7 +257,7 @@ const TRADE_ORDER = `"disclosureDate" DESC, "lastName", "firstName", ptr_id, "tr
  * für Ausschuss-Seite, Trade-Seite und die Facette „Ausschuss am Handelsdatum“.
  */
 // Vakanzen aus Korrekturen (`sitz` = 'null') sind keine Mitgliedschaft.
-const ON_TRADE_DATE = `m.bioguide = t.bioguide AND m.sitz <> 'null' AND t."transactionDate" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND t."transactionDate" >= m.von AND t."transactionDate" < m.bis`;
+const ON_TRADE_DATE = `m.bioguide = t.bioguide AND m.sitz <> 'null' AND t."transactionDate" = date(t."transactionDate") AND t."transactionDate" >= m.von AND t."transactionDate" < m.bis`;
 
 function readCopy(db: Database): ReadCopy {
   const allTrades = db.prepare(`SELECT * FROM trades ORDER BY ${TRADE_ORDER}`);
