@@ -11,6 +11,7 @@ import type {
   ReadScope,
   SecurityDetail,
   SetReadRequest,
+  TradeContext,
   TradeDetail,
 } from "../../shared/api.ts";
 import type { SavedFilter } from "../../shared/trade-filter.ts";
@@ -42,6 +43,15 @@ export const usePtrFilings = () =>
   useQuery({
     queryKey: ["ptr-meldungen"],
     queryFn: () => request<PtrFiling[]>("/api/ptr-meldungen"),
+    staleTime: 60_000,
+  });
+
+/** Kontext je Trade (Ausschüsse und Sektor am Handelsdatum, Rendite) für die Trade-Tabelle. */
+export const useTradeContexts = () =>
+  useQuery({
+    queryKey: ["trade-kontext"],
+    queryFn: () => request<TradeContext[]>("/api/trade-kontext"),
+    select: (contexts) => new Map(contexts.map((c) => [c.tradeId, c])),
     staleTime: 60_000,
   });
 

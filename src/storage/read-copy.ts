@@ -11,6 +11,8 @@ import {
 import { join } from "node:path";
 import type {
   Committee,
+  CommitteeMembership,
+  CommitteeSeat,
   Member,
   MembershipRow,
   Problem,
@@ -172,9 +174,7 @@ export interface ReadCopy {
   /** Alle Mitglieder mit der Zahl ihrer Trades. */
   listMembers(): (Member & { tradeCount: number })[];
   /** Ein Mitglied mit seinen Trades (neueste zuerst) und Mitgliedschaften, `null` ohne Profil. */
-  member(
-    bioguide: string,
-  ): (Member & { trades: Trade[]; mitgliedschaften: (MembershipRow & { committee: Committee })[] }) | null;
+  member(bioguide: string): (Member & { trades: Trade[]; mitgliedschaften: CommitteeMembership[] }) | null;
   /** Alle Ausschüsse mit der Zahl ihrer Mitglieder am Tag `day`. */
   listCommittees(day: string): (Committee & { mitglieder: number })[];
   /** Ein Ausschuss mit Unterausschüssen, Mitgliedschaften und den Trades während der Mitgliedschaft. */
@@ -185,6 +185,11 @@ export interface ReadCopy {
     mitglieder: (MembershipRow & { seat: Seat; profile: Member["profile"] })[];
     trades: Trade[];
   } | null;
+  /**
+   * Mitgliedschaften der Person am Handelsdatum (Glossar: Mitgliedschaften zu einem Datum, mit
+   * Korrekturen) für einen Trade oder ohne `tradeId` für alle, nach Ausschuss-Code.
+   */
+  membershipsOnTradeDate(tradeId?: string): (CommitteeSeat & { tradeId: string })[];
   /** Ein Trade und die übrigen Trades seiner PTR-Meldung, `null` wenn es ihn nicht gibt. */
   trade(tradeId: string): { trade: Trade; otherTrades: Trade[] } | null;
   /** Kursreihe eines Symbols nach Tickerwechsel (`symbol` ist das abgerufene), aufsteigend. */
@@ -245,6 +250,15 @@ function metaValue(db: Database, key: string): string | null {
 
 const TRADE_ORDER = `"disclosureDate" DESC, "lastName", "firstName", ptr_id, "transactionDate" DESC, "symbol", trade_id`;
 
+/**
+ * Der Zeitraum `m` der Mitgliedschaft enthält das Handelsdatum des Trades `t`. Die Zeiträume sind die
+ * der Lesefunktion „Mitgliedschaften zu einem Datum“ mit Korrekturen (`membershipPeriods`), die Suche
+ * nach dem Zeitraum, der den Tag enthält, ergibt dieselben Sitze wie `membershipsOn`. Einzige Stelle
+ * für Ausschuss-Seite, Trade-Seite und die Facette „Ausschuss am Handelsdatum“.
+ */
+// Vakanzen aus Korrekturen (`sitz` = 'null') sind keine Mitgliedschaft.
+const ON_TRADE_DATE = `m.bioguide = t.bioguide AND m.sitz <> 'null' AND t."transactionDate" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND t."transactionDate" >= m.von AND t."transactionDate" < m.bis`;
+
 function readCopy(db: Database): ReadCopy {
   const allTrades = db.prepare(`SELECT * FROM trades ORDER BY ${TRADE_ORDER}`);
   const allProblems = db.prepare("SELECT schluessel, zeitpunkt, titel, text FROM meldungen");
@@ -266,8 +280,11 @@ function readCopy(db: Database): ReadCopy {
   );
   // Trades, deren Handelsdatum in einen Zeitraum der Mitgliedschaft fällt.
   const committeeTrades = db.prepare(
-    `SELECT t.* FROM trades t JOIN mitgliedschaften m ON m.bioguide = t.bioguide WHERE m.code = ? AND m.sitz <> 'null' AND t."transactionDate" >= m.von AND t."transactionDate" < m.bis ORDER BY ${TRADE_ORDER}`,
+    `SELECT t.* FROM trades t JOIN mitgliedschaften m ON ${ON_TRADE_DATE} WHERE m.code = ? ORDER BY ${TRADE_ORDER}`,
   );
+  const seatsOnTradeDate = `SELECT t.trade_id, m.*, c.name, c.kammer, c.oberausschuss, c.aktiv FROM trades t JOIN mitgliedschaften m ON ${ON_TRADE_DATE} JOIN ausschuesse c USING (code)`;
+  const allSeatsOnTradeDate = db.prepare(`${seatsOnTradeDate} ORDER BY t.trade_id, m.code`);
+  const tradeSeatsOnTradeDate = db.prepare(`${seatsOnTradeDate} WHERE t.trade_id = ? ORDER BY m.code`);
   const oneTrade = db.prepare("SELECT * FROM trades WHERE trade_id = ?");
   const filingTrades = db.prepare(
     `SELECT * FROM trades WHERE ptr_id = ? AND trade_id <> ? ORDER BY ${TRADE_ORDER}`,
@@ -326,6 +343,15 @@ function readCopy(db: Database): ReadCopy {
         ),
         trades: (committeeTrades.all(code) as Record<string, string | null>[]).map(toTrade),
       };
+    },
+    membershipsOnTradeDate(tradeId) {
+      const rows = tradeId === undefined ? allSeatsOnTradeDate.all() : tradeSeatsOnTradeDate.all(tradeId);
+      return (rows as unknown as (CommitteeRow & { trade_id: string })[]).map((r) => ({
+        tradeId: r.trade_id,
+        ...toMembership(r),
+        seat: JSON.parse(r.sitz) as Seat, // ON_TRADE_DATE schließt Vakanzen aus
+        committee: toCommittee(r),
+      }));
     },
     trade(tradeId) {
       const row = oneTrade.get(tradeId) as Record<string, string | null> | undefined;

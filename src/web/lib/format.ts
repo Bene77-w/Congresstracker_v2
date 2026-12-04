@@ -40,6 +40,11 @@ const pointsFormat = new Intl.NumberFormat("de-DE", {
 /** Rendite als Anteil (0,123) in Prozent: „+12,3 %“; `null` als „–“. */
 export const formatPercent = (value: number | null) => (value === null ? "–" : percentFormat.format(value));
 
+const shareFormat = new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 0 });
+
+/** Anteil (0,25) in Prozent ohne Vorzeichen: „25 %“. */
+export const formatShare = (value: number) => shareFormat.format(value);
+
 /** Differenz zweier Renditen in Prozentpunkten: „+4,1 Pp.“. */
 export const formatPoints = (value: number | null) =>
   value === null ? "–" : `${pointsFormat.format(value * 100)}\u00a0Pp.`;

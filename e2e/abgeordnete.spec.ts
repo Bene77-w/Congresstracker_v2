@@ -25,6 +25,11 @@ test("ein Profil ist per Direktlink erreichbar, mit Trades, Links und Zurück", 
   );
   const trades = page.getByRole("table", { name: "Trades" });
   await expect(trades.getByRole("row")).toHaveCount(4);
+  await expect(page.getByRole("table", { name: "Sektor-Aufteilung" }).getByRole("row")).toHaveText([
+    /Sektor am Handelsdatum.*Trades.*Anteil/,
+    /^Industrials2\s*67\s%$/,
+    /^ohne Angabe1\s*33\s%$/,
+  ]);
   await expectNoA11yViolations(page);
 
   await trades.getByRole("link", { name: "GLBX" }).click();

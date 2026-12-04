@@ -1,15 +1,15 @@
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { type Grouping, groupTrades, type TradeRow } from "../../../shared/trade-filter.ts";
+import { type Grouping, groupTrades, NO_VALUE, type TradeRow } from "../../../shared/trade-filter.ts";
 import { cn } from "../../lib/cn.ts";
-import { chamberLabel, formatDay, plural } from "../../lib/format.ts";
+import { chamberLabel, formatDay, formatPercent, plural } from "../../lib/format.ts";
 import { TradeChip, UnassignedBadge } from "../inbox/InboxPage.tsx";
 
 const features = tableFeatures({});
 const column = createColumnHelper<typeof features, TradeRow>();
 const link = "font-semibold text-accent underline underline-offset-3";
 
-// Spalten der Trade-Tabelle; weitere (etwa Rendite, #34) kommen hier hinzu.
+// Spalten der Trade-Tabelle.
 const columns = column.columns([
   column.accessor((r) => r.trade.disclosureDate, {
     id: "meldedatum",
@@ -54,23 +54,59 @@ const columns = column.columns([
     cell: (info) => formatDay(info.getValue()),
   }),
   column.accessor((r) => r.trade.amount ?? "–", { id: "betrag", header: "Betrag" }),
+  // Rendite bis zum letzten Kurs nach den Regeln der Trade-Seite, als reine Anzeige; leer, wenn keine
+  // berechenbar ist.
+  column.accessor((r) => r.returns?.stock ?? null, {
+    id: "rendite",
+    header: "Rendite",
+    cell: ({ row: { original: r } }) =>
+      r.returns && (
+        <>
+          <span className="whitespace-nowrap tabular-nums">{formatPercent(r.returns.stock)}</span>
+          <span className="block text-ink-muted text-sm">
+            S&amp;P 500{" "}
+            <span className="whitespace-nowrap tabular-nums">{formatPercent(r.returns.index)}</span>
+          </span>
+        </>
+      ),
+  }),
 ]);
 
-const groupLabel = (by: Grouping, { person, trade }: TradeRow) => {
+function groupLabel(
+  by: Grouping,
+  key: string,
+  { person, trade }: TradeRow,
+  committeeLabel: (code: string) => string,
+) {
   if (by === "person") return person;
   if (by === "meldung") return `${person} · Meldung vom ${formatDay(trade.disclosureDate)}`;
-  return [trade.symbol, trade.assetDescription].filter(Boolean).join(" · ") || "ohne Angabe";
-};
+  if (by === "sektor") return key;
+  if (by === "ausschuss") return key === NO_VALUE ? "ohne Ausschuss am Handelsdatum" : committeeLabel(key);
+  return [trade.symbol, trade.assetDescription].filter(Boolean).join(" · ") || NO_VALUE;
+}
 
-const cell = "px-3 py-2 align-top";
+const cell = "px-2 py-2 align-top";
 // Daten und Typ brechen nicht um; der übrige Text darf, damit die Tabelle ab 1280 px ohne Scrollen passt.
 const NO_WRAP = new Set(["meldedatum", "typ", "handelsdatum"]);
 
-/** Die Trade-Tabelle, flach oder je Gruppe ein eigener Abschnitt mit Überschrift. */
-export function TradeTable({ rows, grouping }: { rows: TradeRow[]; grouping: Grouping | undefined }) {
+/**
+ * Die Trade-Tabelle, flach oder je Gruppe ein eigener Abschnitt mit Überschrift. Nach Ausschuss
+ * steht ein Trade in jedem Ausschuss der Person am Handelsdatum.
+ */
+export function TradeTable({
+  rows,
+  grouping,
+  committeeLabel,
+}: {
+  rows: TradeRow[];
+  grouping: Grouping | undefined;
+  committeeLabel: (code: string) => string;
+}) {
   const table = useTable({ features, columns, data: rows, getRowId: (r) => r.trade.tradeId });
   const tableRows = table.getRowModel().rows;
-  const groups = grouping ? groupTrades(tableRows, grouping, (row) => row.original) : [tableRows];
+  const groups = grouping
+    ? groupTrades(tableRows, grouping, (row) => row.original)
+    : [{ key: "", items: tableRows }];
 
   return (
     // `relative`: Unsichtbare Texte (sr-only) in der Tabelle scrollen mit, statt die Seite zu verbreitern.
@@ -91,19 +127,19 @@ export function TradeTable({ rows, grouping }: { rows: TradeRow[]; grouping: Gro
             </tr>
           ))}
         </thead>
-        {groups.map((group) => (
-          <tbody key={group[0]?.id}>
-            {grouping && group[0] && (
+        {groups.map(({ key, items }) => (
+          <tbody key={key}>
+            {grouping && items[0] && (
               <tr className="border-line border-b bg-accent-soft">
                 <th scope="rowgroup" colSpan={columns.length} className={`${cell} text-left font-semibold`}>
-                  {groupLabel(grouping, group[0].original)}
+                  {groupLabel(grouping, key, items[0].original, committeeLabel)}
                   <span className="ml-2 font-normal text-ink-muted text-sm">
-                    {plural(group.length, "Trade", "Trades")}
+                    {plural(items.length, "Trade", "Trades")}
                   </span>
                 </th>
               </tr>
             )}
-            {group.map((row) => (
+            {items.map((row) => (
               <tr key={row.id} className="border-line-subtle border-b last:border-b-0">
                 {row.getAllCells().map((c) => (
                   <td key={c.id} className={cn(cell, NO_WRAP.has(c.column.id) && "whitespace-nowrap")}>

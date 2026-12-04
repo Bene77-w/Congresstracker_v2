@@ -3,11 +3,21 @@ import type { TradeDetail } from "../../../shared/api.ts";
 import { INDEX_SYMBOL, type PricePoint, type ReturnSpan } from "../../../shared/prices.ts";
 import { TRADE_FIELDS, type TradeField } from "../../../shared/trade-id.ts";
 import { ClassificationList } from "../../components/ClassificationList.tsx";
+import { CorrectionNote } from "../../components/CorrectionNote.tsx";
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
 import { PriceChart } from "../../components/PriceChart.tsx";
 import { TradeTable } from "../../components/TradeTable.tsx";
 import { useTrade } from "../../lib/api.ts";
-import { chamberLabel, formatDay, formatPercent, formatPoints, personName } from "../../lib/format.ts";
+import { cn } from "../../lib/cn.ts";
+import {
+  chamberLabel,
+  formatDay,
+  formatPercent,
+  formatPoints,
+  personName,
+  roleLabel,
+  sideLabel,
+} from "../../lib/format.ts";
 import { UnassignedBadge } from "../inbox/InboxPage.tsx";
 import { FILING_COLUMNS } from "../inbox/panes.tsx";
 
@@ -70,6 +80,13 @@ function TradeView({ detail }: { detail: TradeDetail }) {
           Kurs und Rendite
         </h2>
         <Prices detail={detail} />
+      </section>
+
+      <section aria-labelledby="ausschuesse" className={`${card} mt-6 px-5 py-4`}>
+        <h2 id="ausschuesse" className="font-semibold text-lg">
+          Ausschüsse und Rollen am Handelsdatum
+        </h2>
+        <Memberships detail={detail} />
       </section>
 
       {trade.symbol?.trim() && (
@@ -136,6 +153,45 @@ function TradeView({ detail }: { detail: TradeDetail }) {
         </section>
       </div>
     </Page>
+  );
+}
+
+/** Mitgliedschaften der Person am Handelsdatum; ein Unterausschuss steht eingerückt unter seinem Ausschuss. */
+function Memberships({ detail: { trade, mitgliedschaften } }: { detail: TradeDetail }) {
+  if (!trade.bioguide)
+    return (
+      <p className="mt-1 text-ink-muted">Ohne zugeordnetes Profil sind keine Mitgliedschaften bekannt.</p>
+    );
+  if (mitgliedschaften.length === 0)
+    return (
+      <p className="mt-1 text-ink-muted">
+        Am Handelsdatum ({formatDay(trade.transactionDate)}) in keinem Ausschuss.
+      </p>
+    );
+  return (
+    <ul className="mt-2 grid gap-1.5">
+      {mitgliedschaften.map(({ committee, seat, korrektur }) => {
+        const sub = committee.oberausschuss !== null;
+        return (
+          <li key={committee.code} className={cn(sub && "pl-4")}>
+            <Link to="/ausschuesse/$code" params={{ code: committee.code }} className={link}>
+              {committee.name}
+            </Link>
+            <span className="text-ink-muted">
+              {" "}
+              · {roleLabel(seat, sub)}
+              {seat.title ? ` („${seat.title}“)` : ""}, {sideLabel[seat.side]}
+              {seat.rank ? `, Rang ${seat.rank}` : ""}
+            </span>
+            {korrektur && (
+              <span className="ml-2">
+                <CorrectionNote korrektur={korrektur} />
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

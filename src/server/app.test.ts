@@ -13,6 +13,7 @@ import type {
   PtrFiling,
   SecurityDetail,
   Trade,
+  TradeContext,
   TradeDetail,
 } from "../shared/api.ts";
 import type { ProfileValue } from "../shared/legislators.ts";
@@ -361,6 +362,33 @@ describe("Abgeordnete und Ausschüsse", () => {
     expect(sub.parent?.name).toBe("Agriculture");
     expect((await server.request("/api/ausschuesse/119:XXXX")).status).toBe(404);
   });
+
+  test("Ausschuss am Handelsdatum: dieselben korrigierten Zeiträume wie die Ausschuss-Seite, je Trade", async () => {
+    const server = withMembers();
+    const contexts = (await (await server.request("/api/trade-kontext")).json()) as TradeContext[];
+    // t1 fällt in den durch Korrektur k1 festgelegten Zeitraum, t5 liegt nach dem Austritt, t2 hat
+    // kein Handelsdatum und t3 kein Profil.
+    expect(Object.fromEntries(contexts.map((c) => [c.tradeId, c.ausschuesse]))).toEqual({
+      t1: ["119:HSAG"],
+      t2: [],
+      t3: [],
+      t4: ["119:HSAG"],
+      t5: [],
+    });
+
+    const t1 = (await (await server.request("/api/trades/t1")).json()) as TradeDetail;
+    expect(t1.mitgliedschaften).toMatchObject([
+      {
+        code: "119:HSAG",
+        seat: { title: "Chairman" },
+        korrektur: { id: "k1" },
+        committee: { name: "Agriculture" },
+      },
+    ]);
+    expect(((await (await server.request("/api/trades/t5")).json()) as TradeDetail).mitgliedschaften).toEqual(
+      [],
+    );
+  });
 });
 
 describe("Gespeicherte Filter", () => {
@@ -423,7 +451,7 @@ describe("Gespeicherte Filter", () => {
 });
 
 describe("Trade- und Wertpapier-Seite", () => {
-  const base = { ptrId: "p1", chamber: "house", link: "https://example.org/ptr/p1.pdf", bioguide: null };
+  const base = { ptrId: "p1", chamber: "house", link: "https://example.org/ptr/p1.pdf", bioguide: "X000001" };
   const stock = {
     ...base,
     tradeId: "a".repeat(16),
@@ -431,7 +459,7 @@ describe("Trade- und Wertpapier-Seite", () => {
     assetType: "Stock",
     transactionDate: "2026-01-02",
   };
-  const bond = { ...base, tradeId: "b".repeat(16), symbol: "", assetType: "Government Bond" };
+  const bond = { ...base, tradeId: "b".repeat(16), symbol: "", assetType: "Government Bond", bioguide: null };
   const other = { ...base, ptrId: "p2", tradeId: "c".repeat(16), symbol: "ACME" };
   const renamed = {
     ...stock,
@@ -463,7 +491,15 @@ describe("Trade- und Wertpapier-Seite", () => {
     dataRoot = newDataRoot();
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
-      members: [],
+      members: [
+        {
+          bioguide: "X000001",
+          profile: {
+            name: { first: "Erika", last: "Muster" },
+            terms: [{ type: "rep", start: "2025-01-03", end: "2027-01-03", state: "CA", district: 1 }],
+          },
+        },
+      ],
       committees: [],
       memberships: [],
       trades: [stock, bond, other, renamed] as Trade[],
@@ -513,6 +549,35 @@ describe("Trade- und Wertpapier-Seite", () => {
     expect((await detail(other.tradeId)).prices).toMatchObject({ symbol: "ACME", stock: [], returns: null });
     expect((await app(dataRoot).request("/api/trades/ffffffffffffffff")).status).toBe(404);
     expect((await detail(bond.tradeId)).classification).toBeNull();
+  });
+
+  test("Kontext der Trade-Tabelle: Sektor am Handelsdatum und Rendite bis zum letzten Kurs wie auf der Trade-Seite", async () => {
+    const response = await app(dataRoot).request("/api/trade-kontext");
+    const contexts = new Map(((await response.json()) as TradeContext[]).map((c) => [c.tradeId, c]));
+    expect(contexts.get(stock.tradeId)).toEqual({
+      tradeId: stock.tradeId,
+      ausschuesse: [],
+      sektor: "Technology",
+      rendite: (await detail(stock.tradeId)).prices?.returns?.untilLatest,
+    });
+    expect(contexts.get(stock.tradeId)?.rendite).toMatchObject({ endDate: "2026-04-02", stock: 0.5 });
+    // Handel 2026-07-01 nach dem letzten Kurs: Start und Ende am 2026-04-02, für Aktie und ^GSPC.
+    expect(contexts.get(renamed.tradeId)).toMatchObject({
+      sektor: "Industrials",
+      rendite: { endDate: "2026-04-02", stock: 0, index: 0, difference: 0 },
+    });
+    // Ohne Kurse oder bei Anleihen ist keine Rendite berechenbar, ohne Klassifikation kein Sektor.
+    expect(contexts.get(other.tradeId)).toMatchObject({ sektor: null, rendite: null });
+    expect(contexts.get(bond.tradeId)).toMatchObject({ sektor: null, rendite: null });
+  });
+
+  test("das Profil zeigt die Sektor-Aufteilung seiner Trades, ohne Angabe zuletzt", async () => {
+    const member = (await (await app(dataRoot).request("/api/abgeordnete/X000001")).json()) as MemberDetail;
+    expect(member.sektoren).toEqual([
+      { sektor: "Industrials", trades: 1 },
+      { sektor: "Technology", trades: 1 },
+      { sektor: null, trades: 1 },
+    ]);
   });
 
   test("Wertpapier-Seite: Klassifikationsverlauf, Kurse und alle Trades, auch unter dem alten Symbol", async () => {

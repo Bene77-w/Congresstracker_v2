@@ -16,7 +16,16 @@ import {
 } from "../../../shared/trade-filter.ts";
 import { Page, QueryState } from "../../components/Page.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { newFilterId, useMembers, usePtrFilings, useReadIds, useSaveFilter } from "../../lib/api.ts";
+import {
+  newFilterId,
+  useCommittees,
+  useMembers,
+  usePtrFilings,
+  useReadIds,
+  useSaveFilter,
+  useTradeContexts,
+} from "../../lib/api.ts";
+import { cn } from "../../lib/cn.ts";
 import { chamberLabel, personName, plural } from "../../lib/format.ts";
 import { TradeTable } from "./TradeTable.tsx";
 
@@ -25,28 +34,44 @@ export function TradesPage() {
   const filings = usePtrFilings();
   const members = useMembers();
   const read = useReadIds("ptr");
+  const contexts = useTradeContexts();
+  const committees = useCommittees();
   const rows = useMemo(() => {
-    if (!filings.data || !members.data || !read.data) return [];
+    if (!filings.data || !members.data || !read.data || !contexts.data) return [];
     const profiles = new Map(members.data.map((m) => [m.bioguide, m.profile]));
     return filings.data.flatMap((filing) =>
       filing.trades.map((trade): TradeRow => {
         const profile = trade.bioguide ? profiles.get(trade.bioguide) : undefined;
+        const context = contexts.data.get(trade.tradeId);
         return {
           trade,
           person: profile ? memberName(profile) : personName(trade),
           party: profile ? (latestTerm(profile).party ?? "ohne Angabe") : NOT_ASSIGNED,
           unread: !read.data.has(trade.ptrId),
+          committees: context?.ausschuesse ?? [],
+          sector: context?.sektor ?? null,
+          returns: context?.rendite ?? null,
         };
       }),
     );
-  }, [filings.data, members.data, read.data]);
+  }, [filings.data, members.data, read.data, contexts.data]);
+  // Ausschuss-Code → Name; ein Unterausschuss trägt den Namen seines Ausschusses voran.
+  const committeeLabel = useMemo(() => {
+    const byCode = new Map(committees.data?.map((c) => [c.code, c]));
+    return (code: string) => {
+      const committee = byCode.get(code);
+      if (!committee) return code;
+      const parent = committee.oberausschuss ? byCode.get(committee.oberausschuss) : undefined;
+      return parent ? `${parent.name} – ${committee.name}` : committee.name;
+    };
+  }, [committees.data]);
 
   return (
     <Page title="Trades">
       <QueryState
-        queries={[filings, members, read]}
+        queries={[filings, members, read, contexts, committees]}
         label="Trades werden geladen"
-        render={() => <TradeExplorer rows={rows} />}
+        render={() => <TradeExplorer rows={rows} committeeLabel={committeeLabel} />}
       />
     </Page>
   );
@@ -57,13 +82,15 @@ const FACET_LABELS: Record<FacetKey, string> = {
   partei: "Partei",
   typ: "Typ",
   betrag: "Betragsklasse",
+  sektor: "Sektor am Handelsdatum",
+  ausschuss: "Ausschuss am Handelsdatum",
 };
-const valueLabel = (key: FacetKey, value: string) =>
-  key === "kammer" ? chamberLabel[value as keyof typeof chamberLabel] : value;
 
 const GROUPING_LABELS: Record<Grouping, string> = {
   person: "Person",
   wertpapier: "Wertpapier",
+  sektor: "Sektor",
+  ausschuss: "Ausschuss",
   meldung: "PTR-Meldung",
 };
 
@@ -71,11 +98,28 @@ const control = "rounded-md border border-control-line bg-surface px-2.5 py-1 te
 const option =
   "inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-control-line bg-surface px-2.5 py-1 text-sm has-checked:border-accent has-checked:bg-accent-soft";
 
-function TradeExplorer({ rows }: { rows: TradeRow[] }) {
+function TradeExplorer({
+  rows,
+  committeeLabel,
+}: {
+  rows: TradeRow[];
+  committeeLabel: (code: string) => string;
+}) {
   const filter = useSearch({ from: "/trades" });
   const navigate = useNavigate({ from: "/trades" });
   const visible = useMemo(() => filterTrades(rows, filter), [rows, filter]);
   const counts = useMemo(() => facetCounts(rows, filter), [rows, filter]);
+  const valueLabel = (key: FacetKey, value: string) =>
+    key === "kammer"
+      ? chamberLabel[value as keyof typeof chamberLabel]
+      : key === "ausschuss"
+        ? committeeLabel(value)
+        : value;
+  // Ausschüsse nach Namen, damit ein Unterausschuss unter seinem Ausschuss steht.
+  const facetValues = (key: FacetKey) =>
+    key === "ausschuss"
+      ? counts.facets[key].toSorted(([a], [b]) => committeeLabel(a).localeCompare(committeeLabel(b), "en"))
+      : counts.facets[key];
   // Jede Änderung ist ein eigener Eintrag in der Historie, damit Zurück den vorigen Zustand herstellt.
   const update = (change: Partial<TradeFilter>) =>
     navigate({ search: parseTradeFilter({ ...filter, ...change }) });
@@ -105,8 +149,8 @@ function TradeExplorer({ rows }: { rows: TradeRow[] }) {
           ))}
         </Choices>
         {FACET_KEYS.map((key) => (
-          <Choices key={key} legend={FACET_LABELS[key]}>
-            {counts.facets[key].map(([value, n]) => (
+          <Choices key={key} legend={FACET_LABELS[key]} long={key === "ausschuss"}>
+            {facetValues(key).map(([value, n]) => (
               <label key={value} className={option}>
                 <input
                   type="checkbox"
@@ -149,7 +193,7 @@ function TradeExplorer({ rows }: { rows: TradeRow[] }) {
       </div>
 
       {visible.length > 0 ? (
-        <TradeTable rows={visible} grouping={filter.gruppe} />
+        <TradeTable rows={visible} grouping={filter.gruppe} committeeLabel={committeeLabel} />
       ) : (
         <p className="mt-4 rounded-lg border border-line bg-surface p-6 text-ink-muted shadow-card">
           Keine Trades zu diesem Filter.
@@ -176,11 +220,12 @@ function Count({ n }: { n: number }) {
   );
 }
 
-function Choices({ legend, children }: { legend: string; children: ReactNode }) {
+/** Eine Facette; eine lange Werteliste nimmt die ganze Breite und scrollt ab einer festen Höhe. */
+function Choices({ legend, long, children }: { legend: string; long?: boolean; children: ReactNode }) {
   return (
-    <fieldset className="min-w-0">
+    <fieldset className={cn("min-w-0", long && "basis-full")}>
       <legend className="mb-1.5 font-semibold text-ink-subtle text-sm">{legend}</legend>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
+      <div className={cn("flex flex-wrap gap-1.5", long && "max-h-48 overflow-y-auto")}>{children}</div>
     </fieldset>
   );
 }

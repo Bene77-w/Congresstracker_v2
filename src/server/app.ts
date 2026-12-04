@@ -14,15 +14,17 @@ import {
   READ_SCOPES,
   type ReadScope,
   type SecurityDetail,
+  type Trade,
+  type TradeContext,
   type TradeDetail,
 } from "../shared/api.ts";
 import { classificationOn } from "../shared/classification.ts";
 import { servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
-import { INDEX_SYMBOL, noPriceReason, tradeReturns } from "../shared/prices.ts";
+import { INDEX_SYMBOL, noPriceReason, type PricePoint, tradeReturns } from "../shared/prices.ts";
 import { parseTradeFilter, type SavedFilter, tradeFilterSchema } from "../shared/trade-filter.ts";
 import { containerProblems, lastCompleteFetch, readJobStatus } from "../storage/job-status.ts";
-import { createReadCopySource, type ReadCopyLookup } from "../storage/read-copy.ts";
+import { createReadCopySource, type ReadCopy, type ReadCopyLookup } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
 
 export interface AppOptions {
@@ -70,6 +72,81 @@ const savedFilterBody = z.strictObject({
 });
 
 const isReadScope = (value: string): value is ReadScope => (READ_SCOPES as readonly string[]).includes(value);
+
+/** Kurse und Klassifikation je Symbol, wie die Lesekopie sie liefert. */
+type MarketData = Pick<ReadCopy, "prices" | "classification">;
+
+/**
+ * Klassifikation am Handelsdatum, Kurse und Rendite eines Trades: die Regeln der Trade-Seite, die
+ * auch der Kontext der Trade-Tabelle nutzt.
+ */
+function marketFacts(trade: Trade, market: MarketData, index: PricePoint[]) {
+  const reason = noPriceReason(trade);
+  let prices: TradeDetail["prices"] = null;
+  if (!reason) {
+    const stock = market.prices(trade.symbol as string);
+    const returns = tradeReturns(stock.points, index, trade.transactionDate);
+    prices = { symbol: stock.symbol, stock: stock.points, index, returns };
+  }
+  const classification = trade.symbol?.trim()
+    ? classificationOn(market.classification(trade.symbol), trade.transactionDate)
+    : null;
+  return { classification, noPriceReason: reason, prices };
+}
+
+/**
+ * Kontext aller Trades: eine Abfrage für die Mitgliedschaften, Kurse und Klassifikation je Symbol
+ * einmal. Die Lesekopie ändert sich nicht, deshalb wird das Ergebnis je Lesekopie einmal berechnet.
+ */
+const tradeContexts = (() => {
+  const cache = new WeakMap<ReadCopy, Map<string, TradeContext>>();
+  const memo = <T>(load: (symbol: string) => T) => {
+    const loaded = new Map<string, T>();
+    return (symbol: string) => {
+      if (!loaded.has(symbol)) loaded.set(symbol, load(symbol));
+      return loaded.get(symbol) as T;
+    };
+  };
+  return (readCopy: ReadCopy): Map<string, TradeContext> => {
+    const cached = cache.get(readCopy);
+    if (cached) return cached;
+    const market: MarketData = {
+      prices: memo(readCopy.prices),
+      classification: memo(readCopy.classification),
+    };
+    const index = readCopy.prices(INDEX_SYMBOL).points;
+    const committees = Map.groupBy(readCopy.membershipsOnTradeDate(), (m) => m.tradeId);
+    const contexts = new Map<string, TradeContext>();
+    for (const trade of readCopy.listPtrFilings().flatMap((filing) => filing.trades)) {
+      const { classification, prices } = marketFacts(trade, market, index);
+      contexts.set(trade.tradeId, {
+        tradeId: trade.tradeId,
+        ausschuesse: [...new Set(committees.get(trade.tradeId)?.map((m) => m.code))],
+        sektor: classification?.sector || null,
+        rendite: prices?.returns?.untilLatest ?? null,
+      });
+    }
+    cache.set(readCopy, contexts);
+    return contexts;
+  };
+})();
+
+/** Sektor-Aufteilung von Trades nach ihrem Kontext: häufigste zuerst, ohne Angabe zuletzt. */
+function sectorBreakdown(trades: Trade[], contexts: Map<string, TradeContext>): MemberDetail["sektoren"] {
+  const counts = new Map<string | null, number>();
+  for (const { tradeId } of trades) {
+    const sektor = contexts.get(tradeId)?.sektor ?? null;
+    counts.set(sektor, (counts.get(sektor) ?? 0) + 1);
+  }
+  return [...counts]
+    .map(([sektor, n]) => ({ sektor, trades: n }))
+    .sort(
+      (a, b) =>
+        Number(a.sektor === null) - Number(b.sektor === null) ||
+        b.trades - a.trades ||
+        (a.sektor ?? "").localeCompare(b.sektor ?? "", "en"),
+    );
+}
 
 /**
  * Der Dashboard-Server: JSON-API unter `/api` (lesend auf der Lesekopie und dem Job-Status,
@@ -120,6 +197,7 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     const detail: MemberDetail = {
       ...member,
       serving: servingOn(member.profile, today),
+      sektoren: sectorBreakdown(member.trades, tradeContexts(lookup.readCopy)),
       mitgliedschaften: member.mitgliedschaften.map((m) => ({
         ...m,
         aktuell: m.von <= today && today < m.bis,
@@ -150,24 +228,26 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     return c.json(detail);
   });
 
+  // Kontext je Trade für Facetten, Gruppen und Renditespalte der Trade-Tabelle.
+  app.get("/api/trade-kontext", (c) => {
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    return c.json([...tradeContexts(lookup.readCopy).values()]);
+  });
+
   app.get("/api/trades/:tradeId", (c) => {
     const lookup = readCopies.current();
     if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
     const found = lookup.readCopy.trade(c.req.param("tradeId"));
     if (!found) return c.json({ fehler: "Diesen Trade gibt es in der Lesekopie nicht." }, 404);
-    const { trade } = found;
-    const reason = noPriceReason(trade);
-    let prices: TradeDetail["prices"] = null;
-    if (!reason) {
-      const stock = lookup.readCopy.prices(trade.symbol as string);
-      const index = lookup.readCopy.prices(INDEX_SYMBOL).points;
-      const returns = tradeReturns(stock.points, index, trade.transactionDate);
-      prices = { symbol: stock.symbol, stock: stock.points, index, returns };
-    }
-    const classification = trade.symbol?.trim()
-      ? classificationOn(lookup.readCopy.classification(trade.symbol), trade.transactionDate)
-      : null;
-    const detail: TradeDetail = { ...found, classification, noPriceReason: reason, prices };
+    const { readCopy } = lookup;
+    const detail: TradeDetail = {
+      ...found,
+      mitgliedschaften: readCopy
+        .membershipsOnTradeDate(found.trade.tradeId)
+        .map(({ tradeId: _, ...membership }) => membership),
+      ...marketFacts(found.trade, readCopy, readCopy.prices(INDEX_SYMBOL).points),
+    };
     return c.json(detail);
   });
 

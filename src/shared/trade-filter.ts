@@ -1,9 +1,12 @@
 // Filter, Facetten und Gruppierung der Trade-Tabelle. Der Filterzustand steht in der URL und in
 // gespeicherten Filtern; die SPA wendet ihn lokal auf den Gesamtbestand an.
 import { z } from "zod";
-import type { Trade } from "./api.ts";
+import type { Trade, TradeContext } from "./api.ts";
 
-/** Ein Trade der Tabelle mit den Angaben aus dem Profil und dem Gelesen-Status seiner PTR-Meldung. */
+/**
+ * Ein Trade der Tabelle mit den Angaben aus dem Profil, dem Gelesen-Status seiner PTR-Meldung und
+ * seinem Kontext (Ausschüsse und Sektor am Handelsdatum, Rendite).
+ */
 export interface TradeRow {
   trade: Trade;
   /** Name aus dem Profil, ohne Profil aus den FMP-Feldern. */
@@ -12,6 +15,9 @@ export interface TradeRow {
   party: string;
   /** Die PTR-Meldung ist ungelesen („neu“). */
   unread: boolean;
+  committees: TradeContext["ausschuesse"];
+  sector: TradeContext["sektor"];
+  returns: TradeContext["rendite"];
 }
 
 /** Facettenwert der Trades ohne zugeordnetes Profil. */
@@ -19,17 +25,22 @@ export const NOT_ASSIGNED = "nicht zugeordnet";
 /** Facettenwert, wenn FMP ein Feld leer lässt. */
 export const NO_VALUE = "ohne Angabe";
 
-/** Facetten mit Zählern: je Trade genau ein Wert. Weitere Facetten (#34) kommen hier hinzu. */
+/**
+ * Facetten mit Zählern: die Werte eines Trades. Fast alle haben genau einen; beim Ausschuss am
+ * Handelsdatum sind es alle Ausschüsse und Unterausschüsse der Person an diesem Tag, auch keiner.
+ */
 const FACETS = {
-  kammer: (row: TradeRow) => row.trade.chamber,
-  partei: (row: TradeRow) => row.party,
-  typ: (row: TradeRow) => row.trade.type || NO_VALUE,
-  betrag: (row: TradeRow) => row.trade.amount || NO_VALUE,
-};
+  kammer: (row: TradeRow) => [row.trade.chamber],
+  partei: (row: TradeRow) => [row.party],
+  typ: (row: TradeRow) => [row.trade.type || NO_VALUE],
+  betrag: (row: TradeRow) => [row.trade.amount || NO_VALUE],
+  sektor: (row: TradeRow) => [row.sector || NO_VALUE],
+  ausschuss: (row: TradeRow) => row.committees,
+} satisfies Record<string, (row: TradeRow) => readonly string[]>;
 export type FacetKey = keyof typeof FACETS;
 export const FACET_KEYS = Object.keys(FACETS) as FacetKey[];
 
-export const GROUPINGS = ["person", "wertpapier", "meldung"] as const;
+export const GROUPINGS = ["person", "wertpapier", "sektor", "ausschuss", "meldung"] as const;
 export type Grouping = (typeof GROUPINGS)[number];
 
 const values = z.array(z.string().min(1).max(200)).min(1).max(100);
@@ -49,6 +60,9 @@ export const tradeFilterSchema = z.strictObject({
   partei: values.optional(),
   typ: values.optional(),
   betrag: values.optional(),
+  sektor: values.optional(),
+  /** Ausschuss-Codes; ein Trade passt, wenn die Person am Handelsdatum in einem davon saß. */
+  ausschuss: values.optional(),
   /** Zeitraum nach Handelsdatum statt Meldedatum. */
   datum: z.literal("handel").optional(),
   von: z.iso.date().optional(),
@@ -94,7 +108,7 @@ function matches(row: TradeRow, filter: TradeFilter, skip?: FacetKey | "status")
   }
   return FACET_KEYS.every((key) => {
     const selected = selectedValues(filter, key);
-    return key === skip || selected.length === 0 || selected.includes(FACETS[key](row));
+    return key === skip || selected.length === 0 || FACETS[key](row).some((v) => selected.includes(v));
   });
 }
 
@@ -103,11 +117,16 @@ export const filterTrades = (rows: TradeRow[], filter: TradeFilter) =>
 
 const lowerBound = (amount: string) =>
   Number(/\$([\d,]+)/.exec(amount)?.[1]?.replaceAll(",", "") ?? Infinity);
+const lastThen = (last: string) => (a: string, b: string) =>
+  Number(a === last) - Number(b === last) || a.localeCompare(b, "en");
 const FACET_ORDER: Record<FacetKey, (a: string, b: string) => number> = {
   kammer: (a, b) => a.localeCompare(b),
-  partei: (a, b) => Number(a === NOT_ASSIGNED) - Number(b === NOT_ASSIGNED) || a.localeCompare(b, "en"),
-  typ: (a, b) => Number(a === NO_VALUE) - Number(b === NO_VALUE) || a.localeCompare(b, "en"),
+  partei: lastThen(NOT_ASSIGNED),
+  typ: lastThen(NO_VALUE),
   betrag: (a, b) => lowerBound(a) - lowerBound(b) || a.localeCompare(b, "en"),
+  sektor: lastThen(NO_VALUE),
+  // Nach Code: Unterausschüsse stehen direkt unter ihrem Ausschuss.
+  ausschuss: (a, b) => a.localeCompare(b, "en"),
 };
 
 export interface FacetCounts {
@@ -130,28 +149,40 @@ export function facetCounts(rows: TradeRow[], filter: TradeFilter): FacetCounts 
     // Gewählte Werte bleiben sichtbar (und abwählbar), auch wenn der Bestand sie nicht mehr enthält.
     const counts = new Map(selectedValues(filter, key).map((value) => [value, 0]));
     for (const row of rows) {
-      const value = FACETS[key](row);
-      counts.set(value, (counts.get(value) ?? 0) + Number(matches(row, filter, key)));
+      const match = Number(matches(row, filter, key));
+      for (const value of FACETS[key](row)) counts.set(value, (counts.get(value) ?? 0) + match);
     }
     facets[key] = [...counts].sort(([a], [b]) => FACET_ORDER[key](a, b));
   }
   return { status, facets };
 }
 
-const GROUP_KEYS: Record<Grouping, (row: TradeRow) => string> = {
-  person: (row) => row.trade.bioguide ?? `${NOT_ASSIGNED}:${row.person}`,
-  wertpapier: (row) => row.trade.symbol || row.trade.assetDescription || NO_VALUE,
-  meldung: (row) => row.trade.ptrId,
+/** Schlüssel der Gruppen eines Trades; nach Ausschuss steht er in jedem seiner Ausschüsse. */
+const GROUP_KEYS: Record<Grouping, (row: TradeRow) => readonly string[]> = {
+  person: (row) => [row.trade.bioguide ?? `${NOT_ASSIGNED}:${row.person}`],
+  wertpapier: (row) => [row.trade.symbol || row.trade.assetDescription || NO_VALUE],
+  sektor: FACETS.sektor,
+  ausschuss: (row) => (row.committees.length > 0 ? row.committees : [NO_VALUE]),
+  meldung: (row) => [row.trade.ptrId],
 };
 
-/** Gruppen in der Reihenfolge ihres ersten Trades; innerhalb einer Gruppe bleibt die Reihenfolge. */
-export function groupTrades<T>(items: T[], by: Grouping, rowOf: (item: T) => TradeRow): T[][] {
+/**
+ * Gruppen in der Reihenfolge ihres ersten Trades, „ohne Angabe“ zuletzt; innerhalb einer Gruppe
+ * bleibt die Reihenfolge.
+ */
+export function groupTrades<T>(
+  items: T[],
+  by: Grouping,
+  rowOf: (item: T) => TradeRow,
+): { key: string; items: T[] }[] {
   const groups = new Map<string, T[]>();
   for (const item of items) {
-    const key = GROUP_KEYS[by](rowOf(item));
-    const group = groups.get(key);
-    if (group) group.push(item);
-    else groups.set(key, [item]);
+    for (const key of GROUP_KEYS[by](rowOf(item))) {
+      const group = groups.get(key);
+      if (group) group.push(item);
+      else groups.set(key, [item]);
+    }
   }
-  return [...groups.values()];
+  const ordered = [...groups].map(([key, items]) => ({ key, items }));
+  return ordered.toSorted((a, b) => Number(a.key === NO_VALUE) - Number(b.key === NO_VALUE));
 }

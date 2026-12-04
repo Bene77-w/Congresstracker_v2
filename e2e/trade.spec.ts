@@ -25,6 +25,14 @@ test("die Trade-Seite aus dem Lesebereich zeigt Kurschart, Rendite gegen ^GSPC u
     /180 Tage.*noch nicht erreicht/,
     /Bis zum letzten Kurs.*bis 03\.12\.2026.*\+10,0\s%.*\+5,0\s%.*\+5,0\sPp\./,
   ]);
+  // Am Handelstag 2026-11-02 war Erika Muster einfaches Mitglied in Agriculture (Vorsitz erst ab dem
+  // 2026-11-15) und Vorsitzende des Unterausschusses.
+  await expect(
+    page.getByRole("region", { name: "Ausschüsse und Rollen am Handelsdatum" }).getByRole("listitem"),
+  ).toHaveText([
+    "House Committee on Agriculture · Committee Member, Mehrheit, Rang 2",
+    "Forestry and Horticulture · Subcommittee Chair („Chairwoman“), Mehrheit, Rang 1",
+  ]);
   const others = page.getByRole("table", { name: "Weitere Trades dieser PTR-Meldung" });
   await expect(others.getByRole("row")).toHaveCount(3); // Kopfzeile, das zweite Lot, der Verkauf
   await expect(page.getByText("Kursgewinn über 200 USD")).toBeVisible();
@@ -51,6 +59,9 @@ test("per Direktlink: ohne Symbol und bei Anleihen ein Hinweis statt eines Chart
   await expect(fresh.getByRole("img", { name: /Kursverlauf/ })).toHaveCount(0);
   await expect(fresh.getByText("Erfundener Kommentar")).toBeVisible();
   await expect(fresh.getByText("nicht zugeordnet")).toBeVisible();
+  await expect(
+    fresh.getByText("Ohne zugeordnetes Profil sind keine Mitgliedschaften bekannt."),
+  ).toBeVisible();
   await expectNoA11yViolations(fresh);
 
   await fresh.getByRole("link", { name: "PTR-Meldung im Posteingang" }).click();

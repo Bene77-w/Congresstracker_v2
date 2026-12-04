@@ -2,7 +2,7 @@
 import type { Classification, ClassificationChange } from "./classification.ts";
 import type { CommitteeValue, CorrectionRef, Seat } from "./committees.ts";
 import type { ProfileValue } from "./legislators.ts";
-import type { PricePoint, TradeReturns } from "./prices.ts";
+import type { PricePoint, ReturnSpan, TradeReturns } from "./prices.ts";
 import type { Chamber, TradeField } from "./trade-id.ts";
 
 /**
@@ -34,10 +34,35 @@ export interface PtrFiling {
   trades: Trade[];
 }
 
+/**
+ * Kontext eines Trades für Tabelle und Facetten, nach denselben Regeln wie auf der Trade-Seite.
+ * Je Trade des Bestands genau einer.
+ */
+export interface TradeContext {
+  tradeId: string;
+  /**
+   * Ausschuss-Codes, in denen die Person am Handelsdatum saß (Mitgliedschaften zu einem Datum,
+   * einschließlich Korrekturen), aufsteigend; leer ohne Profil oder ohne gültiges Handelsdatum.
+   */
+  ausschuesse: string[];
+  /** Sektor der Klassifikation am Handelsdatum (vor dem ersten Abruf der erste Stand). */
+  sektor: string | null;
+  /** Rendite bis zum letzten Kurs gegen `^GSPC`; `null`, wenn keine berechenbar ist. */
+  rendite: ReturnSpan | null;
+}
+
+/** Eine Mitgliedschaft mit ihrem Ausschuss. */
+export type CommitteeMembership = MembershipRow & { committee: Committee };
+
+/** Mitgliedschaft mit Sitz, also ohne Vakanz aus einer Korrektur. */
+export type CommitteeSeat = CommitteeMembership & { seat: Seat };
+
 /** Trade-Seite: alle Felder, die übrigen Trades der PTR-Meldung, Klassifikation, Kurse und Rendite. */
 export interface TradeDetail {
   trade: Trade;
   otherTrades: Trade[];
+  /** Mitgliedschaften der Person am Handelsdatum mit Rolle, nach Ausschuss-Code. */
+  mitgliedschaften: CommitteeSeat[];
   /** Klassifikation des Wertpapiers am Handelsdatum (vor dem ersten Abruf der erste Stand). */
   classification: Classification | null;
   /** Warum es keine Kurse gibt (ohne Symbol, Anleihe, Option); dann ist `prices` `null`. */
@@ -104,7 +129,9 @@ export interface MembershipRow {
 export interface MemberDetail extends Member {
   serving: boolean;
   trades: Trade[];
-  mitgliedschaften: (MembershipRow & { committee: Committee; aktuell: boolean })[];
+  mitgliedschaften: (CommitteeMembership & { aktuell: boolean })[];
+  /** Sektor-Aufteilung der Trades (Sektor am Handelsdatum, `null`: ohne Angabe), häufigste zuerst. */
+  sektoren: { sektor: string | null; trades: number }[];
 }
 
 /** Zeile der Seite „Ausschüsse“ mit der Zahl der heutigen Mitglieder. */

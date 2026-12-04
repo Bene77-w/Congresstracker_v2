@@ -3,7 +3,9 @@ import type { Trade } from "./api.ts";
 import {
   facetCounts,
   filterTrades,
+  type Grouping,
   groupTrades,
+  NO_VALUE,
   NOT_ASSIGNED,
   parseTradeFilter,
   type TradeFilter,
@@ -39,21 +41,32 @@ const row = (id: string, fields: Partial<Trade>, extra: Partial<TradeRow> = {}):
   person: "Erika Muster",
   party: "Democrat",
   unread: true,
+  committees: [],
+  sector: null,
+  returns: null,
   ...extra,
 });
 
 const rows = [
-  row("a", { disclosureDate: "2026-12-01", transactionDate: "2026-11-10" }),
-  row("b", {
-    disclosureDate: "2026-12-01",
-    type: "Sale (Full)",
-    amount: "$15,001 - $50,000",
-    symbol: "GLBX",
-  }),
+  row(
+    "a",
+    { disclosureDate: "2026-12-01", transactionDate: "2026-11-10" },
+    { committees: ["119:HSAG", "119:HSAG15"], sector: "Industrials" },
+  ),
+  row(
+    "b",
+    {
+      disclosureDate: "2026-12-01",
+      type: "Sale (Full)",
+      amount: "$15,001 - $50,000",
+      symbol: "GLBX",
+    },
+    { committees: ["119:HSAG"] },
+  ),
   row(
     "c",
     { chamber: "senate", bioguide: "Y000002", amount: "$50,001 - $100,000", transactionDate: "unbekannt" },
-    { person: "Max Beispiel", party: "Republican", unread: false },
+    { person: "Max Beispiel", party: "Republican", unread: false, sector: "Industrials" },
   ),
   row("d", { bioguide: null, symbol: "", amount: null }, { person: "Lena Probe", party: NOT_ASSIGNED }),
 ];
@@ -74,6 +87,12 @@ describe("Filter der Trade-Tabelle", () => {
   test("macht Trades „nicht zugeordnet“ und ohne Betrag über eigene Werte filterbar", () => {
     expect(ids(filterTrades(rows, { partei: [NOT_ASSIGNED] }))).toEqual(["d"]);
     expect(ids(filterTrades(rows, { betrag: ["ohne Angabe"] }))).toEqual(["d"]);
+  });
+
+  test("Ausschuss am Handelsdatum: ein Trade passt, wenn einer seiner Ausschüsse gewählt ist", () => {
+    expect(ids(filterTrades(rows, { ausschuss: ["119:HSAG15"] }))).toEqual(["a"]);
+    expect(ids(filterTrades(rows, { ausschuss: ["119:HSAG15", "119:HSAG"] }))).toEqual(["a", "b"]);
+    expect(ids(filterTrades(rows, { status: "alle", sektor: [NO_VALUE] }))).toEqual(["b", "d"]);
   });
 
   test("filtert den Zeitraum nach Melde- oder Handelsdatum, Grenzen eingeschlossen", () => {
@@ -114,6 +133,18 @@ describe("Zähler der Facetten", () => {
     ]);
   });
 
+  test("zählen beim Ausschuss am Handelsdatum jeden Ausschuss eines Trades, beim Sektor fehlende als „ohne Angabe“", () => {
+    const { facets } = facetCounts(rows, { status: "alle", sektor: ["Industrials"] });
+    expect(facets.ausschuss).toEqual([
+      ["119:HSAG", 1],
+      ["119:HSAG15", 1],
+    ]);
+    expect(facets.sektor).toEqual([
+      ["Industrials", 2],
+      [NO_VALUE, 2],
+    ]);
+  });
+
   test("ordnen Betragsklassen nach ihrer Untergrenze, ohne Angabe zuletzt", () => {
     expect(facetCounts(rows, { status: "alle" }).facets.betrag.map(([value]) => value)).toEqual([
       "$1,001 - $15,000",
@@ -126,18 +157,36 @@ describe("Zähler der Facetten", () => {
 
 describe("Gruppierung", () => {
   test("gruppiert nach Person, Wertpapier oder PTR-Meldung in der Reihenfolge des ersten Trades", () => {
-    const byPerson = groupTrades(rows, "person", (r) => r);
-    expect(byPerson.map(ids)).toEqual([["a", "b"], ["c"], ["d"]]);
-    const bySecurity = groupTrades(rows, "wertpapier", (r) => r);
-    expect(bySecurity.map(ids)).toEqual([["a", "c"], ["b"], ["d"]]);
-    expect(groupTrades(rows, "meldung", (r) => r).map(ids)).toEqual([["a"], ["b"], ["c"], ["d"]]);
+    const groups = (by: Grouping) => groupTrades(rows, by, (r) => r).map((g) => ids(g.items));
+    expect(groups("person")).toEqual([["a", "b"], ["c"], ["d"]]);
+    expect(groups("wertpapier")).toEqual([["a", "c"], ["b"], ["d"]]);
+    expect(groups("meldung")).toEqual([["a"], ["b"], ["c"], ["d"]]);
+  });
+
+  test("nach Sektor und Ausschuss: ein Trade steht in jedem seiner Ausschüsse, ohne Wert in „ohne Angabe“", () => {
+    const groups = (by: Grouping) =>
+      groupTrades(rows, by, (r) => r).map(({ key, items }) => [key, ids(items)]);
+    expect(groups("sektor")).toEqual([
+      ["Industrials", ["a", "c"]],
+      [NO_VALUE, ["b", "d"]],
+    ]);
+    expect(groups("ausschuss")).toEqual([
+      ["119:HSAG", ["a", "b"]],
+      ["119:HSAG15", ["a"]],
+      [NO_VALUE, ["c", "d"]],
+    ]);
   });
 });
 
 describe("Filterzustand", () => {
   test("lässt ungültige Angaben einer URL weg und behält den Rest", () => {
     expect(
-      parseTradeFilter({ kammer: ["house", "mond"], typ: ["Purchase"], von: "2026-02-30", gruppe: "sektor" }),
+      parseTradeFilter({
+        kammer: ["house", "mond"],
+        typ: ["Purchase"],
+        von: "2026-02-30",
+        gruppe: "branche",
+      }),
     ).toEqual({ typ: ["Purchase"] });
     expect(parseTradeFilter({ status: "neu", datum: "melde", partei: [] })).toEqual({});
   });

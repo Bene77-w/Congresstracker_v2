@@ -5,7 +5,14 @@ import { latestTerm, memberName } from "../../../shared/legislators.ts";
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
 import { TradeTable } from "../../components/TradeTable.tsx";
 import { useMember } from "../../lib/api.ts";
-import { formatDay, memberLinks, seatLabel, termChamber, tradeDirection } from "../../lib/format.ts";
+import {
+  formatDay,
+  formatShare,
+  memberLinks,
+  seatLabel,
+  termChamber,
+  tradeDirection,
+} from "../../lib/format.ts";
 import { Timeline } from "./Timeline.tsx";
 
 /** Profil als Steckbrief: Stammdaten, Kennzahlen, Amtszeiten, Führungsrollen, Links und Trades. */
@@ -121,6 +128,8 @@ function Profile({ member }: { member: MemberDetail }) {
               <p className="mt-1 text-ink-muted">Keine Führungsrolle seit dem 119. Kongress.</p>
             )}
           </section>
+
+          <Sectors member={member} />
         </div>
       </div>
 
@@ -138,6 +147,40 @@ function Profile({ member }: { member: MemberDetail }) {
         columns={["meldedatum", "wertpapier", "typ", "handelsdatum", "betrag"]}
       />
     </Page>
+  );
+}
+
+/** Sektor-Aufteilung der Trades nach dem Sektor am Handelsdatum. */
+function Sectors({ member: { sektoren, trades } }: { member: MemberDetail }) {
+  if (trades.length === 0) return null;
+  return (
+    <section aria-labelledby="sektoren" className={`${card} overflow-x-auto`}>
+      <table className="w-full border-collapse">
+        <caption id="sektoren" className="px-3.5 pt-3 pb-2 text-left font-semibold text-lg">
+          Sektor-Aufteilung
+        </caption>
+        <thead>
+          <tr className="border-line border-y bg-surface-muted text-left text-ink-subtle text-sm">
+            {["Sektor am Handelsdatum", "Trades", "Anteil"].map((label) => (
+              <th key={label} scope="col" className={`${cell} font-semibold`}>
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sektoren.map(({ sektor, trades: n }) => (
+            <tr key={sektor ?? ""} className="border-line-subtle border-b last:border-b-0">
+              <th scope="row" className={`${cell} text-left font-normal`}>
+                {sektor ?? "ohne Angabe"}
+              </th>
+              <td className={`${cell} tabular-nums`}>{n}</td>
+              <td className={`${cell} tabular-nums`}>{formatShare(n / trades.length)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
 
