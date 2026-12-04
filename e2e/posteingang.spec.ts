@@ -98,7 +98,8 @@ test.describe("schmale Ansicht", () => {
     await expect(pane.getByRole("heading", { level: 2 })).toHaveText("Max Beispiel");
     await expectNoA11yViolations(page);
 
-    await pane.getByRole("link", { name: "← Zur Liste" }).click();
+    await pane.getByRole("link", { name: "← Zur Liste" }).press("Enter");
     await expect(page.getByRole("region", { name: "Neu" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Neu" })).toBeFocused();
   });
 });

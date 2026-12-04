@@ -146,10 +146,8 @@ export async function fetchTrades({
 export function parseRows(body: string): Record<string, unknown>[] | null {
   try {
     const parsed: unknown = JSON.parse(body);
-    if (!Array.isArray(parsed)) return null;
-    return parsed.map((row) =>
-      row !== null && typeof row === "object" ? (row as Record<string, unknown>) : {},
-    );
+    const isRow = (row: unknown) => row !== null && typeof row === "object" && !Array.isArray(row);
+    return Array.isArray(parsed) && parsed.every(isRow) ? (parsed as Record<string, unknown>[]) : null;
   } catch {
     return null;
   }

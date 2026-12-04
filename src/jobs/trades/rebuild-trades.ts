@@ -12,15 +12,15 @@ import { parseRows } from "./fetch-trades.ts";
  * Fehlerhafte Zeilen und unbekannte Felder werden zu Problemen, die gültigen Zeilen zählen trotzdem.
  * Ein Problem steht einmal da, mit dem Zeitpunkt seines ersten Auftretens.
  *
- * „Nicht mehr geliefert“ (Glossar): Fehlt ein Trade im jüngsten vollständigen Wochenabruf seiner
- * Kammer nach seiner letzten Lieferung, obwohl sein Meldedatum in dessen Zeitraum liegt, bleibt er
- * draußen und wird zum Problem. Fehlerhafte Zeilen im Wochenabruf schützen ihre PTR-Meldung, ohne
- * lesbaren `link` schützen sie alle.
+ * „Nicht mehr geliefert“ (Glossar): Fehlt ein Trade in einem vollständigen Wochenabruf seiner Kammer
+ * nach seiner letzten Lieferung, obwohl sein Meldedatum in dessen Zeitraum liegt, bleibt er draußen
+ * und wird zum Problem, auch wenn spätere Wochenabrufe sein Meldedatum nicht mehr abdecken.
+ * Fehlerhafte Zeilen in diesem Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren `link` alle.
  */
 export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Problem[] } {
   const trades = new Map<string, { trade: Trade; lastSeen: number }>();
   const problems = new Map<string, Problem>();
-  const weekly = new Map<Chamber, WeeklyFetch>();
+  const weekly: WeeklyFetch[] = [];
   const report = (problem: Problem) => {
     if (!problems.has(problem.schluessel)) problems.set(problem.schluessel, problem);
   };
@@ -74,20 +74,22 @@ export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Prob
       trades.set(tradeId, { trade, lastSeen: index });
     }
     if (protocol.art === "woechentlich" && protocol.vollstaendig) {
-      weekly.set(chamber, { index, from: protocol.zeitgrenze, at: protocol.ende, bad });
+      weekly.push({ chamber, index, from: protocol.zeitgrenze, at: protocol.ende, bad });
     }
   }
 
   const delivered: Trade[] = [];
   for (const { trade, lastSeen } of trades.values()) {
-    const week = weekly.get(trade.chamber);
-    const missing =
-      week !== undefined &&
-      lastSeen < week.index &&
-      (trade.disclosureDate ?? "") >= week.from &&
-      !week.bad.withoutLink &&
-      !week.bad.links.has(trade.link);
-    if (!missing) {
+    // Der erste vollständige Wochenabruf nach der letzten Lieferung, der ihn hätte liefern müssen.
+    const week = weekly.find(
+      (w) =>
+        w.chamber === trade.chamber &&
+        lastSeen < w.index &&
+        (trade.disclosureDate ?? "") >= w.from &&
+        !w.bad.withoutLink &&
+        !w.bad.links.has(trade.link),
+    );
+    if (!week) {
       delivered.push(trade);
       continue;
     }
@@ -102,8 +104,9 @@ export function rebuildTrades(fmpRaw: string): { trades: Trade[]; problems: Prob
   return { trades: delivered, problems: [...problems.values()] };
 }
 
-/** Der jüngste vollständige Wochenabruf einer Kammer, gegen den „nicht mehr geliefert“ geprüft wird. */
+/** Ein vollständiger Wochenabruf, gegen den „nicht mehr geliefert“ geprüft wird. */
 interface WeeklyFetch {
+  chamber: Chamber;
   /** Position in der Laufreihenfolge. */
   index: number;
   /** Zeitgrenze: Trades mit älterem Meldedatum deckt der Abruf nicht ab. */

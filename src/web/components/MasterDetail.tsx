@@ -23,8 +23,16 @@ interface MasterDetailProps {
  */
 export function MasterDetail({ title, header, list, paneOpen, backLink, children }: MasterDetailProps) {
   const heading = usePageHeading(title);
+  // Schließt sich der Lesebereich (etwa über „Zur Liste“), verschwindet der Fokus mit ihm.
+  const wasOpen = useRef(paneOpen);
+  useEffect(() => {
+    if (wasOpen.current && !paneOpen && document.activeElement === document.body) {
+      heading.current?.focus({ preventScroll: true });
+    }
+    wasOpen.current = paneOpen;
+  }, [paneOpen, heading]);
   return (
-    <div className="lg:grid lg:h-full lg:grid-cols-[minmax(21rem,25rem)_minmax(0,1fr)]">
+    <div className="[overflow-wrap:anywhere] lg:grid lg:h-full lg:grid-cols-[minmax(21rem,25rem)_minmax(0,1fr)]">
       <section
         aria-labelledby="liste-titel"
         className={cn(

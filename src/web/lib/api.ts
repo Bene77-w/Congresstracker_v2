@@ -61,6 +61,8 @@ export function useSetRead(scope: ReadScope) {
   const queryClient = useQueryClient();
   const key = readKey(scope);
   return useMutation({
+    // Nacheinander, damit ein schnelles Zurücksetzen nicht vor dem Setzen beim Server ankommt.
+    scope: { id: `gelesen:${scope}` },
     mutationFn: (change: SetReadRequest) =>
       request<void>(`/api/gelesen/${scope}`, { method: "POST", body: JSON.stringify(change) }),
     onMutate: async ({ ids, gelesen }) => {

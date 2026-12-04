@@ -10,13 +10,13 @@ Je Review-Etappe der [Spec Release 1](https://github.com/Bene77-w/Congresstracke
 
 | | GPT | Sonnet | DeepSeek |
 |---|---|---|---|
-| Befunde gemeldet | 8 | 11 | 11 |
-| bestätigt | 6 | 7 | 9 |
-| verworfen | 2 | 4 | 2 |
-| bestätigt und nur von ihm gefunden | 3 | 2 | 4 |
-| Fehleinstufungen der Schwere | 0 | 1 | 0 |
+| Befunde gemeldet | 20 | 18 | 15 |
+| bestätigt | 14 | 11 | 11 |
+| verworfen | 6 | 7 | 4 |
+| bestätigt und nur von ihm gefunden | 8 | 4 | 4 |
+| Fehleinstufungen der Schwere | 0 | 2 | 0 |
 
-**Fazit bisher:** GPT findet die folgenreichsten Fehler und belegt sie durch Ausprobieren, DeepSeek die meisten Inkonsistenzen zwischen Code, Doku und Regeln, Sonnet liegt bei Breite und Plantreue dazwischen. Alle drei melden spekulative Absturzsicherheit als Befund.
+**Fazit bisher:** GPT findet die folgenreichsten Fehler (beide Etappen: stille Falschdaten) und prüft im Browser nach, meldet aber auch am meisten, was nicht hält. Sonnet prüft am plantreuesten und belegt Testlücken durch Mutation, stuft Sicherheitsfragen zu niedrig ein. DeepSeek ist knapp und präzise bei Inkonsistenzen, findet aber keine tiefen Logikfehler mehr allein.
 
 ## Etappe 1 (nach #23, `72dbe54..fcc9fa5`)
 
@@ -54,3 +54,35 @@ Schwere in Klammern; ✓ = bestätigt, ✗ = verworfen.
 **DeepSeek:** Viele treffende Befunde, vor allem Widersprüche zwischen Code, Decision.md, README und Regeln. Dazu der eigenständige Fund beim `transactionDate` und die Prüfung mit zwei Node-Versionen. Schwere Logikfehler im Abruf hat DeepSeek nicht gefunden, und die Absturzsicherheit hat es zu einem Sammelbefund aufgebläht.
 
 **Fazit Etappe 1:** Die Reviewer ergänzen sich: Neun der fünfzehn bestätigten Befunde fand nur einer, alle drei nur Nr. 1. Ohne GPT wären die zwei Fälle still falscher Daten durchgegangen.
+
+## Etappe 2 (nach #26, `fcc9fa5..e4a1ebf`)
+
+| # | Befund | GPT | Sonnet | DeepSeek | Einordnung |
+|---|---|---|---|---|---|
+| 1 | Von FMP korrigierter Trade kommt in alter Fassung zurück, sobald sein Meldedatum aus dem 365-Tage-Fenster rückt | KRITISCH | – | – | ✓ KRITISCH, behoben: Jeder vollständige Wochenabruf nach der letzten Lieferung zählt, nicht nur der jüngste. Glossar angepasst. |
+| 2 | Meldungsschlüssel mit Sonderzeichen (Feldname von FMP) ergibt 400 und blockiert „Alle als gelesen markieren“ | MITTEL | MITTEL | MITTEL | ✓ MITTEL, behoben: Server nimmt jeden Schlüssel bis 1000 Zeichen. |
+| 3 | Array aus Nicht-Objekten gilt als Seite mit leeren Zeilen, Abruf kann vollständig enden | MITTEL | – | MITTEL | ✓ MITTEL, behoben: Das ist jetzt „unerwartetes Format“ (kürzer als vorher). |
+| 4 | Schreibende API nimmt `text/plain` von fremden Seiten an | MITTEL | NIEDRIG | – | ✓ MITTEL, behoben: Nur `application/json`, sonst 415. |
+| 5 | Schnelles Umschalten „gelesen“ kann beim Server in falscher Reihenfolge ankommen | MITTEL | – | – | ✓ MITTEL, behoben: Die Änderungen laufen nacheinander (`scope`). |
+| 6 | Fokus fällt nach „Zur Liste“ (schmale Ansicht) auf `body` | MITTEL | – | – | ✓ MITTEL, behoben, E2E prüft den Fokus. |
+| 7 | Lange Wörter (Feldnamen, Links) sprengen die schmale Ansicht von „Meldungen“ | MITTEL | – | – | ✓ MITTEL, behoben: Umbruch einmal am Rahmen statt an zwei Stellen. |
+| 8 | Unmögliches Handelsdatum (`2026-02-30`) erscheint als anderes Datum | MITTEL | – | – | ✓ MITTEL, behoben, Test ergänzt. |
+| 9 | Zeitfenster-Schutz von „nicht mehr geliefert“ ungetestet (Mutation bleibt grün) | – | MITTEL | – | ✓ MITTEL, im Test zu Nr. 1 enthalten. |
+| 10 | Zeitpunkt der Meldung „nicht mehr geliefert“ wandert mit jedem Wochenlauf | – | NIEDRIG | – | ✓ NIEDRIG, mit Nr. 1 behoben (erster Abruf, der ihn vermisste). |
+| 11 | Formatfehler im Prüfabruf gilt als Verschiebung, Lauf endet vollständig | HOCH | – | – | ✗ Der Fehler löst einen neuen Versuch aus, angenommen werden nur Daten eines stabilen Versuchs; nichts ist falsch. |
+| 12 | Prüfabruf nach 6 Stunden und 1 Minute wird noch angenommen | MITTEL | – | – | ✗ So vereinbart: Die Frist begrenzt den Start neuer Versuche, die Daten sind stabil. |
+| 13 | Teilweise vollständiger Wochenabruf entfernt in der anderen Kammer | MITTEL | – | – | ✗ In Decision.md je Kammer entschieden; ein vollständiger Abruf einer Kammer belegt ihre Lücken allein. |
+| 14 | Fehler beim Aufräumen nach dem Veröffentlichen ergibt falsche Neubau-Meldung | MITTEL | – | – | ✗ Setzt ein von Hand angelegtes Verzeichnis voraus, das der Job nie erzeugt. |
+| 15 | Schlüssel `abruf-unvollstaendig` je Lauf statt über Läufe stabil | – | NIEDRIG | – | ✗ Bewusst entschieden: Jeder gescheiterte Lauf ist ein eigenes Ereignis. |
+| 16 | Ohne je einen vollständigen Abruf wird die Anzeige nie rot | – | NIEDRIG | – | ✗ Dokumentiert; die Kopfzeile zeigt „noch keiner“, jeder Lauf meldet sein Problem. |
+| 17 | `meldungen` als Pflichtfeld typisiert, Server-Test nur für Bereich `ptr` | – | NIEDRIG | – | ✗ Den Wrapper gibt es erst mit #36; der Bereich `meldung` ist per E2E abgedeckt. |
+| 18 | Grund „zeitgrenze erreicht“ in den Meldungstexten unerreichbar | – | – | NIEDRIG | ✗ Der Typ verlangt einen Text je Grund; Entfernen bräuchte einen Cast. |
+| 19 | Biome-Warnung `useMathMinMax` | – | – | NIEDRIG | ✗ Fehlalarm auf Datumstexten, `Math.max` wäre falsch; `pnpm check` ist grün. |
+
+**GPT:** Der einzige kritische Fund (Nr. 1) und fünf weitere, die sonst keiner sah, alle im Browser oder mit erfundenen Lieferungen nachgestellt. Dafür vier verworfene Befunde, darunter ein HOCH für ein gewolltes Wiederholen; GPT prüft vereinbarte Entscheidungen in Decision.md zu wenig gegen.
+
+**Sonnet:** Plantreu und sauber belegt: Die Testlücke hat Sonnet per Mutation bewiesen, und der Bericht nennt auch, was geprüft und in Ordnung war. Drei Punkte waren dokumentierte Entscheidungen, und die offene Schreib-API stufte Sonnet zu niedrig ein.
+
+**DeepSeek:** Vier knappe Befunde, die zwei mittleren davon richtig und mit Nachstellung. Eigenes hat DeepSeek diesmal nicht gefunden, die beiden niedrigen Punkte waren Kosmetik ohne Fehler.
+
+**Fazit Etappe 2:** Wieder ergänzen sich die drei: Sieben der zehn bestätigten Befunde fand nur einer, der kritische nur GPT. Nur Nr. 2 fanden alle drei. Ohne GPT wäre ein Fall stiller Falschdaten durchgegangen, ohne Sonnet die Testlücke, die ihn hätte zeigen können.

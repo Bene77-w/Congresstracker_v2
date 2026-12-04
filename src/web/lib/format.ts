@@ -17,7 +17,10 @@ const dateTimeFormat = new Intl.DateTimeFormat("de-DE", {
 export function formatDay(day: string | null): string {
   if (!day) return "–";
   const date = new Date(`${day}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? day : dateFormat.format(date);
+  // Ein unmögliches Datum wie 2026-02-30 würde JavaScript zum 02.03. umrechnen.
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day
+    ? day
+    : dateFormat.format(date);
 }
 
 /** Zeitpunkt (ISO) in Berliner Zeit. */

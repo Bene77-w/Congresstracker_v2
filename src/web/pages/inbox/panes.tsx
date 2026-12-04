@@ -166,9 +166,7 @@ function TradeDetails({ trade }: { trade: Trade }) {
             <dt className="border-line-subtle pt-2 text-ink-muted sm:border-b sm:py-2">
               {FIELD_LABELS[field]} <code className="font-mono text-ink-subtle text-xs">{field}</code>
             </dt>
-            <dd className="border-line-subtle border-b pb-2 [overflow-wrap:anywhere] sm:py-2">
-              {trade[field] || "–"}
-            </dd>
+            <dd className="border-line-subtle border-b pb-2 sm:py-2">{trade[field] || "–"}</dd>
           </div>
         ))}
         <dt className="pt-2 text-ink-muted sm:py-2">Trade-ID</dt>

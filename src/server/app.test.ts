@@ -203,6 +203,12 @@ describe("PTR-Meldungen", () => {
       expect(invalid.status).toBe(400);
       expect(await invalid.json()).toHaveProperty("fehler");
       expect((await setRead(server, { ids: [A] })).status).toBe(400);
+      const asText = await server.request("/api/gelesen/ptr", {
+        method: "POST",
+        headers: { "content-type": "text/plain" },
+        body: JSON.stringify({ ids: [A], gelesen: true }),
+      });
+      expect(asText.status).toBe(415); // eine fremde Seite käme so ohne CORS-Vorabfrage durch
       expect((await server.request("/api/gelesen/sonstwas")).status).toBe(404);
       expect(await readIds(server)).toEqual([]);
     });

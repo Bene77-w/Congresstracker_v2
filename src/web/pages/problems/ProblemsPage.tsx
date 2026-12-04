@@ -126,7 +126,7 @@ export function ProblemPane() {
             <PaneHeading id={problem.schluessel}>{problem.titel}</PaneHeading>
             <p className="mt-1 text-ink-muted">{formatDateTime(problem.zeitpunkt)}</p>
             <ReadToggle scope="meldung" id={problem.schluessel} />
-            <p className="mt-6 max-w-3xl whitespace-pre-wrap rounded-lg border border-line bg-surface p-5 shadow-card [overflow-wrap:anywhere]">
+            <p className="mt-6 max-w-3xl whitespace-pre-wrap rounded-lg border border-line bg-surface p-5 shadow-card">
               {problem.text}
             </p>
             <p className="mt-3 font-mono text-ink-subtle text-xs">{problem.schluessel}</p>

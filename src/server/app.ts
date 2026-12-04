@@ -35,7 +35,8 @@ const readCopyProblem = (lookup: Exclude<ReadCopyLookup, { state: "ok" }>) =>
 /** Gültige IDs je Bereich mit Gelesen-Status. */
 const readIdSchema: Record<ReadScope, z.ZodType<string>> = {
   ptr: z.string().regex(/^[0-9a-f]{16}$/),
-  meldung: z.string().regex(/^[\w:.-]{1,300}$/),
+  // Schlüssel von Problemen enthalten Feldnamen und IDs der Quellen; sie werden nur als Daten gespeichert.
+  meldung: z.string().min(1).max(1000),
 };
 
 const OVERDUE_MS = FETCH_OVERDUE_HOURS * 60 * 60_000;
@@ -103,6 +104,13 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     if (!isReadScope(scope)) return c.json({ fehler: `Unbekannter Bereich: ${scope}` }, 404);
     const prefix = `${scope}:`;
     return c.json(userData.keys(userId, "gelesen", prefix).map((key) => key.slice(prefix.length)));
+  });
+
+  // Schreibende Anfragen nur als JSON: Eine fremde Seite kann dann nicht ohne CORS-Vorabfrage schreiben.
+  app.on(["POST", "PUT", "DELETE"], "/api/*", async (c, next) => {
+    if (!c.req.header("content-type")?.startsWith("application/json"))
+      return c.json({ fehler: "Erwartet: Content-Type application/json" }, 415);
+    await next();
   });
 
   app.post("/api/gelesen/:bereich", async (c) => {

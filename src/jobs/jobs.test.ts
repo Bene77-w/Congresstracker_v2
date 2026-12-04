@@ -205,7 +205,7 @@ describe("Prüfung der Lieferungen", () => {
       dataRoot: newRoot(),
       transport: createFakeFmp({
         "house-latest": [[fakeTrade()], { status: 503, body: "Service Unavailable" }],
-        "senate-latest": [{ status: 200, body: "<html>Wartung</html>" }],
+        "senate-latest": [{ status: 200, body: '[null, "Wartung"]' }],
       }),
       clock: clock(),
     });
@@ -366,10 +366,34 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     await runWeeklyJob({ dataRoot: root, transport: deliver(badSamePtr), clock });
     expect(symbolsIn(root)).toEqual(["BBB"]); // AAA fehlt ungeschützt, BBB schützt die fehlerhafte Zeile
 
-    // Jüngster vollständiger Wochenabruf mit einer Zeile ohne lesbaren link: nichts wird entfernt.
+    const other = await afterDailyRun();
+    await runWeeklyJob({ dataRoot: other.root, transport: deliver({ ...a, link: "" }), clock: other.clock });
+    expect(symbolsIn(other.root)).toEqual(["AAA", "BBB"]);
+  });
+
+  test("ein nicht mehr gelieferter Trade bleibt draußen, auch wenn spätere Wochenabrufe sein Meldedatum nicht mehr abdecken", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const early = fakeTrade({ symbol: "ALT", disclosureDate: "2025-03-01" }); // vor dem Wochenzeitraum
+    const corrected = fakeTrade({ symbol: "KOR", disclosureDate: "2025-12-10" });
+    await runDailyJob({ dataRoot: root, transport: deliver(a, corrected, early), clock });
+
+    // FMP korrigiert den Betrag: neuer Trade, der alte fehlt im Wochenabruf.
+    const fixed = { ...corrected, amount: "$15,001 - $50,000" };
+    clock.set("2026-12-06T06:00:00Z");
+    await runWeeklyJob({ dataRoot: root, transport: deliver(a, fixed), clock });
+    // Eine Woche später liegt sein Meldedatum vor der Zeitgrenze des Wochenabrufs.
     clock.set("2026-12-13T06:00:00Z");
-    await runWeeklyJob({ dataRoot: root, transport: deliver({ ...a, link: "" }), clock });
-    expect(symbolsIn(root)).toEqual(["AAA", "BBB"]);
+    await runWeeklyJob({ dataRoot: root, transport: deliver(a, fixed), clock });
+
+    const trades = filingsIn(root).flatMap((f) => f.trades);
+    expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
+      ["AAA", "$1,001 - $15,000"],
+      ["ALT", "$1,001 - $15,000"],
+      ["KOR", "$15,001 - $50,000"],
+    ]);
+    const [missing] = readCopyIn(root).listProblems();
+    expect(missing?.zeitpunkt.startsWith("2026-12-06")).toBe(true);
   });
 
   test("eine geänderte Zeile ist ein neuer Trade, der alte gilt als nicht mehr geliefert", async () => {
