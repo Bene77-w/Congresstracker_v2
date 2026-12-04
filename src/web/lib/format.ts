@@ -1,0 +1,37 @@
+const dateFormat = new Intl.DateTimeFormat("de-DE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const dateTimeFormat = new Intl.DateTimeFormat("de-DE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Europe/Berlin",
+});
+
+/** Kalenderdatum JJJJ-MM-TT als TT.MM.JJJJ. */
+export const formatDay = (day: string | null) =>
+  day ? dateFormat.format(new Date(`${day}T00:00:00Z`)) : "–";
+
+/** Zeitpunkt (ISO) in Berliner Zeit. */
+export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(iso));
+
+export const chamberLabel = { house: "House", senate: "Senate" } as const;
+
+/** Name einer Person aus den FMP-Feldern. */
+export const personName = (p: { firstName: string | null; lastName: string | null; office: string | null }) =>
+  [p.firstName, p.lastName].filter(Boolean).join(" ") || p.office || "Unbekannt";
+
+/** Kauf, Verkauf oder ein anderer Typ, wie FMP ihn liefert. */
+export function tradeDirection(type: string | null): "buy" | "sell" | "other" {
+  if (!type) return "other";
+  if (/purchase/i.test(type)) return "buy";
+  if (/sale/i.test(type)) return "sell";
+  return "other";
+}
+
+export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

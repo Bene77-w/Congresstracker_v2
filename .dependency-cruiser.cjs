@@ -2,8 +2,8 @@
  * Grenzen zwischen den Modulen (AGENTS.md, Spec #20):
  * - shared hängt von nichts ab und läuft auch im Browser (keine Node-Module),
  * - web nutzt nur shared,
- * - server und jobs nutzen shared und db, aber nicht einander,
- * - db kapselt SQLite und ist die einzige Stelle mit `node:sqlite`.
+ * - server und jobs nutzen shared und storage, aber nicht einander,
+ * - storage kapselt die gemeinsamen Speicher (SQLite, Job-Status) und ist die einzige Stelle mit `node:sqlite`.
  */
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
@@ -12,7 +12,7 @@ module.exports = {
       name: "shared-haengt-von-nichts-ab",
       severity: "error",
       from: { path: "^src/shared/" },
-      to: { path: "^src/(web|server|jobs|db)/" },
+      to: { path: "^src/(web|server|jobs|storage)/" },
     },
     {
       name: "shared-ohne-node-module",
@@ -25,7 +25,7 @@ module.exports = {
       name: "web-nur-mit-shared",
       severity: "error",
       from: { path: "^src/web/" },
-      to: { path: "^src/(server|jobs|db)/" },
+      to: { path: "^src/(server|jobs|storage)/" },
     },
     {
       name: "web-ohne-node-module",
@@ -46,17 +46,24 @@ module.exports = {
       to: { path: "^src/(server|web)/" },
     },
     {
-      name: "db-nur-mit-shared",
+      name: "storage-nur-mit-shared",
       severity: "error",
-      from: { path: "^src/db/" },
+      from: { path: "^src/storage/" },
       to: { path: "^src/(web|server|jobs)/" },
     },
     {
-      name: "sqlite-nur-in-db",
-      comment: "Kein Modul außer src/db spricht SQLite direkt an.",
+      name: "sqlite-nur-in-storage",
+      comment: "Kein Modul außer src/storage spricht SQLite direkt an.",
       severity: "error",
-      from: { pathNot: "^src/db/" },
+      from: { pathNot: "^src/storage/" },
       to: { path: "^(node:)?sqlite$" },
+    },
+    {
+      name: "test-adapter-nur-in-tests",
+      comment: "Erfundene Lieferungen und Test-Uhr gehören nicht in den Produktionscode.",
+      severity: "error",
+      from: { path: "^src/", pathNot: "\\.test\\.tsx?$" },
+      to: { path: "^src/jobs/testing\\.ts$" },
     },
     {
       name: "keine-zyklen",

@@ -1,22 +1,27 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+
+/**
+ * Setzt den Dokumenttitel und legt den Fokus nach einem Seitenwechsel auf die Überschrift,
+ * damit Tastatur- und Screenreader-Nutzer am Seitenanfang weiterlesen. Beim ersten Laden bleibt
+ * der Fokus, wo er ist.
+ */
+export function usePageHeading(title: string): RefObject<HTMLHeadingElement | null> {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    document.title = `${title} · Congresstracker`;
+    if (document.activeElement !== document.body) heading.current?.focus({ preventScroll: true });
+  }, [title]);
+  return heading;
+}
 
 interface PageProps {
   title: string;
   children?: ReactNode;
 }
 
-/**
- * Rahmen einer Seite: setzt den Dokumenttitel und legt den Fokus nach einem Seitenwechsel
- * auf die Überschrift, damit Tastatur- und Screenreader-Nutzer am Seitenanfang weiterlesen.
- */
+/** Rahmen einer ganzen Seite mit Überschrift. */
 export function Page({ title, children }: PageProps) {
-  const heading = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    document.title = `${title} · Congresstracker`;
-    if (document.activeElement !== document.body) heading.current?.focus({ preventScroll: true });
-  }, [title]);
-
+  const heading = usePageHeading(title);
   return (
     <div className="px-5 pt-6 pb-24 lg:px-10 lg:pt-9">
       <h1 ref={heading} tabIndex={-1} className="mb-4 font-bold text-[1.75rem] leading-tight tracking-tight">
@@ -39,5 +44,24 @@ export function EmptyState({ title, children }: EmptyStateProps) {
       <p className="font-semibold">{title}</p>
       <p className="mt-1 text-ink-muted">{children}</p>
     </div>
+  );
+}
+
+/** Fehlerzustand mit der Meldung des Servers. */
+export function ErrorState({ error }: { error: Error }) {
+  return (
+    <div role="alert" className="max-w-xl rounded-lg border border-line bg-danger-soft p-6">
+      <p className="font-semibold text-danger">Daten konnten nicht geladen werden</p>
+      <p className="mt-1 text-ink">{error.message}</p>
+    </div>
+  );
+}
+
+/** Ladezustand eines Bereichs. */
+export function Loading({ label }: { label: string }) {
+  return (
+    <p role="status" aria-busy="true" className="text-ink-subtle">
+      {label} …
+    </p>
   );
 }

@@ -8,7 +8,7 @@
 
 Festgelegt in [Stack und Prüfskript](https://github.com/Bene77-w/Congresstracker_v2/issues/7).
 
-- TypeScript durchgehend, Node 26 LTS, `pnpm`. Ein Paket mit `src/web` (React-SPA mit Vite, Tailwind, shadcn/ui, TanStack Router/Query/Table), `src/server` (Hono: liefert die SPA aus und eine JSON-API), `src/jobs` (Abruf, Profil-Update, Lesekopie), `src/db` (einziger Zugriff auf SQLite) und `src/shared` (gemeinsame Typen und Domänenfunktionen, läuft auch im Browser). Die Grenzen stehen in `.dependency-cruiser.cjs`.
+- TypeScript durchgehend, Node 26 LTS, `pnpm`. Ein Paket mit `src/web` (React-SPA mit Vite, Tailwind, shadcn/ui, TanStack Router/Query/Table), `src/server` (Hono: liefert die SPA aus und eine JSON-API), `src/jobs` (Abruf, Profil-Update, Lesekopie), `src/storage` (dauerhafte Speicher: einziger Zugriff auf SQLite, Job-Status) und `src/shared` (gemeinsame Typen und Domänenfunktionen, läuft auch im Browser). Die Grenzen stehen in `.dependency-cruiser.cjs`.
 - Server und Jobs laufen per Type Stripping direkt als TypeScript (Importe mit `.ts`, nur löschbare Syntax); nur die SPA wird gebaut. Tests liegen als `*.test.ts` neben dem Code, E2E-Tests unter `e2e/`.
 - Daten: Rohdaten als `jsonl.gz` je Abruflauf und Endpunkt im privaten Daten-Repo, nie geändert. Lesekopie und Nutzerdaten je eine SQLite-Datei über `node:sqlite`, gekapselt in einem Modul. Begriffe in `docs/GLOSSARY.md`, Gründe in `docs/ADR.md`.
 - Eintrittsprüfung mit Zod für FMP-Antworten und congress-legislators. Unbekannte neue Felder und fehlerhafte Zeilen landen auf „Meldungen“.

@@ -1,6 +1,7 @@
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { cn } from "../lib/cn.ts";
+import { StatusBar } from "./StatusBar.tsx";
 import { Button } from "./ui/button.tsx";
 
 /**
@@ -44,8 +45,16 @@ export function AppShell() {
           <Brand />
         </div>
         <NavSection title="Posteingang">
-          <NavItem to="/posteingang/neu">Neu</NavItem>
-          <NavItem to="/posteingang/alle">Alle Meldungen</NavItem>
+          <li>
+            <Link to="/posteingang/$ordner" params={{ ordner: "neu" }} className={navLinkClass}>
+              Neu
+            </Link>
+          </li>
+          <li>
+            <Link to="/posteingang/$ordner" params={{ ordner: "alle" }} className={navLinkClass}>
+              Alle Meldungen
+            </Link>
+          </li>
         </NavSection>
         <NavSection title="Daten">
           <NavItem to="/meldungen">Meldungen</NavItem>
@@ -56,8 +65,11 @@ export function AppShell() {
         </NavSection>
       </nav>
 
-      <main id="inhalt" className="min-w-0">
-        <Outlet />
+      <main id="inhalt" className="min-w-0 lg:flex lg:h-screen lg:flex-col">
+        <StatusBar />
+        <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          <Outlet />
+        </div>
       </main>
     </div>
   );
@@ -65,7 +77,11 @@ export function AppShell() {
 
 function Brand() {
   return (
-    <Link to="/posteingang/neu" className="font-bold text-lg tracking-tight no-underline">
+    <Link
+      to="/posteingang/$ordner"
+      params={{ ordner: "neu" }}
+      className="font-bold text-lg tracking-tight no-underline"
+    >
       Congresstracker
     </Link>
   );
@@ -86,22 +102,15 @@ function NavSection({ title, children }: { title: string; children: ReactNode })
   );
 }
 
-type NavTarget =
-  | "/posteingang/neu"
-  | "/posteingang/alle"
-  | "/meldungen"
-  | "/trades"
-  | "/filter"
-  | "/abgeordnete"
-  | "/ausschuesse";
+type NavTarget = "/meldungen" | "/trades" | "/filter" | "/abgeordnete" | "/ausschuesse";
+
+const navLinkClass =
+  "mb-0.5 flex items-center justify-between gap-2 rounded-md px-3 py-2 font-medium text-ink-muted no-underline transition-colors hover:bg-sidebar-hover hover:text-ink data-[status=active]:bg-surface data-[status=active]:font-semibold data-[status=active]:text-accent-strong data-[status=active]:shadow-[inset_3px_0_0_var(--color-accent)]";
 
 function NavItem({ to, children }: { to: NavTarget; children: ReactNode }) {
   return (
     <li>
-      <Link
-        to={to}
-        className="mb-0.5 flex items-center justify-between gap-2 rounded-md px-3 py-2 font-medium text-ink-muted no-underline transition-colors hover:bg-sidebar-hover hover:text-ink data-[status=active]:bg-surface data-[status=active]:font-semibold data-[status=active]:text-accent-strong data-[status=active]:shadow-[inset_3px_0_0_var(--color-accent)]"
-      >
+      <Link to={to} className={navLinkClass}>
         {children}
       </Link>
     </li>

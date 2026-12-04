@@ -1,0 +1,17 @@
+/**
+ * Aufbau der Datenwurzel (Spec #20, Betrieb). Reine Pfadberechnung ohne Node-Module,
+ * damit Server, Jobs und Tests dieselbe Ablage verwenden.
+ */
+export function dataLayout(root: string) {
+  const repo = `${root}/daten-repo`;
+  return {
+    /** Klon des privaten Daten-Repos. */
+    dataRepo: repo,
+    /** Rohdaten von FMP, je Abruflauf ein Verzeichnis. */
+    fmpRaw: `${repo}/rohdaten/fmp`,
+    /** Lesekopien und Verweis auf die aktive. */
+    readCopy: `${root}/lesekopie`,
+    /** Job-Status als JSON-Zeilen. */
+    jobStatus: `${root}/job-status/laeufe.jsonl`,
+  };
+}

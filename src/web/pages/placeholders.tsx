@@ -3,26 +3,6 @@ import { EmptyState, Page } from "../components/Page.tsx";
 
 // Leere Seiten des Projektgerüsts (#22). Die folgenden Tickets ersetzen sie durch echte Inhalte.
 
-export function InboxNewPage() {
-  return (
-    <Page title="Neu">
-      <EmptyState title="Noch keine PTR-Meldungen">
-        Sobald der erste Abruf gelaufen ist, stehen hier die neuen PTR-Meldungen seit dem letzten Besuch.
-      </EmptyState>
-    </Page>
-  );
-}
-
-export function InboxAllPage() {
-  return (
-    <Page title="Alle Meldungen">
-      <EmptyState title="Noch keine PTR-Meldungen">
-        Hier stehen nach dem ersten Abruf alle PTR-Meldungen, nach Meldetag gruppiert.
-      </EmptyState>
-    </Page>
-  );
-}
-
 export function ProblemsPage() {
   return (
     <Page title="Meldungen">
@@ -82,7 +62,11 @@ export function NotFoundPage() {
     <Page title="Seite nicht gefunden">
       <EmptyState title="Diese Adresse gibt es nicht">
         Zurück zum{" "}
-        <Link to="/posteingang/neu" className="text-accent underline underline-offset-3">
+        <Link
+          to="/posteingang/$ordner"
+          params={{ ordner: "neu" }}
+          className="text-accent underline underline-offset-3"
+        >
           Posteingang
         </Link>
         .

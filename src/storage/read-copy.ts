@@ -1,0 +1,194 @@
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import type { PtrFiling, ReadCopyState, Trade } from "../shared/api.ts";
+import { TRADE_FIELDS, type TradeField } from "../shared/trade-id.ts";
+import { type Database, openDatabase } from "./sqlite.ts";
+
+/**
+ * Schemaversion der Lesekopie. Bei jeder Änderung am Schema erhöhen: Das Dashboard öffnet nur eine
+ * Lesekopie mit passender Version, der nächste Joblauf baut sie im neuen Schema.
+ */
+export const READ_COPY_SCHEMA_VERSION = 1;
+
+const POINTER = "aktuell.json";
+const FIELDS: readonly TradeField[] = [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])];
+const quoted = (name: string) => `"${name}"`;
+
+export interface ReadCopyContent {
+  builtAt: string;
+  trades: readonly Trade[];
+}
+
+/**
+ * Baut eine Lesekopie unter eigenem Dateinamen und schaltet danach den Verweis um. Ältere Lesekopien
+ * außer der bisher aktiven werden entfernt. Scheitert der Bau, bleibt die bisherige aktiv.
+ */
+export function publishReadCopy(dir: string, name: string, content: ReadCopyContent): void {
+  const file = `lesekopie-${name}.sqlite`;
+  mkdirSync(dir, { recursive: true });
+  const tmp = join(dir, `${file}.tmp`);
+  rmSync(tmp, { force: true });
+  const db = openDatabase(tmp);
+  try {
+    writeSchema(db);
+    writeContent(db, content);
+  } finally {
+    db.close();
+  }
+  renameSync(tmp, join(dir, file));
+
+  const previous = readPointer(dir);
+  writeFileSync(join(dir, `${POINTER}.tmp`), JSON.stringify({ datei: file }));
+  renameSync(join(dir, `${POINTER}.tmp`), join(dir, POINTER));
+
+  for (const old of readdirSync(dir)) {
+    if (old.startsWith("lesekopie-") && old !== file && old !== previous)
+      rmSync(join(dir, old), { force: true });
+  }
+}
+
+function writeSchema(db: Database) {
+  db.exec(`
+    CREATE TABLE meta (schluessel TEXT PRIMARY KEY, wert TEXT NOT NULL);
+    CREATE TABLE trades (
+      trade_id TEXT PRIMARY KEY,
+      ptr_id TEXT NOT NULL,
+      chamber TEXT NOT NULL,
+      link TEXT NOT NULL,
+      ${FIELDS.map((field) => `${quoted(field)} TEXT`).join(",\n      ")}
+    );
+    CREATE INDEX trades_ptr ON trades (ptr_id);
+  `);
+}
+
+function writeContent(db: Database, content: ReadCopyContent) {
+  const meta = db.prepare("INSERT INTO meta VALUES (?, ?)");
+  const columns = ["trade_id", "ptr_id", "chamber", "link", ...FIELDS.map(quoted)];
+  const insert = db.prepare(
+    `INSERT INTO trades (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+  );
+  db.exec("BEGIN");
+  meta.run("schema_version", String(READ_COPY_SCHEMA_VERSION));
+  meta.run("gebaut_am", content.builtAt);
+  for (const t of content.trades) {
+    insert.run(t.tradeId, t.ptrId, t.chamber, t.link, ...FIELDS.map((field) => t[field]));
+  }
+  db.exec("COMMIT");
+}
+
+function readPointer(dir: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(dir, POINTER), "utf8"));
+    const file = (parsed as { datei?: unknown }).datei;
+    return typeof file === "string" ? file : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lesender Zugriff auf eine veröffentlichte Lesekopie. */
+export interface ReadCopy {
+  builtAt: string;
+  listPtrFilings(): PtrFiling[];
+}
+
+export type ReadCopyLookup = { state: "ok"; readCopy: ReadCopy } | Exclude<ReadCopyState, { state: "ok" }>;
+
+/**
+ * Liefert die aktive Lesekopie. Wird der Verweis umgeschaltet, öffnet der nächste Aufruf die neue
+ * Datei; eine Lesekopie mit anderer Schemaversion wird nicht geöffnet.
+ */
+export function createReadCopySource(dir: string): { current(): ReadCopyLookup } {
+  let open: { file: string; mtimeMs: number; lookup: ReadCopyLookup; db?: Database } | undefined;
+
+  return {
+    current() {
+      const pointerPath = join(dir, POINTER);
+      if (!existsSync(pointerPath)) return { state: "missing" };
+      const mtimeMs = statSync(pointerPath).mtimeMs;
+      const file = readPointer(dir);
+      if (!file || !existsSync(join(dir, file))) return { state: "missing" };
+      if (open && open.file === file && open.mtimeMs === mtimeMs) return open.lookup;
+
+      open?.db?.close();
+      const db = openDatabase(join(dir, file), { readOnly: true });
+      const version = metaValue(db, "schema_version");
+      const found = version === null ? null : Number(version);
+      if (found !== READ_COPY_SCHEMA_VERSION) {
+        db.close();
+        open = {
+          file,
+          mtimeMs,
+          lookup: { state: "incompatible", found, expected: READ_COPY_SCHEMA_VERSION },
+        };
+        return open.lookup;
+      }
+      open = { file, mtimeMs, db, lookup: { state: "ok", readCopy: readCopy(db) } };
+      return open.lookup;
+    },
+  };
+}
+
+function metaValue(db: Database, key: string): string | null {
+  try {
+    const row = db.prepare("SELECT wert FROM meta WHERE schluessel = ?").get(key) as
+      | { wert: string }
+      | undefined;
+    return row?.wert ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readCopy(db: Database): ReadCopy {
+  const allTrades = db.prepare(
+    `SELECT * FROM trades ORDER BY "disclosureDate" DESC, "lastName", "firstName", ptr_id, "transactionDate" DESC, "symbol", trade_id`,
+  );
+  return {
+    builtAt: metaValue(db, "gebaut_am") ?? "",
+    listPtrFilings() {
+      const filings = new Map<string, PtrFiling>();
+      for (const row of allTrades.all() as Record<string, string | null>[]) {
+        const trade = toTrade(row);
+        let filing = filings.get(trade.ptrId);
+        if (!filing) {
+          filing = {
+            ptrId: trade.ptrId,
+            link: trade.link,
+            chamber: trade.chamber,
+            disclosureDate: trade.disclosureDate ?? "",
+            senateID: trade.senateID,
+            firstName: trade.firstName,
+            lastName: trade.lastName,
+            office: trade.office,
+            district: trade.district,
+            trades: [],
+          };
+          filings.set(trade.ptrId, filing);
+        }
+        filing.trades.push(trade);
+      }
+      return [...filings.values()];
+    },
+  };
+}
+
+function toTrade(row: Record<string, string | null>): Trade {
+  const trade = {
+    tradeId: row.trade_id,
+    ptrId: row.ptr_id,
+    chamber: row.chamber,
+    link: row.link,
+    ...Object.fromEntries(FIELDS.map((field) => [field, row[field] ?? null])),
+  };
+  return trade as Trade;
+}

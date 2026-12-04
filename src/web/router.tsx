@@ -1,9 +1,11 @@
-import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, notFound, redirect } from "@tanstack/react-router";
+import type { JSX } from "react";
 import { AppShell } from "./components/AppShell.tsx";
+import { isFolder } from "./pages/inbox/folders.ts";
+import { InboxPage } from "./pages/inbox/InboxPage.tsx";
+import { EmptyPane, FilingPane, TradePane } from "./pages/inbox/panes.tsx";
 import {
   CommitteesPage,
-  InboxAllPage,
-  InboxNewPage,
   MembersPage,
   NotFoundPage,
   ProblemsPage,
@@ -13,19 +15,32 @@ import {
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFoundPage });
 
-const page = (path: string, component: () => React.JSX.Element) =>
+const page = (path: string, component: () => JSX.Element) =>
   createRoute({ getParentRoute: () => rootRoute, path, component });
+
+// Posteingang: /posteingang/<ordner>[/<ptrId>[/trade/<tradeId>]], der Lesebereich ist die Kindroute.
+const inboxRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/posteingang/$ordner",
+  beforeLoad: ({ params }) => {
+    if (!isFolder(params.ordner)) throw notFound();
+  },
+  component: InboxPage,
+});
 
 const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
     beforeLoad: () => {
-      throw redirect({ to: "/posteingang/neu", replace: true });
+      throw redirect({ to: "/posteingang/$ordner", params: { ordner: "neu" }, replace: true });
     },
   }),
-  page("/posteingang/neu", InboxNewPage),
-  page("/posteingang/alle", InboxAllPage),
+  inboxRoute.addChildren([
+    createRoute({ getParentRoute: () => inboxRoute, path: "/", component: EmptyPane }),
+    createRoute({ getParentRoute: () => inboxRoute, path: "$ptrId", component: FilingPane }),
+    createRoute({ getParentRoute: () => inboxRoute, path: "$ptrId/trade/$tradeId", component: TradePane }),
+  ]),
   page("/meldungen", ProblemsPage),
   page("/trades", TradesPage),
   page("/filter", SavedFiltersPage),

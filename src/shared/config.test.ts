@@ -4,7 +4,13 @@ import { readConfig } from "./config.ts";
 describe("Konfiguration", () => {
   test("liest Datenwurzel und feste user_id aus der Umgebung", () => {
     const config = readConfig({ CT_DATA_ROOT: "/daten", CT_USER_ID: "nutzer" });
-    expect(config).toEqual({ dataRoot: "/daten", userId: "nutzer", port: 8080, webRoot: "dist/web" });
+    expect(config).toEqual({
+      dataRoot: "/daten",
+      userId: "nutzer",
+      port: 8080,
+      webRoot: "dist/web",
+      image: { tag: "lokal", sha: "unbekannt" },
+    });
   });
 
   test("übernimmt Port und SPA-Verzeichnis, wenn gesetzt", () => {
