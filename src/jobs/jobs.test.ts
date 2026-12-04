@@ -1,10 +1,12 @@
-import { mkdirSync, mkdtempSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { dataLayout } from "../shared/paths.ts";
 import { tradeId } from "../shared/trade-id.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
+import { openUserData } from "../storage/user-data.ts";
 import { readRawRecords } from "./fmp/raw-data.ts";
 import { fmpUrl } from "./fmp/transport.ts";
 import { runDailyJob, runScheduledJobs, runWeeklyJob } from "./jobs.ts";
@@ -493,5 +495,127 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     expect(await run()).toEqual(["taeglich"]);
     clock.set("2026-12-14T06:00:00Z"); // Montag; der Sonntag fiel aus, der letzte Wochenlauf ist 8 Tage alt
     expect(await run()).toEqual(["taeglich", "woechentlich"]);
+  });
+});
+
+describe("Daten-Repo", () => {
+  /** Ein leeres Bare-Repo als Remote des Daten-Repos. */
+  function newRemote() {
+    const remote = mkdtempSync(join(tmpdir(), "ct-daten-remote-"));
+    git(remote, "init", "--quiet", "--bare", "--initial-branch=main");
+    return remote;
+  }
+  const git = (dir: string, ...args: string[]) =>
+    execFileSync("git", ["-C", dir, "-c", "user.name=Test", "-c", "user.email=test@example.org", ...args], {
+      encoding: "utf8",
+    });
+  /** Ein frischer Klon des Remotes, so wie ihn ein anderer Rechner sähe. */
+  function cloneOf(remote: string) {
+    const dir = mkdtempSync(join(tmpdir(), "ct-daten-klon-"));
+    execFileSync("git", ["clone", "--quiet", remote, dir]);
+    return dir;
+  }
+  const commitsTouching = (remote: string, path: string) =>
+    git(remote, "log", "--format=%H", "main", "--", path).split("\n").filter(Boolean).length;
+  const rejectPushes = (remote: string, reject: boolean) =>
+    reject
+      ? writeFileSync(join(remote, "hooks/pre-receive"), "#!/bin/sh\necho abgelehnt >&2\nexit 1\n", {
+          mode: 0o755,
+        })
+      : rmSync(join(remote, "hooks/pre-receive"));
+
+  const deliveries: FakeDeliveries = {
+    "house-latest": [[fakeTrade(), OLD]],
+    "senate-latest": [[OLD_SENATE]],
+  };
+  const job = (root: string, remote: string, clock: ReturnType<typeof createTestClock>) =>
+    runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp(deliveries),
+      clock,
+      dataRepo: { remote },
+    });
+
+  test("committet und pusht Rohdaten und eine lesbare Sicherung der Nutzerdaten, ohne Lesekopie", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+    const remote = newRemote();
+    openUserData(dataLayout(root).userData).write("ich", "gelesen", ["ptr:a", "meldung:b"], "2026-12-03");
+
+    const entry = await job(root, remote, createTestClock("2026-12-04T06:00:00Z"));
+
+    expect(entry.meldungen).toEqual([]);
+    const clone = cloneOf(remote);
+    expect(readdirSync(clone).filter((name) => name !== ".git")).toEqual(["nutzerdaten", "rohdaten"]);
+    const backup = openUserData(join(clone, "nutzerdaten/nutzerdaten.sqlite"));
+    expect(backup.keys("ich", "gelesen", "")).toEqual(["meldung:b", "ptr:a"]);
+  });
+
+  test("committet die Sicherung der Nutzerdaten nur, wenn sie sich inhaltlich geändert hat", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+    const remote = newRemote();
+    const userData = openUserData(dataLayout(root).userData);
+    userData.write("ich", "gelesen", ["ptr:a"], "2026-12-03");
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+
+    await job(root, remote, clock);
+    // Hin und zurück: gleicher Inhalt wie vorher.
+    userData.write("ich", "gelesen", ["ptr:b"], "2026-12-04");
+    userData.write("ich", "gelesen", ["ptr:b"], null);
+    clock.set("2026-12-05T06:00:00Z");
+    await job(root, remote, clock);
+    expect(commitsTouching(remote, "rohdaten")).toBe(2);
+    expect(commitsTouching(remote, "nutzerdaten")).toBe(1);
+
+    userData.write("ich", "filter", ["Senat"], "{}");
+    clock.set("2026-12-06T06:00:00Z");
+    await job(root, remote, clock);
+    expect(commitsTouching(remote, "nutzerdaten")).toBe(2);
+  });
+
+  test("gescheiterter Push: Lesekopie ist veröffentlicht, Meldung im Job-Status, der nächste Lauf pusht nach", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+    const remote = newRemote();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await job(root, remote, clock);
+
+    rejectPushes(remote, true);
+    clock.set("2026-12-05T06:00:00Z");
+    const failed = await job(root, remote, clock);
+
+    expect(failed.lesekopie).toBe("neu gebaut");
+    expect(failed.meldungen).toEqual([
+      expect.objectContaining({
+        schluessel: `push-gescheitert:${failed.lauf}`,
+        titel: "Push ins Daten-Repo gescheitert",
+        text: expect.stringContaining("abgelehnt"),
+      }),
+    ]);
+    expect(readCopyIn(root).builtAt).toMatch(/^2026-12-05T/);
+    expect(commitsTouching(remote, "rohdaten")).toBe(1);
+
+    rejectPushes(remote, false);
+    clock.set("2026-12-06T06:00:00Z");
+    expect((await job(root, remote, clock)).meldungen).toEqual([]);
+    expect(readdirSync(join(cloneOf(remote), "rohdaten/fmp/2026"))).toHaveLength(3);
+  });
+
+  test("holt vor dem Lauf Änderungen von Hand und pusht danach darauf aufbauend", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ct-job-"));
+    const remote = newRemote();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await job(root, remote, clock);
+
+    const elsewhere = cloneOf(remote);
+    writeFileSync(join(elsewhere, "korrektur.json"), "[]\n");
+    git(elsewhere, "add", "-A");
+    git(elsewhere, "commit", "--quiet", "-m", "Korrektur von Hand");
+    git(elsewhere, "push", "--quiet");
+
+    clock.set("2026-12-05T06:00:00Z");
+    expect((await job(root, remote, clock)).meldungen).toEqual([]);
+    expect(readFileSync(join(dataLayout(root).dataRepo, "korrektur.json"), "utf8")).toBe("[]\n");
+    expect(commitsTouching(remote, "korrektur.json")).toBe(1);
+    expect(commitsTouching(remote, "rohdaten")).toBe(2);
   });
 });

@@ -9,6 +9,8 @@ export function dataLayout(root: string) {
     dataRepo: repo,
     /** Rohdaten von FMP, je Abruflauf ein Verzeichnis. */
     fmpRaw: `${repo}/rohdaten/fmp`,
+    /** Standard-Sicherungsziel der Nutzerdaten (Einstellung `CT_USER_DATA_BACKUP`). */
+    userDataBackup: `${repo}/nutzerdaten/nutzerdaten.sqlite`,
     /** Profil-JSON je BioGuide-ID und Liste der verarbeiteten Quellstände. */
     profiles: `${repo}/profile`,
     /** Lokale Git-Kopie von congress-legislators. */

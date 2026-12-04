@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { openDatabase } from "./sqlite.ts";
 
@@ -51,3 +51,23 @@ export function openUserData(file: string) {
 }
 
 export type UserData = ReturnType<typeof openUserData>;
+
+/**
+ * Sichert die Nutzerdaten per `VACUUM INTO` nach `target`, als konsistenten Stand auch während das
+ * Dashboard schreibt. Die Sicherung wird nur ersetzt, wenn sich ihr Inhalt geändert hat; `VACUUM INTO`
+ * schreibt gleichen Inhalt byte-gleich. Ohne Nutzerdaten gibt es nichts zu sichern.
+ */
+export function backupUserData(file: string, target: string): void {
+  if (!existsSync(file)) return;
+  mkdirSync(dirname(target), { recursive: true });
+  const fresh = `${target}.neu`;
+  rmSync(fresh, { force: true });
+  const db = openDatabase(file, { readOnly: true });
+  try {
+    db.prepare("VACUUM INTO ?").run(fresh);
+  } finally {
+    db.close();
+  }
+  if (existsSync(target) && readFileSync(target).equals(readFileSync(fresh))) rmSync(fresh);
+  else renameSync(fresh, target);
+}

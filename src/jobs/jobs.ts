@@ -4,7 +4,9 @@ import { dataLayout } from "../shared/paths.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 import { appendJobStatus, type JobKind, type JobRunEntry, readJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
+import { backupUserData } from "../storage/user-data.ts";
 import { type Clock, isoDay, oneMonthBefore } from "./clock.ts";
+import { createDataRepo, type DataRepoRemote } from "./data-repo.ts";
 import { createFmpClient } from "./fmp/client.ts";
 import { rawFileOf, readProtocols, runDir, writeProtocol } from "./fmp/runs.ts";
 import type { FmpTransport } from "./fmp/transport.ts";
@@ -39,6 +41,10 @@ export interface JobContext {
   clock: Clock;
   /** Git-Remote von congress-legislators; Tests geben ein lokales Repo vor. */
   legislators: string;
+  /** Remote des Daten-Repos; ohne bleibt das Daten-Repo ein Verzeichnis ohne Commit (Tests). */
+  dataRepo?: DataRepoRemote;
+  /** Sicherungsziel der Nutzerdaten; Standard ist ein Pfad im Daten-Repo. */
+  userDataBackup?: string;
 }
 
 /**
@@ -95,17 +101,19 @@ export async function runScheduledJobs(context: JobContext): Promise<JobRunEntry
 const DAY_MS = 24 * 60 * 60_000;
 
 /**
- * Gemeinsamer Ablauf von Tages- und Wochenjob: je Kammer abrufen bis zur Zeitgrenze, Protokoll
- * schreiben, wöchentlich die Profile aktualisieren, danach die Lesekopie aus allen Rohdaten und
- * Profilen neu bauen und den Job-Status samt Meldungen (unvollständiger Abruf, Profil-Update,
- * gescheiterter Neubau) anhängen.
+ * Gemeinsamer Ablauf von Tages- und Wochenjob: Daten-Repo holen, je Kammer abrufen bis zur
+ * Zeitgrenze, Protokoll schreiben, wöchentlich die Profile aktualisieren, danach die Lesekopie aus
+ * allen Rohdaten und Profilen neu bauen, Nutzerdaten sichern, committen und pushen und den Job-Status
+ * samt Meldungen (unvollständiger Abruf, Profil-Update, gescheiterter Neubau oder Push) anhängen.
  */
 async function runTradesJob(
-  { dataRoot, transport, clock, legislators }: JobContext,
+  { dataRoot, transport, clock, legislators, dataRepo, userDataBackup }: JobContext,
   art: JobKind,
   cutoffFor: (chamber: Chamber, previous: ReturnType<typeof readProtocols>, today: string) => string,
 ): Promise<JobRunEntry> {
   const layout = dataLayout(dataRoot);
+  const repo = dataRepo && createDataRepo(layout.dataRepo, dataRepo);
+  const pullError = repo?.pull();
   const beginn = clock.now();
   const run = runDir(layout.fmpRaw, `${beginn.toISOString().replaceAll(":", "-")}-${art}`);
   const client = createFmpClient(transport, clock);
@@ -164,6 +172,16 @@ async function runTradesJob(
       zeitpunkt: clock.now().toISOString(),
       titel: "Neubau der Lesekopie gescheitert",
       text: `${entry.fehler}\n\nDie bisherige Lesekopie bleibt aktiv. Lauf ${run.laufId}.`,
+    });
+  }
+  backupUserData(layout.userData, userDataBackup ?? layout.userDataBackup);
+  const pushError = repo?.commitAndPush(`Lauf ${run.laufId}`);
+  if (pushError) {
+    meldungen.push({
+      schluessel: `push-gescheitert:${run.laufId}`,
+      zeitpunkt: clock.now().toISOString(),
+      titel: "Push ins Daten-Repo gescheitert",
+      text: `${pullError ? `Holen: ${pullError}\n\nPush: ` : ""}${pushError}\n\nDie Änderungen bleiben im lokalen Klon, der nächste Lauf pusht sie mit. Die Lesekopie ist davon nicht betroffen. Lauf ${run.laufId}.`,
     });
   }
   entry.ende = clock.now().toISOString();
