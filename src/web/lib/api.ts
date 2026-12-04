@@ -1,22 +1,25 @@
-import { useQuery } from "@tanstack/react-query";
-import type { ApiError, OperationsStatus, PtrFiling } from "../../shared/api.ts";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ApiError, OperationsStatus, PtrFiling, ReadScope, SetReadRequest } from "../../shared/api.ts";
 
 /** Fehler einer API-Anfrage mit der Meldung des Servers. */
 export class ApiRequestError extends Error {}
 
-async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path, { headers: { accept: "application/json" } });
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: { accept: "application/json", "content-type": "application/json" },
+  });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as ApiError | null;
     throw new ApiRequestError(body?.fehler ?? `Anfrage fehlgeschlagen (HTTP ${response.status})`);
   }
-  return (await response.json()) as T;
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 export const useOperationsStatus = () =>
   useQuery({
     queryKey: ["status"],
-    queryFn: () => getJson<OperationsStatus>("/api/status"),
+    queryFn: () => request<OperationsStatus>("/api/status"),
     refetchInterval: 60_000,
   });
 
@@ -24,6 +27,36 @@ export const useOperationsStatus = () =>
 export const usePtrFilings = () =>
   useQuery({
     queryKey: ["ptr-meldungen"],
-    queryFn: () => getJson<PtrFiling[]>("/api/ptr-meldungen"),
+    queryFn: () => request<PtrFiling[]>("/api/ptr-meldungen"),
     staleTime: 60_000,
   });
+
+const readKey = (scope: ReadScope) => ["gelesen", scope];
+
+/** IDs eines Bereichs, die der Nutzer als gelesen markiert hat. */
+export const useReadIds = (scope: ReadScope) =>
+  useQuery({
+    queryKey: readKey(scope),
+    queryFn: () => request<string[]>(`/api/gelesen/${scope}`),
+    select: (ids) => new Set(ids),
+  });
+
+/** Setzt „gelesen“ sofort in der Anzeige und nimmt es zurück, wenn der Server es ablehnt. */
+export function useSetRead(scope: ReadScope) {
+  const queryClient = useQueryClient();
+  const key = readKey(scope);
+  return useMutation({
+    mutationFn: (change: SetReadRequest) =>
+      request<void>(`/api/gelesen/${scope}`, { method: "POST", body: JSON.stringify(change) }),
+    onMutate: async ({ ids, gelesen }) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<string[]>(key);
+      queryClient.setQueryData<string[]>(key, (old = []) =>
+        gelesen ? [...new Set([...old, ...ids])] : old.filter((id) => !ids.includes(id)),
+      );
+      return { previous };
+    },
+    onError: (_error, _change, context) => queryClient.setQueryData(key, context?.previous),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+  });
+}

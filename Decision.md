@@ -34,3 +34,11 @@ Hier stehen Entscheidungen, die im Code leicht änderbar sind oder das Ergebnis 
 - **Fokus im Lesebereich.** Jeder neu geöffnete Inhalt bekommt den Fokus auf seine Überschrift, außer beim Laden der Seite per Direktlink. Der Bestand wird höchstens minütlich neu geladen, Liste und Lesebereich teilen ihn.
 - **Lesebereich und Zurück.** URLs `/posteingang/<ordner>/<ptrId>` und `/posteingang/<ordner>/<ptrId>/trade/<tradeId>`. Der Zurück-Stapel ist die Browser-Historie: „← Zurück“ erscheint, wenn es einen vorigen Eintrag gibt; der Pfad führt immer zur PTR-Meldung zurück. Die Detailseite des Trades (#30) ersetzt später die Ansicht im Lesebereich.
 - **Speichertests unterhalb der Job-Ebene:** Die Prüfung der Schemaversion und das Umschalten des Verweises sind über den Tagesjob nicht auslösbar und werden deshalb direkt an `createReadCopySource` getestet.
+
+## #24 Gelesen-Status im Posteingang
+
+- **Nutzerdaten** liegen in `<Datenwurzel>/nutzerdaten/nutzerdaten.sqlite`, Tabelle `nutzerdaten (user_id, art, schlüssel, wert)` als `STRICT`, Primärschlüssel über die ersten drei Spalten. Die Tabelle entsteht beim Öffnen, Migrationen gibt es keine. Das Modul (`src/storage/user-data.ts`) kennt nur Schlüssel lesen und Werte setzen oder entfernen, damit gespeicherte Filter (#32) dieselbe Tabelle nutzen.
+- **Gelesen** ist die Art `gelesen` mit Schlüssel `<bereich>:<id>` (heute `ptr:<PTR-ID>`, mit #25 `meldung:<Schlüssel>`) und dem Zeitpunkt als Wert. Zurücksetzen löscht die Zeile.
+- **API:** `GET /api/gelesen/<bereich>` liefert die gelesenen IDs, `POST /api/gelesen/<bereich>` mit `{ ids, gelesen }` setzt oder setzt zurück, einzeln wie für alle sichtbaren, in einer Transaktion. Der Status liegt bewusst nicht in `/api/ptr-meldungen`, damit ein Klick nicht den ganzen Bestand neu lädt; die SPA setzt ihn optimistisch und nimmt ihn bei Ablehnung zurück.
+- **Bedienung:** Gelesen wird nur ausdrücklich gesetzt (Schalter im Lesebereich, „Alle als gelesen markieren“ über der Liste), nicht beim Öffnen. Ungelesenes steht fett mit Punkt, für Screenreader mit „gelesen“/„ungelesen“ im Linknamen.
+- **E2E-Neustart:** Der Test startet ein eigenes Dashboard auf eigener Datenwurzel (`e2e/dashboard.ts`), stoppt es und startet es neu; so bleibt der gemeinsame Testserver der übrigen Tests unberührt.

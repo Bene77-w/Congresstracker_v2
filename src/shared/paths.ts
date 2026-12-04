@@ -13,5 +13,7 @@ export function dataLayout(root: string) {
     readCopy: `${root}/lesekopie`,
     /** Job-Status als JSON-Zeilen. */
     jobStatus: `${root}/job-status/laeufe.jsonl`,
+    /** Nutzerdaten (gelesen, gespeicherte Filter); lassen sich nicht neu bauen. */
+    userData: `${root}/nutzerdaten/nutzerdaten.sqlite`,
   };
 }

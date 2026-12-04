@@ -4,7 +4,7 @@ import type { PtrFiling, Trade } from "../../../shared/api.ts";
 import { TRADE_FIELDS } from "../../../shared/trade-id.ts";
 import { ErrorState, Loading } from "../../components/Page.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { usePtrFilings } from "../../lib/api.ts";
+import { usePtrFilings, useReadIds, useSetRead } from "../../lib/api.ts";
 import { chamberLabel, formatDay, personName } from "../../lib/format.ts";
 import type { Folder } from "./folders.ts";
 import { TradeChip } from "./InboxPage.tsx";
@@ -71,6 +71,7 @@ export function FilingPane() {
           <span className="sr-only"> (öffnet in neuem Tab)</span>
         </a>
       </p>
+      <ReadToggle ptrId={filing.ptrId} />
 
       <div className="mt-6 overflow-x-auto rounded-lg border border-line bg-surface shadow-card">
         <table className="w-full border-collapse">
@@ -121,6 +122,29 @@ export function FilingPane() {
     </article>
   ));
   return content;
+}
+
+/** Setzt oder entfernt „gelesen“ für die geöffnete PTR-Meldung. */
+function ReadToggle({ ptrId }: { ptrId: string }) {
+  const read = useReadIds("ptr");
+  const setRead = useSetRead("ptr");
+  if (!read.data) return null;
+  const isRead = read.data.has(ptrId);
+  return (
+    <p className="mt-4 flex flex-wrap items-center gap-3">
+      <Button size="sm" onClick={() => setRead.mutate({ ids: [ptrId], gelesen: !isRead })}>
+        {isRead ? "Als ungelesen markieren" : "Als gelesen markieren"}
+      </Button>
+      <span role="status" className="text-ink-subtle text-sm">
+        {isRead ? "Gelesen" : "Ungelesen"}
+      </span>
+      {setRead.isError && (
+        <span role="alert" className="text-danger text-sm">
+          Nicht gespeichert: {setRead.error.message}
+        </span>
+      )}
+    </p>
+  );
 }
 
 const FIELD_LABELS: Record<(typeof TRADE_FIELDS)["house"][number], string> = {

@@ -10,7 +10,8 @@ import { createApp } from "./app.ts";
 
 let webRoot: string;
 const image = { tag: "main", sha: "abc123" };
-const app = (dataRoot = mkdtempSync(join(tmpdir(), "ct-data-"))) => createApp({ webRoot, dataRoot, image });
+const newDataRoot = () => mkdtempSync(join(tmpdir(), "ct-data-"));
+const app = (dataRoot = newDataRoot(), userId = "ich") => createApp({ webRoot, dataRoot, userId, image });
 
 beforeAll(() => {
   webRoot = mkdtempSync(join(tmpdir(), "ct-web-"));
@@ -119,5 +120,47 @@ describe("PTR-Meldungen", () => {
       lastName: "Muster",
     });
     expect(filings[0]?.trades.map((t) => t.symbol)).toEqual(["ACME"]);
+  });
+
+  describe("Gelesen-Status", () => {
+    const A = "aaaaaaaaaaaaaaaa";
+    const B = "bbbbbbbbbbbbbbbb";
+    const setRead = (server: ReturnType<typeof app>, body: unknown) =>
+      server.request("/api/gelesen/ptr", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const readIds = async (server: ReturnType<typeof app>) =>
+      (await (await server.request("/api/gelesen/ptr")).json()) as string[];
+
+    test("setzt gelesen für viele PTR-Meldungen auf einmal und setzt einzelne zurück", async () => {
+      const server = app();
+      expect(await readIds(server)).toEqual([]);
+
+      expect((await setRead(server, { ids: [A, B], gelesen: true })).status).toBe(204);
+      expect(await readIds(server)).toEqual([A, B]);
+
+      expect((await setRead(server, { ids: [A], gelesen: false })).status).toBe(204);
+      expect(await readIds(server)).toEqual([B]);
+    });
+
+    test("gilt je user_id und übersteht einen Neustart des Servers", async () => {
+      const dataRoot = newDataRoot();
+      await setRead(app(dataRoot, "ich"), { ids: [A], gelesen: true });
+
+      expect(await readIds(app(dataRoot, "ich"))).toEqual([A]);
+      expect(await readIds(app(dataRoot, "jemand-anderes"))).toEqual([]);
+    });
+
+    test("weist ungültige IDs und unbekannte Bereiche ab, ohne etwas zu schreiben", async () => {
+      const server = app();
+      const invalid = await setRead(server, { ids: [A, "../x"], gelesen: true });
+      expect(invalid.status).toBe(400);
+      expect(await invalid.json()).toHaveProperty("fehler");
+      expect((await setRead(server, { ids: [A] })).status).toBe(400);
+      expect((await server.request("/api/gelesen/sonstwas")).status).toBe(404);
+      expect(await readIds(server)).toEqual([]);
+    });
   });
 });
