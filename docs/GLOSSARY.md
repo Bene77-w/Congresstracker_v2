@@ -10,4 +10,4 @@
 
 **Aufbauphase** sind die ersten 100 Tage eines Kongresses. Eintritte in dieser Phase gelten ab dem 3. Januar oder dem späteren Amtsantritt der Person, weil congress-legislators die Erstbesetzung erst Tage bis Wochen nach dem Beschluss nachträgt.
 
-**Korrektur** ist ein Handeintrag, der für ein Zeitfenster `[von, bis)` den vollständigen Wert einer Mitgliedschaft festlegt und dort Vorrang vor der Quelle hat. Er ändert keine gespeicherten Quellstände.
+**Korrektur** ist ein Handeintrag, der für ein Zeitfenster `[von, bis)` den vollständigen Wert einer Mitgliedschaft festlegt und dort Vorrang vor der Quelle hat, bis ein neuer Quellstand genau diese Mitgliedschaft auf einen anderen Wert ändert. Er ändert keine gespeicherten Quellstände; sein wirksames Ende wird beim Lesen berechnet.
