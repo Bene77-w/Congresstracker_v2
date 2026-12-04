@@ -160,8 +160,8 @@ async function runTradesJob(
     meldungen,
   };
   if (art === "woechentlich") {
-    const repo = createSourceRepo(layout.legislators, legislators);
-    const { fehler, ...result } = updateProfiles(repo, layout.profiles, {
+    const source = createSourceRepo(layout.legislators, legislators);
+    const { fehler, ...result } = updateProfiles(source, layout.profiles, {
       now: clock.now(),
       laufId: run.laufId,
     });

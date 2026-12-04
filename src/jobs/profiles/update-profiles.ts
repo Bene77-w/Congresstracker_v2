@@ -71,18 +71,14 @@ export function updateProfiles(
   profilesDir: string,
   { now, laufId }: { now: Date; laufId: string },
 ): ProfileUpdateResult {
-  const layout = profileLayout(profilesDir);
   const meldungen = new Map<string, Problem>();
   const report = (p: Problem) => {
     if (!meldungen.has(p.schluessel)) meldungen.set(p.schluessel, p);
   };
-  const processed: ProcessedState[] = existsSync(layout.states)
-    ? JSON.parse(readFileSync(layout.states, "utf8"))
-    : [];
-
   try {
-    repo.fetch();
+    return { quellstaende: replayStates(repo, profilesDir, now, report), meldungen: [...meldungen.values()] };
   } catch (error) {
+    // Der Klon holt auch Blobs erst bei Bedarf übers Netz; ein Fehler kommt vor dem Schreiben.
     const fehler = error instanceof Error ? error.message.split("\n")[0] : String(error);
     report({
       schluessel: `profil-abruf-fehlgeschlagen:${laufId}`,
@@ -92,10 +88,40 @@ export function updateProfiles(
     });
     return { quellstaende: 0, fehler, meldungen: [...meldungen.values()] };
   }
+}
+
+/** Spielt die neuen Quellstände ab und schreibt die Ablage; liefert die Zahl der Quellstände. */
+function replayStates(
+  repo: SourceRepo,
+  profilesDir: string,
+  now: Date,
+  report: (p: Problem) => void,
+): number {
+  const layout = profileLayout(profilesDir);
+  const processed: ProcessedState[] = existsSync(layout.states)
+    ? JSON.parse(readFileSync(layout.states, "utf8"))
+    : [];
+  repo.fetch();
 
   const after = processed.at(-1)?.commit ?? null;
   const states = repo.statesAfter(after);
-  const profiles = new Map(readProfiles(profilesDir).map((p) => [p.bioguide, p]));
+  // Änderungen aus Quellständen, die nicht in der Liste stehen, schrieb ein abgebrochener Lauf; sie
+  // werden verworfen und mit dem erneuten Abspielen wieder angelegt.
+  const known = new Set(processed.map((p) => p.commit));
+  const recorded = <T extends { quellstand: string }>(changes: T[]) =>
+    changes.filter((c) => known.has(c.quellstand));
+  const profiles = new Map(
+    readProfiles(profilesDir).map((p) => [
+      p.bioguide,
+      {
+        ...p,
+        profil: recorded(p.profil),
+        mitgliedschaften: Object.fromEntries(
+          Object.entries(p.mitgliedschaften).map(([c, l]) => [c, recorded(l)]),
+        ),
+      },
+    ]),
+  );
   const changed = new Set<string>();
   const profileOf = (id: string) => {
     let profile = profiles.get(id);
@@ -105,7 +131,9 @@ export function updateProfiles(
     }
     return profile;
   };
-  const directory = readCommitteeDirectory(profilesDir);
+  const directory = Object.fromEntries(
+    Object.entries(readCommitteeDirectory(profilesDir)).map(([code, changes]) => [code, recorded(changes)]),
+  );
   let directoryChanged = false;
 
   // Je Ausschuss-Code die Personen mit Sitz und ihre letzte Änderung.
@@ -241,7 +269,7 @@ export function updateProfiles(
       text: `congress-legislators hat ${MEMBERSHIP_FILE} zuletzt am ${last.zeitpunkt.slice(0, 10)} geändert (${last.commit.slice(0, 7)}). Wechsel seitdem fehlen in den Profilen, bis die Quelle nachträgt.`,
     });
   }
-  return { quellstaende: states.length, meldungen: [...meldungen.values()] };
+  return states.length;
 }
 
 /**

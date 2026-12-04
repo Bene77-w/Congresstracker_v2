@@ -1,6 +1,7 @@
 // Lokale Git-Kopie von congress-legislators: Holen, Quellstände auflisten, Dateien lesen.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
 import { COMMITTEES_FILE, MEMBERSHIP_FILE } from "../../shared/committees.ts";
 import { LEGISLATOR_FILES } from "../../shared/legislators.ts";
@@ -51,7 +52,7 @@ export function createSourceRepo(dir: string, remote: string) {
 
     /** Klont beim ersten Mal (ohne Blobs, sie kommen bei Bedarf), holt sonst `main`. */
     fetch() {
-      if (!existsSync(dir)) {
+      if (!existsSync(join(dir, ".git"))) {
         execFileSync(
           "git",
           ["clone", "--quiet", "--filter=blob:none", "--no-checkout", "--branch", BRANCH, remote, dir],

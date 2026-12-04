@@ -58,6 +58,14 @@ describe("Rendite eines Trades", () => {
       index: expect.closeTo(0.1),
       difference: 0,
     });
+    // Fehlt der Aktie ein Handelstag, misst ^GSPC trotzdem denselben Zeitraum wie die Aktie.
+    const gap = tradeReturns(
+      stock.filter((p) => p.date !== "2026-01-05"),
+      stock,
+      "2026-01-05",
+    );
+    expect(gap?.startDate).toBe("2026-01-02");
+    expect(gap?.horizons[0]?.span?.difference).toBe(0);
   });
 
   test("ein noch nicht erreichter Horizont bleibt leer, „bis heute“ endet am letzten Kurs", () => {

@@ -89,13 +89,13 @@ export interface Committee {
   aktiv: boolean;
 }
 
-/** Ein Zeitraum `[von, bis)` mit gleichem Sitz in einem Ausschuss. */
+/** Ein Zeitraum `[von, bis)` mit gleichem Sitz in einem Ausschuss; `null` nur aus einer Korrektur. */
 export interface MembershipRow {
   bioguide: string;
   code: string;
   von: string;
   bis: string;
-  seat: Seat;
+  seat: Seat | null;
   /** Die Korrektur, die den Sitz in diesem Zeitraum festlegt. */
   korrektur: CorrectionRef | null;
 }
@@ -116,7 +116,7 @@ export interface CommitteeSummary extends Committee {
 export interface CommitteeDetail extends Committee {
   parent: Committee | null;
   unterausschuesse: Committee[];
-  mitglieder: (MembershipRow & { profile: ProfileValue; aktuell: boolean })[];
+  mitglieder: (MembershipRow & { seat: Seat; profile: ProfileValue; aktuell: boolean })[];
   trades: Trade[];
 }
 

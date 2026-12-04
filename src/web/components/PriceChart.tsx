@@ -55,7 +55,7 @@ export function PriceChart({ symbol, stock, index, baseDate, markers }: PriceCha
   );
   const kinds = [...new Set(markers.map((m) => m.label))];
   const dashOf = (label: string) => MARKER_DASH[kinds.indexOf(label)];
-  const named = [...new Set(markers.map((m) => `${m.label} ${formatDay(m.date)}`))];
+  const named = [...new Set(visible.map(([, m]) => `${m.label} ${formatDay(m.date)}`))];
 
   const description = `Kursverlauf von ${symbol} und S&P 500 (${INDEX_SYMBOL}) vom ${formatDay(first.date)} bis ${formatDay(last.date)}, normiert auf 100 am ${formatDay(baseDate)}. Zuletzt ${symbol} bei ${end(lines.stock)}, ${INDEX_SYMBOL} bei ${end(lines.index)}. Markiert: ${named.join(", ")}.`;
 

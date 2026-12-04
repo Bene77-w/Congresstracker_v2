@@ -48,7 +48,7 @@ describe("Mitgliedschaften zu einem Datum", () => {
 
   test("Zeiträume entstehen aus den Änderungen, ein neuer Sitzwert beginnt einen neuen Zeitraum", () => {
     expect(
-      membershipPeriods(memberships).map((p) => [p.code, p.von, p.bis, p.seat.title ?? p.seat.rank]),
+      membershipPeriods(memberships).map((p) => [p.code, p.von, p.bis, p.seat?.title ?? p.seat?.rank]),
     ).toEqual([
       ["118:HSAG", "2023-01-10", "2025-01-03", 4],
       ["119:HSAG", "2025-01-03", "2025-06-01", 4],
@@ -94,7 +94,7 @@ describe("Korrekturen beim Lesen", () => {
       periods: membershipPeriods(memberships).map((p) => [
         p.von,
         p.bis,
-        p.seat.title ?? "-",
+        p.seat === null ? "kein Mitglied" : (p.seat.title ?? "-"),
         p.korrektur?.id,
       ]),
       lifted: lifted.map((l) => [l.correction.id, l.datum]),
@@ -151,6 +151,7 @@ describe("Korrekturen beim Lesen", () => {
     expect(read(source, retro)).toEqual({
       periods: [
         ["2025-01-03", "2025-02-01", "-", undefined],
+        ["2025-02-01", "2025-03-01", "kein Mitglied", "k1"], // die Vakanz bleibt als Zeitraum sichtbar
         ["2025-03-01", "2025-06-01", "-", undefined],
         ["2025-06-01", "2027-01-03", "Chairman", undefined],
       ],

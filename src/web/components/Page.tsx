@@ -1,4 +1,3 @@
-import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 
 /**
@@ -7,13 +6,16 @@ import { type ReactNode, type RefObject, useEffect, useRef } from "react";
  * der Fokus, wo er ist. Mit `afterNavigation` gilt das auch, wenn der geklickte Link mit der alten
  * Seite verschwunden ist (der Fokus liegt dann auf `body`), sobald in der SPA navigiert wurde.
  */
+let firstPage = true;
+
 export function usePageHeading(title: string, afterNavigation = false): RefObject<HTMLHeadingElement | null> {
   const heading = useRef<HTMLHeadingElement>(null);
-  const router = useRouter();
   // biome-ignore lint/correctness/useExhaustiveDependencies: Fokus nur bei neuem Titel.
   useEffect(() => {
     document.title = `${title} · Congresstracker`;
-    const navigated = afterNavigation && router.history.location.state.__TSR_index > 0;
+    // Jede Seite nach der ersten kam per Navigation, auch Zurück bis zum ersten Eintrag der Historie.
+    const navigated = afterNavigation && !firstPage;
+    if (afterNavigation) firstPage = false;
     if (navigated || document.activeElement !== document.body)
       heading.current?.focus({ preventScroll: true });
   }, [title]);

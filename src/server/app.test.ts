@@ -327,7 +327,7 @@ describe("Abgeordnete und Ausschüsse", () => {
     expect(detail.profile.name.last).toBe("Muster");
     expect(detail.trades.map((t) => t.tradeId)).toEqual(["t2", "t1"]);
     expect(
-      detail.mitgliedschaften.map((m) => [m.committee.name, m.von, m.seat.title, m.korrektur?.id]),
+      detail.mitgliedschaften.map((m) => [m.committee.name, m.von, m.seat?.title, m.korrektur?.id]),
     ).toEqual([
       ["Agriculture", "2025-01-03", undefined, undefined],
       ["Agriculture", "2026-03-01", "Chairman", "k1"],

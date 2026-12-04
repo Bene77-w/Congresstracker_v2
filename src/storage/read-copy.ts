@@ -19,6 +19,7 @@ import type {
   Trade,
 } from "../shared/api.ts";
 import type { ClassificationChange } from "../shared/classification.ts";
+import type { Seat } from "../shared/committees.ts";
 import type { PricePoint } from "../shared/prices.ts";
 import { TRADE_FIELDS, type TradeField } from "../shared/trade-id.ts";
 import { type Database, openDatabase } from "./sqlite.ts";
@@ -138,7 +139,7 @@ function writeContent(db: Database, content: ReadCopyContent) {
       JSON.stringify(m.seat),
       m.korrektur ? JSON.stringify(m.korrektur) : null,
     );
-  const problem = db.prepare("INSERT INTO meldungen VALUES (?, ?, ?, ?)");
+  const problem = db.prepare("INSERT OR IGNORE INTO meldungen VALUES (?, ?, ?, ?)");
   for (const p of content.problems) problem.run(p.schluessel, p.zeitpunkt, p.titel, p.text);
   const price = db.prepare("INSERT INTO kurse VALUES (?, ?, ?)");
   for (const [symbol, points] of content.prices.series) {
@@ -181,7 +182,7 @@ export interface ReadCopy {
     committee: Committee;
     parent: Committee | null;
     unterausschuesse: Committee[];
-    mitglieder: (MembershipRow & { profile: Member["profile"] })[];
+    mitglieder: (MembershipRow & { seat: Seat; profile: Member["profile"] })[];
     trades: Trade[];
   } | null;
   /** Ein Trade und die übrigen Trades seiner PTR-Meldung, `null` wenn es ihn nicht gibt. */
@@ -256,16 +257,16 @@ function readCopy(db: Database): ReadCopy {
     "SELECT m.*, c.name, c.kammer, c.oberausschuss, c.aktiv FROM mitgliedschaften m JOIN ausschuesse c USING (code) WHERE m.bioguide = ? ORDER BY m.code, m.von",
   );
   const allCommittees = db.prepare(
-    "SELECT c.*, (SELECT count(*) FROM mitgliedschaften m WHERE m.code = c.code AND m.von <= ? AND ? < m.bis) AS anzahl FROM ausschuesse c ORDER BY c.code",
+    "SELECT c.*, (SELECT count(*) FROM mitgliedschaften m WHERE m.code = c.code AND m.sitz <> 'null' AND m.von <= ? AND ? < m.bis) AS anzahl FROM ausschuesse c ORDER BY c.code",
   );
   const oneCommittee = db.prepare("SELECT * FROM ausschuesse WHERE code = ?");
   const subcommittees = db.prepare("SELECT * FROM ausschuesse WHERE oberausschuss = ? ORDER BY name");
   const committeeSeats = db.prepare(
-    "SELECT m.*, a.profil FROM mitgliedschaften m JOIN abgeordnete a USING (bioguide) WHERE m.code = ? ORDER BY m.von, m.bioguide",
+    "SELECT m.*, a.profil FROM mitgliedschaften m JOIN abgeordnete a USING (bioguide) WHERE m.code = ? AND m.sitz <> 'null' ORDER BY m.von, m.bioguide",
   );
   // Trades, deren Handelsdatum in einen Zeitraum der Mitgliedschaft fällt.
   const committeeTrades = db.prepare(
-    `SELECT t.* FROM trades t JOIN mitgliedschaften m ON m.bioguide = t.bioguide WHERE m.code = ? AND t."transactionDate" >= m.von AND t."transactionDate" < m.bis ORDER BY ${TRADE_ORDER}`,
+    `SELECT t.* FROM trades t JOIN mitgliedschaften m ON m.bioguide = t.bioguide WHERE m.code = ? AND m.sitz <> 'null' AND t."transactionDate" >= m.von AND t."transactionDate" < m.bis ORDER BY ${TRADE_ORDER}`,
   );
   const oneTrade = db.prepare("SELECT * FROM trades WHERE trade_id = ?");
   const filingTrades = db.prepare(
@@ -319,6 +320,7 @@ function readCopy(db: Database): ReadCopy {
         mitglieder: (committeeSeats.all(code) as unknown as (CommitteeRow & { profil: string })[]).map(
           (r) => ({
             ...toMembership(r),
+            seat: JSON.parse(r.sitz) as Seat, // ohne Vakanzen aus Korrekturen, siehe Abfrage
             profile: JSON.parse(r.profil),
           }),
         ),

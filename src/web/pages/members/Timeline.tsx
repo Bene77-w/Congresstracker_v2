@@ -44,7 +44,7 @@ export function Timeline({ periods }: { periods: Period[] }) {
                     "absolute inset-y-0 rounded-sm border-surface border-l-2",
                     p.korrektur
                       ? "bg-warn"
-                      : roleOf(p.seat.title) === "member"
+                      : roleOf(p.seat?.title) === "member"
                         ? "bg-control-line"
                         : "bg-accent",
                   )}
@@ -54,13 +54,16 @@ export function Timeline({ periods }: { periods: Period[] }) {
             </div>
             <ul className="mt-1 text-sm">
               {list.map((p, i) => {
-                const before = list[i - 1];
-                const roleChange = before?.bis === p.von && before.seat.title !== p.seat.title;
+                const { seat } = p;
+                const before = list[i - 1]?.seat;
+                const roleChange =
+                  list[i - 1]?.bis === p.von && before && seat && before.title !== seat.title;
                 return (
                   <li key={p.von}>
-                    {formatDay(p.von)} bis {p.aktuell ? "heute" : formatDay(p.bis)}: {roleLabel(p.seat, sub)}
-                    {p.seat.title ? ` („${p.seat.title}“)` : ""}, {sideLabel[p.seat.side]}
-                    {p.seat.rank ? `, Rang ${p.seat.rank}` : ""}
+                    {formatDay(p.von)} bis {p.aktuell ? "heute" : formatDay(p.bis)}:{" "}
+                    {seat
+                      ? `${roleLabel(seat, sub)}${seat.title ? ` („${seat.title}“)` : ""}, ${sideLabel[seat.side]}${seat.rank ? `, Rang ${seat.rank}` : ""}`
+                      : "kein Mitglied"}
                     {roleChange && (
                       <span className="ml-2 rounded-sm bg-accent-soft px-1.5 font-semibold text-accent-strong">
                         Rollenwechsel

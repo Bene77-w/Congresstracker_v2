@@ -202,7 +202,7 @@ describe("Joblauf auf dem Host", () => {
     return (await (await app.request("/api/meldungen")).json()) as Problem[];
   };
   // Eintrag, den die Anwendung im Container schreibt; die Zeit setzt der Stub beim Lauf.
-  const appEntry = () =>
+  const appEntry = (lesekopie = "neu gebaut") =>
     JSON.stringify({
       typ: "joblauf",
       lauf: "l",
@@ -210,7 +210,7 @@ describe("Joblauf auf dem Host", () => {
       beginn: "@JETZT@",
       ende: "@JETZT@",
       abrufe: {},
-      lesekopie: "neu gebaut",
+      lesekopie,
       meldungen: [],
     });
 
@@ -246,16 +246,20 @@ describe("Joblauf auf dem Host", () => {
     expect(problem?.text).toContain("Image-Tag main, Commit-SHA bbb222, Exit-Code 1");
   });
 
-  test("ein bewährtes Image meldet nur einen Abbruch, bei dem die Anwendung nichts eintrug", async () => {
+  test("ein bewährtes Image meldet jeden Abbruch, den kein gescheiterter Neubau erklärt", async () => {
     expect(joblauf({ STUB_LABELS: "aaa111 aaa111" }).code).toBe(0);
-    joblauf({ STUB_LABELS: "aaa111 aaa111", STUB_RUN_EXIT: "1", STUB_APP_ENTRY: appEntry() });
-    expect(await problems()).toEqual([]);
+    joblauf({ STUB_LABELS: "aaa111 aaa111", STUB_RUN_EXIT: "1", STUB_APP_ENTRY: appEntry("fehlgeschlagen") });
+    expect(await problems()).toEqual([]); // den Neubau meldet der Joblauf-Eintrag
 
+    // Der Tagesjob trug sich ein, danach brach der Wochenjob ab.
+    joblauf({ STUB_LABELS: "aaa111 aaa111", STUB_RUN_EXIT: "1", STUB_APP_ENTRY: appEntry() });
     joblauf({ STUB_LABELS: "aaa111 aaa111", STUB_RUN_EXIT: "137" });
-    const [problem, ...rest] = await problems();
-    expect(rest).toEqual([]);
-    expect(problem?.schluessel).toMatch(/^joblauf-abgebrochen:/);
-    expect(problem?.text).toContain("Exit-Code 137");
+    const found = await problems();
+    expect(found.map((p) => p.schluessel)).toEqual([
+      expect.stringMatching(/^joblauf-abgebrochen:/),
+      expect.stringMatching(/^joblauf-abgebrochen:/),
+    ]);
+    expect(found.map((p) => p.text).join()).toContain("Exit-Code 137");
   });
 
   test("bricht der Container vor dem Start ab, steht der Lauf trotzdem im Job-Status", async () => {

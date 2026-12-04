@@ -75,7 +75,7 @@ export function correctedMemberships(
     for (const { correction: c, datum } of applied.lifted)
       problems.push({
         schluessel: `korrektur-aufgehoben:${c.id}`,
-        zeitpunkt,
+        zeitpunkt: `${datum}T00:00:00.000Z`,
         titel: "Korrektur durch Quelle aufgehoben",
         text: `Die Korrektur ${c.id} (${p.bioguide}, ${c.ausschuss}, ab ${c.von}) gilt nur bis ${datum}: Ein Quellstand von diesem Tag ändert die Mitgliedschaft auf einen anderen Wert, ab dort gilt die Quelle.\n\nBeleg: ${c.beleg}`,
       });

@@ -179,16 +179,19 @@ export function applyCorrections(
   return { memberships: result, lifted };
 }
 
-/** Je Ausschuss-Code die geltende Änderung mit Sitz am Tag, nur im Kongress des Codes. */
-function seatChangesOn(memberships: Memberships, day: string): Map<string, Change<Seat> & { wert: Seat }> {
+/**
+ * Je Ausschuss-Code die geltende Änderung am Tag, nur im Kongress des Codes: mit Sitz oder aus einer
+ * Korrektur, auch wenn diese „kein Mitglied“ festlegt.
+ */
+function changesOn(memberships: Memberships, day: string): Map<string, Change<Seat>> {
   const congress = congressOn(day);
-  const seats = new Map<string, Change<Seat> & { wert: Seat }>();
+  const current = new Map<string, Change<Seat>>();
   for (const [code, changes] of Object.entries(memberships)) {
     if (congressOf(code) !== congress) continue;
     const change = changes.findLast((c) => c.datum <= day);
-    if (change?.wert) seats.set(code, { ...change, wert: change.wert });
+    if (change?.wert || change?.korrektur) current.set(code, change);
   }
-  return seats;
+  return current;
 }
 
 /**
@@ -196,15 +199,15 @@ function seatChangesOn(memberships: Memberships, day: string): Map<string, Chang
  * Kongress des Codes (am 3. Januar enden alle Mitgliedschaften des alten Kongresses).
  */
 export function membershipsOn(memberships: Memberships, day: string): Map<string, Seat> {
-  return new Map([...seatChangesOn(memberships, day)].map(([code, c]) => [code, c.wert]));
+  return new Map([...changesOn(memberships, day)].flatMap(([code, c]) => (c.wert ? [[code, c.wert]] : [])));
 }
 
-/** Ein Zeitraum `[von, bis)` mit gleichem Sitz in einem Ausschuss. */
+/** Ein Zeitraum `[von, bis)` mit gleichem Sitz in einem Ausschuss; `null` nur aus einer Korrektur. */
 export interface MembershipPeriod {
   code: string;
   von: string;
   bis: string;
-  seat: Seat;
+  seat: Seat | null;
   /** Gesetzt, wenn eine Korrektur den Sitz festlegt. */
   korrektur?: CorrectionRef;
 }
@@ -218,12 +221,14 @@ export function membershipPeriods(memberships: Memberships): MembershipPeriod[] 
   const days = new Set<string>();
   for (const [code, changes] of Object.entries(memberships)) {
     for (const c of changes) days.add(c.datum);
+    // Ein Korrekturfenster kann vor dem Kongress des Codes beginnen; gelten kann es erst ab dessen Start.
+    days.add(congressStart(congressOf(code)));
     days.add(congressStart(congressOf(code) + 1));
   }
   const periods: MembershipPeriod[] = [];
   const open = new Map<string, MembershipPeriod>();
   for (const day of [...days].sort()) {
-    const seats = seatChangesOn(memberships, day);
+    const seats = changesOn(memberships, day);
     for (const [code, period] of open) {
       const now = seats.get(code);
       if (now && seatEquals(now.wert, period.seat) && now.korrektur?.id === period.korrektur?.id) continue;

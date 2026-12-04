@@ -51,6 +51,7 @@ const before119 = fakeLegislator("W000009", {
 describe("Profil-Update im Wochenjob", () => {
   test("je Mitglied ab dem 119. Kongress ein Profil mit Versionen je Quellstand; nichts wird gelöscht", async () => {
     const root = newRoot();
+    mkdirSync(dataLayout(root).legislators); // leer angelegt wie von betrieb/installieren.sh
     const repo = createLegislatorsRepo([
       { datum: "2026-10-01", current: [fakeLegislator("X000001"), before119], historical: [former] },
     ]);
@@ -321,6 +322,8 @@ describe("Profil-Replay", () => {
         correction("gl-luecke", "G000553", "119:HSBA", {
           ...{ von: "2025-03-20", bis: "2025-04-03", wert: null, angelegt: "2026-12-01" },
         }),
+        // Fehlerhaft und doppelt: eine Meldung, der Neubau gelingt trotzdem.
+        correction("ohne-anlage", "K000401", "119:HSED14", { von: "2025-02-01", wert: null }),
         correction("ohne-anlage", "K000401", "119:HSED14", { von: "2025-02-01", wert: null }),
       ]),
     );
@@ -331,9 +334,14 @@ describe("Profil-Replay", () => {
     const stepwise = newRoot();
     const stepRemote = join(stepwise, "remote.git");
     git("clone", "--quiet", "--bare", bundle, stepRemote);
+    const states = join(dataLayout(stepwise).profiles, "quellstaende.json");
     for (const [week, step] of [1, 10, 25, 40, commits.length].entries()) {
       git("-C", stepRemote, "update-ref", "refs/heads/main", String(commits[step - 1]));
       await weekly(stepwise, stepRemote, `2026-12-0${week + 1}T06:00:00Z`);
+      // Nach dem dritten Lauf ein Abbruch vor dem Schreiben der Quellstände: Der nächste Lauf spielt
+      // die letzten 15 Stände erneut ab, über bereits geschriebene Profile.
+      if (week === 2)
+        writeFileSync(states, JSON.stringify(JSON.parse(readFileSync(states, "utf8")).slice(0, 10)));
     }
 
     const files = (root: string) => {
@@ -388,14 +396,16 @@ describe("Profil-Replay", () => {
       readCopyIn(atOnce)
         .member(id)
         ?.mitgliedschaften.filter((m) => m.code === code)
-        .map((m) => [m.von, m.bis, m.seat.title ?? m.seat.rank ?? null, m.korrektur?.id ?? null]);
+        .map((m) => [m.von, m.bis, m.seat?.title ?? m.seat?.rank ?? null, m.korrektur?.id ?? null]);
     expect(periods("K000401", "119:HSED14")).toEqual([
       ["2025-01-03", "2026-03-18", "Chairman", null],
+      ["2026-03-18", "2026-04-15", null, "kiley-vakanz"],
       ["2026-04-15", "2026-07-15", null, "kiley-wiederwahl"],
       ["2026-07-15", "2027-01-03", "Chairman", null],
     ]);
-    expect(periods("G000553", "119:HSBA")?.slice(0, 2)).toEqual([
+    expect(periods("G000553", "119:HSBA")?.slice(0, 3)).toEqual([
       ["2025-01-03", "2025-03-20", 7, null],
+      ["2025-03-20", "2025-04-03", null, "gl-luecke"],
       ["2025-05-13", expect.any(String), 7, null],
     ]);
     // Der fehlerhafte Eintrag ohne Anlagedatum wird gemeldet und ignoriert.

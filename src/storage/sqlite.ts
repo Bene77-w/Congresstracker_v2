@@ -9,5 +9,6 @@ export interface OpenOptions {
 }
 
 export function openDatabase(file: string, { readOnly = false }: OpenOptions = {}): Database {
-  return new DatabaseSync(file, { readOnly, enableForeignKeyConstraints: true });
+  // Dashboard und Job teilen die Nutzerdaten: Bei einer Sperre warten statt sofort zu scheitern.
+  return new DatabaseSync(file, { readOnly, enableForeignKeyConstraints: true, timeout: 5_000 });
 }

@@ -76,9 +76,9 @@ export function lastCompleteFetch(entries: readonly JobStatusEntry[]): string | 
 /**
  * Meldungen gescheiterter Containerläufe. Ein Image, das noch keinen Joblauf erfolgreich beendet hat,
  * ist neu: Sein Scheitern ergibt eine Meldung je Commit-SHA, damit man gezielt auf einen älteren Tag
- * zurückgehen kann. Scheitert ein bewährtes Image, ohne dass die Anwendung einen Joblauf eingetragen hat
- * (Abbruch vor dem Start oder Absturz), ergibt das eine Meldung je Lauf; sonst melden die Joblauf-
- * Einträge selbst, was scheiterte.
+ * zurückgehen kann. Scheitert ein bewährtes Image, ohne dass ein gescheiterter Neubau es erklärt
+ * (Abbruch vor dem Start oder Absturz, auch im Wochenjob nach dem Tagesjob), ergibt das eine Meldung
+ * je Lauf; den gescheiterten Neubau meldet der Joblauf-Eintrag selbst.
  */
 export function containerProblems(entries: readonly JobStatusEntry[]): Problem[] {
   const proven = new Set<string>();
@@ -100,15 +100,21 @@ export function containerProblems(entries: readonly JobStatusEntry[]): Problem[]
       });
       continue;
     }
-    const appRan = entries.some(
-      (e) => e.typ === "joblauf" && e.beginn >= entry.beginn && e.beginn <= entry.ende,
+    // Exit-Code 1 setzt die Anwendung selbst bei gescheitertem Neubau und meldet ihn; jeder andere
+    // Abbruch, auch nach einem eingetragenen Tagesjob, wird hier gemeldet.
+    const explained = entries.some(
+      (e) =>
+        e.typ === "joblauf" &&
+        e.beginn >= entry.beginn &&
+        e.beginn <= entry.ende &&
+        e.lesekopie === "fehlgeschlagen",
     );
-    if (appRan) continue;
+    if (explained) continue;
     problems.push({
       schluessel: `joblauf-abgebrochen:${entry.beginn}`,
       zeitpunkt: entry.ende,
       titel: "Joblauf abgebrochen",
-      text: `Der Container endete mit einem Fehler, bevor die Anwendung einen Joblauf eintragen konnte. ${details} Das Journal des Hosts (\`journalctl --user -u congresstracker-joblauf\`) nennt den Grund.`,
+      text: `Der Container endete mit einem Fehler, den kein Joblauf-Eintrag erklärt. ${details} Das Journal des Hosts (\`journalctl --user -u congresstracker-joblauf\`) nennt den Grund.`,
     });
   }
   return problems;

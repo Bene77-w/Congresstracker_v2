@@ -66,14 +66,15 @@ export interface SavedFilter {
 
 /**
  * Liest einen Filterzustand nachsichtig (etwa aus einer von Hand geänderten URL): Ungültige Angaben
- * fallen weg, der Rest bleibt. Das Ergebnis hat immer dieselbe Reihenfolge der Schlüssel, damit
- * gleicher Zustand dieselbe URL ergibt.
+ * fallen weg, der Rest bleibt. Das Ergebnis hat immer dieselbe Reihenfolge der Schlüssel und sortierte
+ * Listen, damit gleicher Zustand dieselbe URL ergibt.
  */
 export function parseTradeFilter(search: Record<string, unknown>): TradeFilter {
   const filter: Record<string, unknown> = {};
   for (const [key, schema] of Object.entries(tradeFilterSchema.shape)) {
     const value = schema.safeParse(search[key]);
-    if (value.success && value.data !== undefined) filter[key] = value.data;
+    if (value.success && value.data !== undefined)
+      filter[key] = Array.isArray(value.data) ? value.data.toSorted() : value.data; // Klickfolge egal
   }
   return filter as TradeFilter;
 }
