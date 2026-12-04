@@ -77,6 +77,38 @@ export function fakeTrade(overrides: Record<string, unknown> = {}): Record<strin
   };
 }
 
+/**
+ * Erfundene Kurszeilen von `historical-price-eod/full` mit den echten Feldnamen: je Werktag von
+ * `from` bis `to` eine Zeile, neueste zuerst wie bei FMP. `close` bestimmt den Schlusskurs je Tag.
+ */
+export function fakePriceRows(
+  symbol: string,
+  from: string,
+  to: string,
+  close: (day: string) => number = () => 100,
+): Record<string, unknown>[] {
+  const rows: Record<string, unknown>[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+    const date = new Date(t);
+    if (date.getUTCDay() === 0 || date.getUTCDay() === 6) continue;
+    const day = date.toISOString().slice(0, 10);
+    const c = close(day);
+    rows.unshift({
+      symbol,
+      date: day,
+      open: c,
+      high: c,
+      low: c,
+      close: c,
+      volume: 1000,
+      change: 0,
+      changePercent: 0,
+      vwap: c,
+    });
+  }
+  return rows;
+}
+
 /** Ein erfundenes Mitglied im Format von congress-legislators. */
 export function fakeLegislator(bioguide: string, overrides: Record<string, unknown> = {}) {
   return {

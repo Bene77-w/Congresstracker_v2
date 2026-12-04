@@ -32,3 +32,29 @@ export const tradeRowSchema = z.looseObject({
 export type TradeRowFields = { [K in TradeField]?: string | null };
 export type ValidTradeRow = { link: string; disclosureDate: string } & TradeRowFields &
   Record<string, unknown>;
+
+/** Kursreihe (splitbereinigt, ohne Dividenden) und Tickerwechsel (ADR zu Kursen). */
+export const PRICE_ENDPOINT = "historical-price-eod/full";
+export const SYMBOL_CHANGE_ENDPOINT = "symbol-change";
+
+/** Felder einer Kurszeile laut FMP-Doku; die Inbetriebnahme (#37) prüft sie an echten Antworten. */
+export const PRICE_FIELDS = [
+  "symbol",
+  "date",
+  "open",
+  "high",
+  "low",
+  "close",
+  "volume",
+  "change",
+  "changePercent",
+  "vwap",
+] as const;
+/** Eintrittsprüfung einer Kurszeile: Pflicht sind Kurstag und Schlusskurs. */
+export const priceRowSchema = z.looseObject({ date: isoDate, close: z.number().positive() });
+
+export const SYMBOL_CHANGE_FIELDS = ["date", "companyName", "oldSymbol", "newSymbol"] as const;
+export const symbolChangeSchema = z.looseObject({
+  oldSymbol: z.string().min(1),
+  newSymbol: z.string().min(1),
+});

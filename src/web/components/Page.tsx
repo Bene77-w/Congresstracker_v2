@@ -1,15 +1,21 @@
+import { useRouter } from "@tanstack/react-router";
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 
 /**
  * Setzt den Dokumenttitel und legt den Fokus nach einem Seitenwechsel auf die Überschrift,
  * damit Tastatur- und Screenreader-Nutzer am Seitenanfang weiterlesen. Beim ersten Laden bleibt
- * der Fokus, wo er ist.
+ * der Fokus, wo er ist. Mit `afterNavigation` gilt das auch, wenn der geklickte Link mit der alten
+ * Seite verschwunden ist (der Fokus liegt dann auf `body`), sobald in der SPA navigiert wurde.
  */
-export function usePageHeading(title: string): RefObject<HTMLHeadingElement | null> {
+export function usePageHeading(title: string, afterNavigation = false): RefObject<HTMLHeadingElement | null> {
   const heading = useRef<HTMLHeadingElement>(null);
+  const router = useRouter();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Fokus nur bei neuem Titel.
   useEffect(() => {
     document.title = `${title} · Congresstracker`;
-    if (document.activeElement !== document.body) heading.current?.focus({ preventScroll: true });
+    const navigated = afterNavigation && router.history.location.state.__TSR_index > 0;
+    if (navigated || document.activeElement !== document.body)
+      heading.current?.focus({ preventScroll: true });
   }, [title]);
   return heading;
 }
@@ -21,7 +27,7 @@ interface PageProps {
 
 /** Rahmen einer ganzen Seite mit Überschrift. */
 export function Page({ title, children }: PageProps) {
-  const heading = usePageHeading(title);
+  const heading = usePageHeading(title, true);
   return (
     <div className="px-5 pt-6 pb-24 lg:px-10 lg:pt-9">
       <h1 ref={heading} tabIndex={-1} className="mb-4 font-bold text-2xl leading-tight tracking-tight">

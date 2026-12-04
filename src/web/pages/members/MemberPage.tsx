@@ -131,7 +131,12 @@ function Profile({ member }: { member: MemberDetail }) {
         <Timeline periods={member.mitgliedschaften} />
       </section>
 
-      <TradeTable trades={trades} caption="Trades" empty="Keine Trades seit 2025." />
+      <TradeTable
+        trades={trades}
+        caption="Trades"
+        empty="Keine Trades seit 2025."
+        columns={["meldedatum", "wertpapier", "typ", "handelsdatum", "betrag"]}
+      />
     </Page>
   );
 }

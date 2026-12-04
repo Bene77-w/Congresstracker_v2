@@ -1,6 +1,7 @@
 // Verträge der JSON-API zwischen Server und SPA.
 import type { CommitteeValue, Seat } from "./committees.ts";
 import type { ProfileValue } from "./legislators.ts";
+import type { PricePoint, TradeReturns } from "./prices.ts";
 import type { Chamber, TradeField } from "./trade-id.ts";
 
 /**
@@ -30,6 +31,22 @@ export interface PtrFiling {
   office: string | null;
   district: string | null;
   trades: Trade[];
+}
+
+/** Trade-Seite: alle Felder, die übrigen Trades der PTR-Meldung, Kurse und Rendite. */
+export interface TradeDetail {
+  trade: Trade;
+  otherTrades: Trade[];
+  /** Warum es keine Kurse gibt (ohne Symbol, Anleihe, Option); dann ist `prices` `null`. */
+  noPriceReason: string | null;
+  prices: {
+    /** Abgerufenes Symbol, nach Tickerwechsel das neue. */
+    symbol: string;
+    stock: PricePoint[];
+    index: PricePoint[];
+    /** `null` ohne Kurs am oder vor dem Handelstag. */
+    returns: TradeReturns | null;
+  } | null;
 }
 
 /** Ein Mitglied ab dem 119. Kongress mit dem jüngsten Stand seines Profils. */

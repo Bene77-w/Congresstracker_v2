@@ -73,7 +73,7 @@ function Committee({ committee }: { committee: CommitteeDetail }) {
         trades={committee.trades}
         caption="Trades der Mitglieder während ihrer Mitgliedschaft"
         empty="Keine Trades während einer Mitgliedschaft."
-        withPerson
+        columns={["meldedatum", "person", "wertpapier", "typ", "handelsdatum", "betrag"]}
       />
     </Page>
   );

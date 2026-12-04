@@ -18,6 +18,7 @@ import type {
   ReadCopyState,
   Trade,
 } from "../shared/api.ts";
+import type { PricePoint } from "../shared/prices.ts";
 import { TRADE_FIELDS, type TradeField } from "../shared/trade-id.ts";
 import { type Database, openDatabase } from "./sqlite.ts";
 
@@ -25,7 +26,7 @@ import { type Database, openDatabase } from "./sqlite.ts";
  * Schemaversion der Lesekopie. Bei jeder Änderung am Schema erhöhen: Das Dashboard öffnet nur eine
  * Lesekopie mit passender Version, der nächste Joblauf baut sie im neuen Schema.
  */
-export const READ_COPY_SCHEMA_VERSION = 4;
+export const READ_COPY_SCHEMA_VERSION = 5;
 
 const POINTER = "aktuell.json";
 const FIELDS: readonly TradeField[] = [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])];
@@ -42,6 +43,14 @@ export interface ReadCopyContent {
   memberships: readonly MembershipRow[];
   /** Probleme, die sich aus den Rohdaten ergeben, etwa fehlerhafte Zeilen. */
   problems: readonly Problem[];
+  prices: PriceData;
+}
+
+/** Kursreihen je Symbol (aufsteigend nach Datum) und Tickerwechsel. */
+export interface PriceData {
+  series: ReadonlyMap<string, readonly PricePoint[]>;
+  /** Altes Symbol → Symbol, dessen Kurse es bekommt (Ketten aufgelöst). */
+  changes: ReadonlyMap<string, string>;
 }
 
 /**
@@ -91,6 +100,8 @@ function writeSchema(db: Database) {
     CREATE INDEX mitgliedschaften_code ON mitgliedschaften (code);
     CREATE INDEX mitgliedschaften_bioguide ON mitgliedschaften (bioguide);
     CREATE TABLE meldungen (schluessel TEXT PRIMARY KEY, zeitpunkt TEXT NOT NULL, titel TEXT NOT NULL, text TEXT NOT NULL);
+    CREATE TABLE kurse (symbol TEXT NOT NULL, datum TEXT NOT NULL, schluss REAL NOT NULL, PRIMARY KEY (symbol, datum)) WITHOUT ROWID;
+    CREATE TABLE tickerwechsel (alt TEXT PRIMARY KEY, neu TEXT NOT NULL);
   `);
 }
 
@@ -116,6 +127,12 @@ function writeContent(db: Database, content: ReadCopyContent) {
     membership.run(m.bioguide, m.code, m.von, m.bis, JSON.stringify(m.seat));
   const problem = db.prepare("INSERT INTO meldungen VALUES (?, ?, ?, ?)");
   for (const p of content.problems) problem.run(p.schluessel, p.zeitpunkt, p.titel, p.text);
+  const price = db.prepare("INSERT INTO kurse VALUES (?, ?, ?)");
+  for (const [symbol, points] of content.prices.series) {
+    for (const p of points) price.run(symbol, p.date, p.close);
+  }
+  const change = db.prepare("INSERT INTO tickerwechsel VALUES (?, ?)");
+  for (const [old, current] of content.prices.changes) change.run(old, current);
   db.exec("COMMIT");
 }
 
@@ -150,6 +167,10 @@ export interface ReadCopy {
     mitglieder: (MembershipRow & { profile: Member["profile"] })[];
     trades: Trade[];
   } | null;
+  /** Ein Trade und die übrigen Trades seiner PTR-Meldung, `null` wenn es ihn nicht gibt. */
+  trade(tradeId: string): { trade: Trade; otherTrades: Trade[] } | null;
+  /** Kursreihe eines Symbols nach Tickerwechsel (`symbol` ist das abgerufene), aufsteigend. */
+  prices(symbol: string): { symbol: string; points: PricePoint[] };
 }
 
 export type ReadCopyLookup = { state: "ok"; readCopy: ReadCopy } | Exclude<ReadCopyState, { state: "ok" }>;
@@ -225,6 +246,14 @@ function readCopy(db: Database): ReadCopy {
   const committeeTrades = db.prepare(
     `SELECT t.* FROM trades t JOIN mitgliedschaften m ON m.bioguide = t.bioguide WHERE m.code = ? AND t."transactionDate" >= m.von AND t."transactionDate" < m.bis ORDER BY ${TRADE_ORDER}`,
   );
+  const oneTrade = db.prepare("SELECT * FROM trades WHERE trade_id = ?");
+  const filingTrades = db.prepare(
+    `SELECT * FROM trades WHERE ptr_id = ? AND trade_id <> ? ORDER BY ${TRADE_ORDER}`,
+  );
+  const changed = db.prepare("SELECT neu FROM tickerwechsel WHERE alt = ?");
+  const series = db.prepare(
+    "SELECT datum AS date, schluss AS close FROM kurse WHERE symbol = ? ORDER BY datum",
+  );
   return {
     builtAt: metaValue(db, "gebaut_am") ?? "",
     listProblems: () => allProblems.all() as unknown as Problem[],
@@ -267,6 +296,17 @@ function readCopy(db: Database): ReadCopy {
         ),
         trades: (committeeTrades.all(code) as Record<string, string | null>[]).map(toTrade),
       };
+    },
+    trade(tradeId) {
+      const row = oneTrade.get(tradeId) as Record<string, string | null> | undefined;
+      if (!row) return null;
+      const trade = toTrade(row);
+      const others = filingTrades.all(trade.ptrId, tradeId) as Record<string, string | null>[];
+      return { trade, otherTrades: others.map(toTrade) };
+    },
+    prices(symbol) {
+      const target = (changed.get(symbol) as { neu: string } | undefined)?.neu ?? symbol;
+      return { symbol: target, points: series.all(target) as unknown as PricePoint[] };
     },
     listPtrFilings() {
       const filings = new Map<string, PtrFiling>();

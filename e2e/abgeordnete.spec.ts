@@ -28,9 +28,7 @@ test("ein Profil ist per Direktlink erreichbar, mit Trades, Links und Zurück", 
   await expectNoA11yViolations(page);
 
   await trades.getByRole("link", { name: "GLBX" }).click();
-  await expect(
-    page.getByRole("region", { name: "Lesebereich" }).getByRole("heading", { level: 2 }),
-  ).toHaveText("GLBX · Globex Inc");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("GLBX · Globex Inc");
   await page.goBack();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Erika Muster");
 

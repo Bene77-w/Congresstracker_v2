@@ -9,13 +9,10 @@ const BACKOFF_MS = [5_000, 15_000, 45_000, 120_000];
 
 const retryable = (status: number) => status === 0 || status === 429 || status >= 500;
 
-export interface PageRequest {
+export interface PageRequest extends Pick<RawRecord, "versuch" | "rolle" | "seite"> {
   endpoint: string;
   params: Record<string, string>;
   rawFile: string;
-  versuch: number;
-  rolle: RawRecord["rolle"];
-  seite: number;
 }
 
 /**
@@ -33,21 +30,21 @@ export function createFmpClient(transport: FmpTransport, clock: Clock) {
   }
 
   return {
-    async fetchPage(request: PageRequest): Promise<FmpResponse> {
+    /** Liefert die zuletzt abgelegte Zeile der Rohdaten, also die angenommene Antwort. */
+    async fetchPage({ endpoint, params, rawFile, ...trade }: PageRequest): Promise<RawRecord> {
       for (let retry = 0; ; retry++) {
         const abrufzeit = clock.now().toISOString();
-        const response = await throttled(request.endpoint, request.params);
-        appendRawRecord(request.rawFile, {
-          url: fmpUrl(request.endpoint, request.params),
+        const response = await throttled(endpoint, params);
+        const record: RawRecord = {
+          url: fmpUrl(endpoint, params),
           abrufzeit,
           status: response.status,
           body: response.body,
-          versuch: request.versuch,
-          rolle: request.rolle,
-          seite: request.seite,
-        });
+          ...trade,
+        };
+        appendRawRecord(rawFile, record);
         const backoff = BACKOFF_MS[retry];
-        if (!retryable(response.status) || backoff === undefined) return response;
+        if (!retryable(response.status) || backoff === undefined) return record;
         await clock.sleep(backoff);
       }
     },

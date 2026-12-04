@@ -25,6 +25,25 @@ export function formatDay(day: string | null): string {
     : dateFormat.format(date);
 }
 
+const percentFormat = new Intl.NumberFormat("de-DE", {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+  signDisplay: "exceptZero",
+});
+const pointsFormat = new Intl.NumberFormat("de-DE", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+  signDisplay: "exceptZero",
+});
+
+/** Rendite als Anteil (0,123) in Prozent: „+12,3 %“; `null` als „–“. */
+export const formatPercent = (value: number | null) => (value === null ? "–" : percentFormat.format(value));
+
+/** Differenz zweier Renditen in Prozentpunkten: „+4,1 Pp.“. */
+export const formatPoints = (value: number | null) =>
+  value === null ? "–" : `${pointsFormat.format(value * 100)}\u00a0Pp.`;
+
 /** Zeitpunkt (ISO) in Berliner Zeit. */
 export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(iso));
 

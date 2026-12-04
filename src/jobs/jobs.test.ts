@@ -18,6 +18,7 @@ import {
   createTestClock,
   type FakeDeliveries,
   fakeLegislator,
+  fakePriceRows,
   fakeTrade,
 } from "./testing.ts";
 
@@ -617,5 +618,201 @@ describe("Daten-Repo", () => {
     expect(readFileSync(join(dataLayout(root).dataRepo, "korrektur.json"), "utf8")).toBe("[]\n");
     expect(commitsTouching(remote, "korrektur.json")).toBe(1);
     expect(commitsTouching(remote, "rohdaten")).toBe(2);
+  });
+});
+
+describe("Kurse", () => {
+  const PRICES = "historical-price-eod/full";
+  const trade = fakeTrade({ symbol: "ACME" });
+  const trades = {
+    "house-latest": [[trade, fakeTrade({ symbol: "" }), OLD]],
+    "senate-latest": [[OLD_SENATE]],
+  };
+  /** Kursabrufe als `symbol ab from`, in Abrufreihenfolge. */
+  const priceCalls = (fmp: { calls: string[] }) =>
+    fmp.calls
+      .filter((call) => call.startsWith(`${PRICES}?`))
+      .map((call) => {
+        const params = new URLSearchParams(call.slice(PRICES.length + 1));
+        return `${params.get("symbol")} ab ${params.get("from")}`;
+      });
+  const closes = (root: string, symbol: string) =>
+    Object.fromEntries(
+      readCopyIn(root)
+        .prices(symbol)
+        .points.map((p) => [p.date, p.close]),
+    );
+  /** Kurse je Symbol bis `to`; `close` bestimmt den Schlusskurs je Tag. */
+  const pricesUntil =
+    (to: string, close: (symbol: string, day: string) => number = () => 100) =>
+    (params: Readonly<Record<string, string>>) =>
+      fakePriceRows(String(params.symbol), String(params.from), to, (day) =>
+        close(String(params.symbol), day),
+      );
+
+  test("erstes Nachladen ab 2025-01-01 für jedes Symbol und ^GSPC, danach ab dem letzten Kurstag minus 7 Tage", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const first = createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-03") });
+    await runDailyJob({ dataRoot: root, legislators, transport: first, clock });
+
+    expect(priceCalls(first).sort()).toEqual(["ACME ab 2025-01-01", "^GSPC ab 2025-01-01"]);
+    expect(closes(root, "ACME")).toMatchObject({ "2025-01-02": 100, "2026-12-03": 100 });
+    expect(readCopyIn(root).prices("^GSPC").points.at(-1)).toEqual({ date: "2026-12-03", close: 100 });
+
+    clock.set("2026-12-07T06:00:00Z");
+    const next = createFakeFmp({
+      ...trades,
+      [PRICES]: pricesUntil("2026-12-04", (_s, day) => (day === "2026-12-04" ? 104 : 100)),
+    });
+    await runDailyJob({ dataRoot: root, legislators, transport: next, clock });
+
+    expect(priceCalls(next).sort()).toEqual(["ACME ab 2026-11-26", "^GSPC ab 2026-11-26"]);
+    expect(closes(root, "ACME")).toMatchObject({ "2025-01-02": 100, "2026-12-03": 100, "2026-12-04": 104 });
+  });
+
+  test("weicht ein Kurs im Überlappungsfenster ab, lädt derselbe Lauf die ganze Reihe neu", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-03", () => 100) }),
+      clock,
+    });
+
+    clock.set("2026-12-05T06:00:00Z");
+    // Split 2:1 bei ACME: FMP rechnet die bereinigte Reihe rückwirkend neu.
+    const split = createFakeFmp({
+      ...trades,
+      [PRICES]: pricesUntil("2026-12-04", (symbol) => (symbol === "ACME" ? 50 : 100)),
+    });
+    await runDailyJob({ dataRoot: root, legislators, transport: split, clock });
+
+    expect(priceCalls(split)).toEqual(["ACME ab 2026-11-26", "ACME ab 2025-01-01", "^GSPC ab 2026-11-26"]);
+    expect(new Set(Object.values(closes(root, "ACME")))).toEqual(new Set([50]));
+    expect(closes(root, "ACME")["2026-12-04"]).toBe(50);
+  });
+
+  test("scheitert der Vollabruf nach einer Abweichung, bleibt die bisherige Reihe, der nächste Lauf lädt neu", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-03", () => 100) }),
+      clock,
+    });
+
+    clock.set("2026-12-05T06:00:00Z");
+    const failing = createFakeFmp({
+      ...trades,
+      [PRICES]: (params) =>
+        params.from === "2025-01-01"
+          ? { status: 500, body: "Internal Server Error" }
+          : pricesUntil("2026-12-04", () => 50)(params),
+    });
+    const entry = await runDailyJob({ dataRoot: root, legislators, transport: failing, clock });
+
+    expect(priceCalls(failing).filter((c) => c === "ACME ab 2025-01-01")).toHaveLength(5); // mit Backoff
+    expect(new Set(Object.values(closes(root, "ACME")))).toEqual(new Set([100])); // keine gemischte Reihe
+    expect(closes(root, "ACME")["2026-12-04"]).toBeUndefined();
+    expect(entry.meldungen).toEqual([]); // fehlende Kurse erzeugen keine Meldung
+
+    clock.set("2026-12-06T06:00:00Z");
+    const recovered = createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-05", () => 50) });
+    await runDailyJob({ dataRoot: root, legislators, transport: recovered, clock });
+
+    expect(priceCalls(recovered)).toContain("ACME ab 2025-01-01");
+    expect(closes(root, "ACME")).toMatchObject({ "2025-01-02": 50, "2026-12-04": 50 });
+  });
+
+  test("ein altes Symbol bekommt nach einem Tickerwechsel die Kurse des neuen", async () => {
+    const root = newRoot();
+    const old = fakeTrade({ symbol: "OLDCO" });
+    const fmp = createFakeFmp({
+      "house-latest": [[old, OLD]],
+      "senate-latest": [[OLD_SENATE]],
+      "symbol-change": [
+        [{ date: "2026-06-01", companyName: "Newco Inc", oldSymbol: "OLDCO", newSymbol: "NEWCO" }],
+      ],
+      [PRICES]: pricesUntil("2026-12-03", (symbol) => (symbol === "NEWCO" ? 42 : 1)),
+    });
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: fmp,
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+
+    expect(priceCalls(fmp).sort()).toEqual(["NEWCO ab 2025-01-01", "^GSPC ab 2025-01-01"]);
+    expect(readCopyIn(root).prices("OLDCO").symbol).toBe("NEWCO");
+    expect(closes(root, "OLDCO")["2026-12-03"]).toBe(42);
+  });
+
+  test("ein delistetes Wertpapier behält seine Kurse, ohne Meldung", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const delisted = (to: string) =>
+      createFakeFmp({
+        ...trades,
+        [PRICES]: (params) =>
+          params.symbol === "ACME"
+            ? fakePriceRows("ACME", params.from ?? "", "2026-06-30")
+            : pricesUntil(to)(params),
+      });
+    await runDailyJob({ dataRoot: root, legislators, transport: delisted("2026-12-03"), clock });
+
+    clock.set("2026-12-05T06:00:00Z");
+    const next = delisted("2026-12-04");
+    const entry = await runDailyJob({ dataRoot: root, legislators, transport: next, clock });
+
+    expect(priceCalls(next).sort()).toEqual(["ACME ab 2026-06-23", "^GSPC ab 2026-11-26"]);
+    expect(readCopyIn(root).prices("ACME").points.at(-1)).toEqual({ date: "2026-06-30", close: 100 });
+    expect(entry.meldungen).toEqual([]);
+  });
+
+  test("kein Symbol fällt wieder heraus, auch wenn sein Trade nicht mehr geliefert wird", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({ ...trades, [PRICES]: pricesUntil("2026-12-03") }),
+      clock,
+    });
+    clock.set("2026-12-06T06:00:00Z"); // Sonntag: Wochenabruf ohne den ACME-Trade
+    const withoutAcme = { "house-latest": [[OLD]], "senate-latest": [[OLD_SENATE]] };
+    await runWeeklyJob({ dataRoot: root, legislators, transport: createFakeFmp(withoutAcme), clock });
+    expect(tradeIdsIn(root)).toEqual([]);
+
+    clock.set("2026-12-07T06:00:00Z");
+    const fmp = createFakeFmp({ ...withoutAcme, [PRICES]: pricesUntil("2026-12-04") });
+    await runDailyJob({ dataRoot: root, legislators, transport: fmp, clock });
+    expect(priceCalls(fmp).sort()).toEqual(["ACME ab 2026-11-26", "^GSPC ab 2026-11-26"]);
+  });
+
+  test("fehlerhafte Kurszeilen und neue Felder erscheinen auf „Meldungen“, gültige Kurse bleiben", async () => {
+    const root = newRoot();
+    const rows = fakePriceRows("ACME", "2026-12-01", "2026-12-03");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        ...trades,
+        [PRICES]: (params) =>
+          params.symbol === "ACME"
+            ? [{ ...rows[0], erfundenesFeld: 1 }, { ...rows[1], close: "teuer" }, rows[2] ?? {}]
+            : [],
+      }),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+
+    expect(Object.keys(closes(root, "ACME"))).toEqual(["2026-12-01", "2026-12-03"]);
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.schluessel.replace(/:[0-9a-f]{16}$/, "")),
+    ).toEqual(expect.arrayContaining([`neues-feld:${PRICES}:erfundenesFeld`, `fehlerhafte-zeile:${PRICES}`]));
   });
 });

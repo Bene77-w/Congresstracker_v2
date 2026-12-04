@@ -6,6 +6,8 @@ import type { Trade } from "../shared/api.ts";
 import { createReadCopySource, publishReadCopy, READ_COPY_SCHEMA_VERSION } from "./read-copy.ts";
 import { openDatabase } from "./sqlite.ts";
 
+const NO_PRICES = { series: new Map(), changes: new Map() };
+
 const trade = (tradeId: string, ptrId: string, disclosureDate: string): Trade =>
   ({
     tradeId,
@@ -36,6 +38,7 @@ describe("Lesekopie", () => {
       committees: [],
       memberships: [],
       problems: [],
+      prices: NO_PRICES,
     });
     const lookup = createReadCopySource(dir).current();
     if (lookup.state !== "ok") throw new Error(lookup.state);
@@ -55,6 +58,7 @@ describe("Lesekopie", () => {
       memberships: [],
       trades: [],
       problems: [],
+      prices: NO_PRICES,
     });
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "eins" } });
 
@@ -65,6 +69,7 @@ describe("Lesekopie", () => {
       committees: [],
       memberships: [],
       problems: [],
+      prices: NO_PRICES,
     });
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "zwei" } });
   });

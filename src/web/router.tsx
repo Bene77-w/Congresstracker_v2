@@ -6,11 +6,12 @@ import { CommitteePage } from "./pages/committees/CommitteePage.tsx";
 import { CommitteesPage } from "./pages/committees/CommitteesPage.tsx";
 import { isFolder } from "./pages/inbox/folders.ts";
 import { InboxPage } from "./pages/inbox/InboxPage.tsx";
-import { EmptyInboxPane, FilingPane, TradePane } from "./pages/inbox/panes.tsx";
+import { EmptyInboxPane, FilingPane } from "./pages/inbox/panes.tsx";
 import { MemberPage } from "./pages/members/MemberPage.tsx";
 import { MembersPage } from "./pages/members/MembersPage.tsx";
 import { NotFoundPage } from "./pages/placeholders.tsx";
 import { EmptyProblemPane, ProblemPane, ProblemsPage } from "./pages/problems/ProblemsPage.tsx";
+import { TradePage } from "./pages/trade/TradePage.tsx";
 import { SavedFiltersPage } from "./pages/trades/SavedFiltersPage.tsx";
 import { TradesPage } from "./pages/trades/TradesPage.tsx";
 
@@ -19,7 +20,7 @@ const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotF
 const page = (path: string, component: () => JSX.Element) =>
   createRoute({ getParentRoute: () => rootRoute, path, component });
 
-// Posteingang: /posteingang/<ordner>[/<ptrId>[/trade/<tradeId>]], der Lesebereich ist die Kindroute.
+// Posteingang: /posteingang/<ordner>[/<ptrId>], der Lesebereich ist die Kindroute.
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/posteingang/$ordner",
@@ -43,7 +44,6 @@ const routeTree = rootRoute.addChildren([
   inboxRoute.addChildren([
     createRoute({ getParentRoute: () => inboxRoute, path: "/", component: EmptyInboxPane }),
     createRoute({ getParentRoute: () => inboxRoute, path: "$ptrId", component: FilingPane }),
-    createRoute({ getParentRoute: () => inboxRoute, path: "$ptrId/trade/$tradeId", component: TradePane }),
   ]),
   problemsRoute.addChildren([
     createRoute({ getParentRoute: () => problemsRoute, path: "/", component: EmptyProblemPane }),
@@ -56,6 +56,7 @@ const routeTree = rootRoute.addChildren([
     validateSearch: parseTradeFilter,
     component: TradesPage,
   }),
+  page("/trades/$tradeId", TradePage),
   page("/filter", SavedFiltersPage),
   page("/abgeordnete", MembersPage),
   page("/abgeordnete/$bioguide", MemberPage),

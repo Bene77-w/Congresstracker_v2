@@ -12,6 +12,7 @@ import type {
   Problem,
   PtrFiling,
   Trade,
+  TradeDetail,
 } from "../shared/api.ts";
 import type { ProfileValue } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
@@ -19,6 +20,8 @@ import type { SavedFilter } from "../shared/trade-filter.ts";
 import { appendJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
 import { type AppOptions, createApp } from "./app.ts";
+
+const NO_PRICES = { series: new Map(), changes: new Map() };
 
 let webRoot: string;
 const image = { tag: "main", sha: "abc123" };
@@ -136,6 +139,7 @@ describe("Meldungen", () => {
       memberships: [],
       trades: [],
       problems: [problem("neues-feld:x", "2026-12-02T06:00:00Z")],
+      prices: NO_PRICES,
     });
 
     const problems = (await (await app(dataRoot).request("/api/meldungen")).json()) as Problem[];
@@ -171,6 +175,7 @@ describe("PTR-Meldungen", () => {
       memberships: [],
       trades: [trade],
       problems: [],
+      prices: NO_PRICES,
     });
 
     const filings = (await (await app(dataRoot).request("/api/ptr-meldungen")).json()) as PtrFiling[];
@@ -296,6 +301,7 @@ describe("Abgeordnete und Ausschüsse", () => {
         trade("t5", "Y000002", "2025-08-10", "2025-08-01"),
       ],
       problems: [],
+      prices: NO_PRICES,
     });
     return app(dataRoot);
   }
@@ -404,5 +410,70 @@ describe("Gespeicherte Filter", () => {
     });
     expect(asText.status).toBe(415);
     expect(await list(server)).toEqual([]);
+  });
+});
+
+describe("Trade-Seite", () => {
+  const base = { ptrId: "p1", chamber: "house", link: "https://example.org/ptr/p1.pdf", bioguide: null };
+  const stock = {
+    ...base,
+    tradeId: "a".repeat(16),
+    symbol: "OLDCO",
+    assetType: "Stock",
+    transactionDate: "2026-01-02",
+  };
+  const bond = { ...base, tradeId: "b".repeat(16), symbol: "", assetType: "Government Bond" };
+  const other = { ...base, ptrId: "p2", tradeId: "c".repeat(16), symbol: "ACME" };
+  const points = (closes: number[]) => closes.map((close, i) => ({ date: `2026-0${i + 1}-02`, close }));
+  let dataRoot: string;
+  beforeAll(() => {
+    dataRoot = newDataRoot();
+    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
+      builtAt: "2026-12-04T06:05:00Z",
+      members: [],
+      committees: [],
+      memberships: [],
+      trades: [stock, bond, other] as Trade[],
+      problems: [],
+      prices: {
+        series: new Map([
+          ["NEWCO", points([100, 110, 120, 150])],
+          ["^GSPC", points([50, 50, 55, 60])],
+        ]),
+        changes: new Map([["OLDCO", "NEWCO"]]),
+      },
+    });
+  });
+  const detail = async (id: string) =>
+    (await (await app(dataRoot).request(`/api/trades/${id}`)).json()) as TradeDetail;
+
+  test("liefert den Trade, die übrigen Trades seiner PTR-Meldung und die Rendite gegen ^GSPC", async () => {
+    const { trade, otherTrades, noPriceReason, prices } = await detail(stock.tradeId);
+    expect(trade.symbol).toBe("OLDCO");
+    expect(otherTrades.map((t) => t.tradeId)).toEqual([bond.tradeId]);
+    expect(noPriceReason).toBeNull();
+    expect(prices?.symbol).toBe("NEWCO"); // Tickerwechsel
+    expect(prices?.stock).toHaveLength(4);
+    // Start 2026-01-02; 30 Tage → 2026-02-01, letzter Kurs davor 2026-01-02; 90 Tage → 2026-04-02.
+    expect(prices?.returns?.horizons.map((h) => h.span && [h.span.endDate, h.span.stock])).toEqual([
+      ["2026-01-02", 0],
+      ["2026-04-02", 0.5],
+      null,
+    ]);
+    expect(prices?.returns?.untilLatest).toEqual({
+      endDate: "2026-04-02",
+      stock: 0.5,
+      index: expect.closeTo(0.2),
+      difference: expect.closeTo(0.3),
+    });
+  });
+
+  test("ohne Symbol oder bei Anleihen gibt es einen Hinweis statt Kursen, unbekannte Trades sind 404", async () => {
+    const { noPriceReason, prices } = await detail(bond.tradeId);
+    expect(noPriceReason).toMatch(/ohne Symbol/);
+    expect(prices).toBeNull();
+    // Ohne Kurse (FMP liefert nichts) bleibt die Reihe leer, ohne Fehler.
+    expect((await detail(other.tradeId)).prices).toMatchObject({ symbol: "ACME", stock: [], returns: null });
+    expect((await app(dataRoot).request("/api/trades/ffffffffffffffff")).status).toBe(404);
   });
 });

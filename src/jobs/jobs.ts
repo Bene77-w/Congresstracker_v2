@@ -17,6 +17,7 @@ import { createDataRepo, type DataRepoRemote } from "./data-repo.ts";
 import { createFmpClient } from "./fmp/client.ts";
 import { rawFileOf, readProtocols, runDir, writeProtocol } from "./fmp/runs.ts";
 import type { FmpTransport } from "./fmp/transport.ts";
+import { replayPrices } from "./prices/prices.ts";
 import { createSourceRepo } from "./profiles/source.ts";
 import { readCommitteeDirectory, readProfiles, updateProfiles } from "./profiles/update-profiles.ts";
 import { type FetchProtocol, type FetchReason, fetchTrades } from "./trades/fetch-trades.ts";
@@ -56,7 +57,7 @@ export interface JobContext {
 
 /**
  * Tagesjob: holt die Trades beider Kammern einen Monat zurück, bis 2025-01-01 solange für die Kammer
- * noch kein vollständiger Abruf bis dorthin vorliegt (Erstabruf).
+ * noch kein vollständiger Abruf bis dorthin vorliegt (Erstabruf), danach Tickerwechsel und Kurse.
  */
 export const runDailyJob = (context: JobContext) =>
   runTradesJob(context, "taeglich", (chamber, previous, today) => {
@@ -110,9 +111,10 @@ const DAY_MS = 24 * 60 * 60_000;
 
 /**
  * Gemeinsamer Ablauf von Tages- und Wochenjob: Daten-Repo holen, je Kammer abrufen bis zur
- * Zeitgrenze, Protokoll schreiben, wöchentlich die Profile aktualisieren, danach die Lesekopie aus
- * allen Rohdaten und Profilen neu bauen, Nutzerdaten sichern, committen und pushen und den Job-Status
- * samt Meldungen (unvollständiger Abruf, Profil-Update, gescheiterter Neubau oder Push) anhängen.
+ * Zeitgrenze, Protokoll schreiben, wöchentlich die Profile aktualisieren, täglich die Kurse der
+ * Trade-Symbole abrufen, danach die Lesekopie aus allen Rohdaten und Profilen neu bauen, Nutzerdaten
+ * sichern, committen und pushen und den Job-Status samt Meldungen (unvollständiger Abruf,
+ * Profil-Update, gescheiterter Neubau oder Push) anhängen.
  */
 async function runTradesJob(
   { dataRoot, transport, clock, legislators, dataRepo, userDataBackup }: JobContext,
@@ -169,6 +171,15 @@ async function runTradesJob(
       return latest ? [{ ...p, profile: latest.wert }] : [];
     });
     const members = profiles.map(({ bioguide, profile }) => ({ bioguide, profile }));
+    const { trades, problems } = rebuildTrades(layout.fmpRaw, members);
+    const prices = replayPrices(layout.fmpRaw);
+    if (art === "taeglich")
+      await prices.fetch(
+        client,
+        run,
+        trades.map((t) => t.symbol),
+      );
+    const { problems: priceProblems, ...priceData } = prices.result();
     publishReadCopy(layout.readCopy, run.laufId, {
       builtAt: clock.now().toISOString(),
       members,
@@ -179,7 +190,9 @@ async function runTradesJob(
       memberships: profiles.flatMap((p) =>
         membershipPeriods(p.mitgliedschaften).map((period) => ({ bioguide: p.bioguide, ...period })),
       ),
-      ...rebuildTrades(layout.fmpRaw, members),
+      trades,
+      problems: [...problems, ...priceProblems],
+      prices: priceData,
     });
   } catch (error) {
     entry.lesekopie = "fehlgeschlagen";

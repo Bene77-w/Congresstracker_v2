@@ -1,6 +1,12 @@
 // Erfundene FMP-Lieferungen und Profile für die E2E-Tests: echte Feldnamen, ausgedachte Personen
 // und Werte.
-import { createFakeFmp, createLegislatorsRepo, fakeLegislator, fakeTrade } from "../src/jobs/testing.ts";
+import {
+  createFakeFmp,
+  createLegislatorsRepo,
+  fakeLegislator,
+  fakePriceRows,
+  fakeTrade,
+} from "../src/jobs/testing.ts";
 
 const house = (link: string, overrides: Record<string, unknown>) =>
   fakeTrade({ link: `https://example.org/house/ptr/${link}.pdf`, ...overrides });
@@ -75,10 +81,21 @@ const vorher = {
 const fehlerhaft = house("9003", { ...probe, disclosureDate: "bald" });
 const mitNeuemFeld = { ...TESTDATEN.beispielNovember[0], erfundenesFeld: "neu" };
 
+/**
+ * Erfundene Kurse bis zum Vortag des Joblaufs: Nach dem Handelstag 2026-11-02 steigt ACME von 100 auf
+ * 110 und `^GSPC` von 100 auf 105, INIT fällt auf 90. Für GLBX liefert FMP nichts.
+ */
+const KURS_NACH_HANDELSTAG: Record<string, number> = { ACME: 110, "^GSPC": 105, INIT: 90 };
+
 export function testFmp() {
   return createFakeFmp({
     "house-latest": [[...TESTDATEN.musterDezember, ...TESTDATEN.probeNovember, fehlerhaft], [vorher.house]],
     "senate-latest": [[mitNeuemFeld, vorher.senate]],
+    "historical-price-eod/full": ({ symbol = "", from = "" }) => {
+      const after = KURS_NACH_HANDELSTAG[symbol];
+      if (after === undefined) return [];
+      return fakePriceRows(symbol, from, "2026-12-03", (day) => (day > "2026-11-02" ? after : 100));
+    },
   });
 }
 

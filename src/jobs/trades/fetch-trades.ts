@@ -3,6 +3,7 @@ import type { Chamber } from "../../shared/trade-id.ts";
 import type { JobKind } from "../../storage/job-status.ts";
 import type { Clock } from "../clock.ts";
 import type { FmpClient } from "../fmp/client.ts";
+import { parseRows } from "../fmp/entry-check.ts";
 
 /** FMP liefert höchstens Seite 100 („Page maxed at 100“). */
 export const MAX_PAGE = 100;
@@ -139,16 +140,5 @@ export async function fetchTrades({
       if (again.status === 200) check = again.body === firstPage ? "stabil" : "verschoben";
     }
     return { pages, reason, reached, check };
-  }
-}
-
-/** Eine Trade-Seite ist ein JSON-Array von Objekten; sonst `null` (unerwartetes Format). */
-export function parseRows(body: string): Record<string, unknown>[] | null {
-  try {
-    const parsed: unknown = JSON.parse(body);
-    const isRow = (row: unknown) => row !== null && typeof row === "object" && !Array.isArray(row);
-    return Array.isArray(parsed) && parsed.every(isRow) ? (parsed as Record<string, unknown>[]) : null;
-  } catch {
-    return null;
   }
 }

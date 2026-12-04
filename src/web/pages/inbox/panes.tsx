@@ -1,27 +1,26 @@
-import { Link, useCanGoBack, useParams, useRouter } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import type { PtrFiling, Trade } from "../../../shared/api.ts";
-import { TRADE_FIELDS } from "../../../shared/trade-id.ts";
+import type { PtrFiling } from "../../../shared/api.ts";
 import { EmptyPane, PaneHeading } from "../../components/MasterDetail.tsx";
 import { ErrorState, Loading } from "../../components/Page.tsx";
 import { ReadToggle } from "../../components/ReadToggle.tsx";
-import { Button } from "../../components/ui/button.tsx";
+import { type TradeColumn, TradeTable } from "../../components/TradeTable.tsx";
 import { usePtrFilings } from "../../lib/api.ts";
 import { chamberLabel, formatDay, personName } from "../../lib/format.ts";
-import type { Folder } from "./folders.ts";
-import { TradeChip, UnassignedBadge } from "./InboxPage.tsx";
+import { UnassignedBadge } from "./InboxPage.tsx";
 
-type PaneParams = { ordner: Folder; ptrId: string; tradeId?: string };
+/** Spalten der Trades einer PTR-Meldung, auch auf der Trade-Seite. */
+export const FILING_COLUMNS: TradeColumn[] = ["wertpapier", "typ", "handelsdatum", "betrag", "eigentuemer"];
 
 /** Lädt die geöffnete PTR-Meldung aus dem Bestand des Posteingangs. */
-function useOpenFiling(render: (filing: PtrFiling, params: PaneParams) => ReactNode) {
-  const params = useParams({ strict: false }) as PaneParams;
+function useOpenFiling(render: (filing: PtrFiling) => ReactNode) {
+  const { ptrId } = useParams({ strict: false }) as { ptrId: string };
   const filings = usePtrFilings();
   if (filings.isPending) return <Loading label="PTR-Meldung wird geladen" />;
   if (filings.isError) return <ErrorState error={filings.error} />;
-  const filing = filings.data.find((f) => f.ptrId === params.ptrId);
+  const filing = filings.data.find((f) => f.ptrId === ptrId);
   if (!filing) return <p role="status">Diese PTR-Meldung gibt es in der Lesekopie nicht.</p>;
-  return render(filing, params);
+  return render(filing);
 }
 
 export function EmptyInboxPane() {
@@ -29,7 +28,7 @@ export function EmptyInboxPane() {
 }
 
 export function FilingPane() {
-  const content = useOpenFiling((filing, { ordner }) => (
+  const content = useOpenFiling((filing) => (
     <article className="px-5 pt-5 pb-16 lg:px-8 lg:pt-8">
       <p className="font-semibold text-ink-subtle text-xs uppercase tracking-[0.07em]">
         PTR-Meldung · {chamberLabel[filing.chamber]}
@@ -63,128 +62,14 @@ export function FilingPane() {
       </p>
       <ReadToggle scope="ptr" id={filing.ptrId} />
 
-      <div className="mt-6 overflow-x-auto rounded-lg border border-line bg-surface shadow-card">
-        <table className="w-full border-collapse">
-          <caption className="sr-only">Trades dieser PTR-Meldung</caption>
-          <thead>
-            <tr className="border-line border-b bg-surface-muted text-left text-ink-subtle text-sm">
-              <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                Wertpapier
-              </th>
-              <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                Typ
-              </th>
-              <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                Handelsdatum
-              </th>
-              <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                Betrag
-              </th>
-              <th scope="col" className="px-3.5 py-2.5 font-semibold">
-                Eigentümer
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {filing.trades.map((trade) => (
-              <tr key={trade.tradeId} className="border-line-subtle border-b last:border-b-0">
-                <td className="px-3.5 py-2.5">
-                  <Link
-                    to="/posteingang/$ordner/$ptrId/trade/$tradeId"
-                    params={{ ordner, ptrId: filing.ptrId, tradeId: trade.tradeId }}
-                    className="font-semibold text-accent underline underline-offset-3"
-                  >
-                    {trade.symbol || "ohne Symbol"}
-                  </Link>
-                  <span className="block text-ink-muted text-sm">{trade.assetDescription}</span>
-                </td>
-                <td className="px-3.5 py-2.5">
-                  <TradeChip type={trade.type} label={trade.type ?? "–"} />
-                </td>
-                <td className="whitespace-nowrap px-3.5 py-2.5">{formatDay(trade.transactionDate)}</td>
-                <td className="whitespace-nowrap px-3.5 py-2.5">{trade.amount ?? "–"}</td>
-                <td className="px-3.5 py-2.5">{trade.owner || "–"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <TradeTable
+        trades={filing.trades}
+        caption="Trades dieser PTR-Meldung"
+        empty="Keine Trades."
+        columns={FILING_COLUMNS}
+        hideCaption
+      />
     </article>
   ));
   return content;
-}
-
-const FIELD_LABELS: Record<(typeof TRADE_FIELDS)["house"][number], string> = {
-  symbol: "Symbol",
-  senateID: "Politiker-ID",
-  disclosureDate: "Meldedatum",
-  transactionDate: "Handelsdatum",
-  firstName: "Vorname",
-  lastName: "Nachname",
-  office: "Büro",
-  district: "Distrikt",
-  owner: "Eigentümer",
-  assetDescription: "Wertpapier",
-  assetType: "Asset-Typ",
-  type: "Typ",
-  amount: "Betrag",
-  capitalGainsOver200USD: "Kursgewinn über 200 USD",
-  comment: "Kommentar",
-};
-
-export function TradePane() {
-  const router = useRouter();
-  const canGoBack = useCanGoBack();
-  const content = useOpenFiling((filing, { ordner, tradeId }) => {
-    const trade = filing.trades.find((t) => t.tradeId === tradeId);
-    return (
-      <article className="px-5 pt-5 pb-16 lg:px-8 lg:pt-6">
-        <nav aria-label="Pfad im Lesebereich" className="mb-4 flex flex-wrap items-center gap-3 text-sm">
-          {canGoBack && (
-            <Button size="sm" onClick={() => router.history.back()}>
-              ← Zurück
-            </Button>
-          )}
-          <Link
-            to="/posteingang/$ordner/$ptrId"
-            params={{ ordner, ptrId: filing.ptrId }}
-            className="text-accent underline underline-offset-3"
-          >
-            PTR-Meldung {personName(filing)}
-          </Link>
-        </nav>
-        {trade ? (
-          <TradeDetails trade={trade} />
-        ) : (
-          <p role="status">Diesen Trade gibt es in der Meldung nicht.</p>
-        )}
-      </article>
-    );
-  });
-  return content;
-}
-
-function TradeDetails({ trade }: { trade: Trade }) {
-  return (
-    <>
-      <p className="font-semibold text-ink-subtle text-xs uppercase tracking-[0.07em]">
-        Trade · {chamberLabel[trade.chamber]}
-      </p>
-      <PaneHeading id={trade.tradeId}>
-        {trade.symbol || "ohne Symbol"} · {trade.assetDescription ?? "–"}
-      </PaneHeading>
-      <dl className="mt-5 grid grid-cols-1 rounded-lg border border-line bg-surface px-5 py-1.5 shadow-card sm:grid-cols-[minmax(10rem,16rem)_1fr]">
-        {TRADE_FIELDS[trade.chamber].map((field) => (
-          <div key={field} className="contents">
-            <dt className="border-line-subtle pt-2 text-ink-muted sm:border-b sm:py-2">
-              {FIELD_LABELS[field]} <code className="font-mono text-ink-subtle text-xs">{field}</code>
-            </dt>
-            <dd className="border-line-subtle border-b pb-2 sm:py-2">{trade[field] || "–"}</dd>
-          </div>
-        ))}
-        <dt className="pt-2 text-ink-muted sm:py-2">Trade-ID</dt>
-        <dd className="pb-2 font-mono text-sm sm:py-2">{trade.tradeId}</dd>
-      </dl>
-    </>
-  );
 }

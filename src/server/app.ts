@@ -13,9 +13,11 @@ import {
   type Problem,
   READ_SCOPES,
   type ReadScope,
+  type TradeDetail,
 } from "../shared/api.ts";
 import { servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
+import { INDEX_SYMBOL, noPriceReason, tradeReturns } from "../shared/prices.ts";
 import { parseTradeFilter, type SavedFilter, tradeFilterSchema } from "../shared/trade-filter.ts";
 import { containerProblems, lastCompleteFetch, readJobStatus } from "../storage/job-status.ts";
 import { createReadCopySource, type ReadCopyLookup } from "../storage/read-copy.ts";
@@ -143,6 +145,24 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
       ...rest,
       mitglieder: mitglieder.map((m) => ({ ...m, aktuell: m.von <= today && today < m.bis })),
     };
+    return c.json(detail);
+  });
+
+  app.get("/api/trades/:tradeId", (c) => {
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    const found = lookup.readCopy.trade(c.req.param("tradeId"));
+    if (!found) return c.json({ fehler: "Diesen Trade gibt es in der Lesekopie nicht." }, 404);
+    const { trade } = found;
+    const reason = noPriceReason(trade);
+    let prices: TradeDetail["prices"] = null;
+    if (!reason) {
+      const stock = lookup.readCopy.prices(trade.symbol as string);
+      const index = lookup.readCopy.prices(INDEX_SYMBOL).points;
+      const returns = tradeReturns(stock.points, index, trade.transactionDate);
+      prices = { symbol: stock.symbol, stock: stock.points, index, returns };
+    }
+    const detail: TradeDetail = { ...found, noPriceReason: reason, prices };
     return c.json(detail);
   });
 

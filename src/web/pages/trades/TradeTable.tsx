@@ -36,11 +36,7 @@ const columns = column.columns([
     header: "Wertpapier",
     cell: ({ row: { original: r } }) => (
       <>
-        <Link
-          to="/posteingang/$ordner/$ptrId/trade/$tradeId"
-          params={{ ordner: "alle", ptrId: r.trade.ptrId, tradeId: r.trade.tradeId }}
-          className={link}
-        >
+        <Link to="/trades/$tradeId" params={{ tradeId: r.trade.tradeId }} className={link}>
           {r.trade.symbol || "ohne Symbol"}
         </Link>
         <span className="block text-ink-muted text-sm">{r.trade.assetDescription}</span>

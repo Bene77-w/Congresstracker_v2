@@ -35,38 +35,19 @@ test("eine PTR-Meldung öffnet sich im Lesebereich, Links darin mit Zurück", as
   );
   await expectNoA11yViolations(page);
 
+  // Ein Trade öffnet seine eigene Seite; Zurück führt in den Lesebereich.
   await trades.getByRole("link", { name: "GLBX" }).click();
-  await expect(pane.getByRole("heading", { level: 2 })).toHaveText("GLBX · Globex Inc");
-  await expect(pane.getByText("Sale (Full)")).toBeVisible();
-  // Die Liste bleibt neben dem Lesebereich stehen.
-  await expect(page.getByRole("region", { name: "Alle Meldungen" })).toBeVisible();
+  await expect(page).toHaveURL(/\/trades\/[0-9a-f]{16}$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("GLBX · Globex Inc");
+  await expect(page.getByText("Sale (Full)")).toBeVisible();
 
-  await pane.getByRole("button", { name: "← Zurück" }).click();
+  await page.goBack();
   await expect(pane.getByRole("heading", { level: 2 })).toHaveText("Erika Muster");
-
   await page.goForward();
-  await expect(pane.getByRole("heading", { level: 2 })).toHaveText("GLBX · Globex Inc");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("GLBX · Globex Inc");
   await page.goBack();
   await page.goBack();
   await expect(page).toHaveURL("/posteingang/alle");
-});
-
-test("ein Trade im Lesebereich ist per Direktlink erreichbar", async ({ page }) => {
-  await page.goto("/posteingang/neu");
-  await page.getByRole("link", { name: /Lena Probe/ }).click();
-  await page.getByRole("link", { name: "ohne Symbol" }).click();
-  const url = page.url();
-
-  const fresh = await page.context().newPage();
-  await fresh.goto(url);
-  const pane = fresh.getByRole("region", { name: "Lesebereich" });
-  await expect(pane.getByRole("heading", { level: 2 })).toHaveText(
-    "ohne Symbol · US Treasury Note 4.25% 2030",
-  );
-  await expect(pane.getByText("Erfundener Kommentar")).toBeVisible();
-  await expect(pane.getByRole("button", { name: "← Zurück" })).toBeHidden();
-  await pane.getByRole("link", { name: "PTR-Meldung Lena Probe" }).click();
-  await expect(pane.getByRole("heading", { level: 2 })).toHaveText("Lena Probe");
 });
 
 test("die Liste ist per Tastatur bedienbar", async ({ page }) => {
@@ -77,13 +58,9 @@ test("die Liste ist per Tastatur bedienbar", async ({ page }) => {
   const heading = page.getByRole("region", { name: "Lesebereich" }).getByRole("heading", { level: 2 });
   await expect(heading).toBeFocused();
 
-  // Der geklickte Link verschwindet mit dem alten Inhalt; der Fokus geht an den neuen.
   await page.getByRole("link", { name: "INIT", exact: true }).press("Enter");
-  await expect(heading).toBeFocused();
-  await expect(heading).toContainText("INIT");
-  await page.getByRole("button", { name: "← Zurück" }).press("Enter");
-  await expect(heading).toHaveText("Max Beispiel");
-  await expect(heading).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("INIT · Initech Holdings");
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 });
 
 test.describe("schmale Ansicht", () => {

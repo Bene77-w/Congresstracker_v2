@@ -23,21 +23,27 @@ export function writeProtocol(run: RunDir, protocol: FetchProtocol): void {
   });
 }
 
-/** Alle Protokolle in Laufreihenfolge (die Lauf-ID beginnt mit dem Zeitpunkt). */
-export function readProtocols(fmpRaw: string): { run: RunDir; protocol: FetchProtocol }[] {
+/** Alle Abrufläufe in Laufreihenfolge (die Lauf-ID beginnt mit dem Zeitpunkt). */
+export function listRuns(fmpRaw: string): RunDir[] {
   if (!existsSync(fmpRaw)) return [];
-  const result: { run: RunDir; protocol: FetchProtocol }[] = [];
-  for (const year of readdirSync(fmpRaw).sort()) {
-    for (const laufId of readdirSync(join(fmpRaw, year)).sort()) {
-      const run = runDir(fmpRaw, laufId);
-      for (const file of readdirSync(run.dir).sort()) {
-        if (!file.endsWith(".protokoll.json")) continue;
-        result.push({
-          run,
-          protocol: JSON.parse(readFileSync(join(run.dir, file), "utf8")) as FetchProtocol,
-        });
-      }
-    }
-  }
-  return result;
+  return readdirSync(fmpRaw)
+    .sort()
+    .flatMap((year) =>
+      readdirSync(join(fmpRaw, year))
+        .sort()
+        .map((laufId) => runDir(fmpRaw, laufId)),
+    );
+}
+
+/** Alle Protokolle in Laufreihenfolge. */
+export function readProtocols(fmpRaw: string): { run: RunDir; protocol: FetchProtocol }[] {
+  return listRuns(fmpRaw).flatMap((run) =>
+    readdirSync(run.dir)
+      .filter((file) => file.endsWith(".protokoll.json"))
+      .sort()
+      .map((file) => ({
+        run,
+        protocol: JSON.parse(readFileSync(join(run.dir, file), "utf8")) as FetchProtocol,
+      })),
+  );
 }

@@ -4,17 +4,18 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 /**
  * Eine Zeile der Rohdaten (`jsonl.gz` je Abruflauf und Endpunkt): die Antwort unverändert mit URL
- * ohne Key, Abrufzeit und HTTP-Status, dazu Versuch, Rolle und Seite für den Rebuild.
+ * ohne Key, Abrufzeit und HTTP-Status, bei Trade-Seiten dazu Versuch, Rolle und Seite für den Rebuild.
  */
 export interface RawRecord {
   url: string;
   abrufzeit: string;
   status: number;
   body: string;
-  versuch: number;
+  /** Nur bei Trade-Seiten: Versuch, Rolle und Seite für den Rebuild. */
+  versuch?: number;
   /** `pruefabruf`: erneuter Abruf von Seite 0 am Ende eines Versuchs, zählt nie als Trade. */
-  rolle: "seite" | "pruefabruf";
-  seite: number;
+  rolle?: "seite" | "pruefabruf";
+  seite?: number;
 }
 
 /**

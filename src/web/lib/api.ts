@@ -10,6 +10,7 @@ import type {
   PtrFiling,
   ReadScope,
   SetReadRequest,
+  TradeDetail,
 } from "../../shared/api.ts";
 import type { SavedFilter } from "../../shared/trade-filter.ts";
 
@@ -72,6 +73,14 @@ export const useCommittee = (code: string) =>
   useQuery({
     queryKey: ["ausschuesse", code],
     queryFn: () => request<CommitteeDetail>(`/api/ausschuesse/${encodeURIComponent(code)}`),
+    staleTime: 60_000,
+  });
+
+/** Trade-Seite: Trade, übrige Trades der PTR-Meldung, Kurse und Rendite. */
+export const useTrade = (tradeId: string) =>
+  useQuery({
+    queryKey: ["trades", tradeId],
+    queryFn: () => request<TradeDetail>(`/api/trades/${encodeURIComponent(tradeId)}`),
     staleTime: 60_000,
   });
 
