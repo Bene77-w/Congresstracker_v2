@@ -5,6 +5,8 @@ import {
   createLegislatorsRepo,
   fakeLegislator,
   fakePriceRows,
+  fakeProfileRow,
+  fakeSecProfileRow,
   fakeTrade,
 } from "../src/jobs/testing.ts";
 
@@ -87,6 +89,16 @@ const mitNeuemFeld = { ...TESTDATEN.beispielNovember[0], erfundenesFeld: "neu" }
  */
 const KURS_NACH_HANDELSTAG: Record<string, number> = { ACME: 110, "^GSPC": 105, INIT: 90 };
 
+/** Erfundene Klassifikation: ACME und INIT mit Profil, für GLBX liefert FMP nichts. */
+const PROFILE: Record<string, Record<string, unknown>> = {
+  ACME: { sector: "Industrials", industry: "Erfundene Maschinen", isin: "US0000000ACM" },
+  INIT: { sector: "Technology", industry: "Erfundene Software", isAdr: true },
+};
+const SIC: Record<string, Record<string, unknown>> = {
+  ACME: { sicCode: "3559", sicDescription: "Erfundene Spezialmaschinen" },
+  INIT: { sicCode: "7372", sicDescription: "Erfundene Fertigsoftware" },
+};
+
 export function testFmp() {
   return createFakeFmp({
     "house-latest": [[...TESTDATEN.musterDezember, ...TESTDATEN.probeNovember, fehlerhaft], [vorher.house]],
@@ -95,6 +107,14 @@ export function testFmp() {
       const after = KURS_NACH_HANDELSTAG[symbol];
       if (after === undefined) return [];
       return fakePriceRows(symbol, from, "2026-12-03", (day) => (day > "2026-11-02" ? after : 100));
+    },
+    profile: ({ symbol = "" }) => {
+      const fields = PROFILE[symbol];
+      return fields ? [fakeProfileRow(symbol, fields)] : [];
+    },
+    "sec-profile": ({ symbol = "" }) => {
+      const fields = SIC[symbol];
+      return fields ? [fakeSecProfileRow(symbol, fields)] : [];
     },
   });
 }

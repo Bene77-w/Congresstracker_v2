@@ -39,6 +39,7 @@ describe("Lesekopie", () => {
       memberships: [],
       problems: [],
       prices: NO_PRICES,
+      classifications: new Map(),
     });
     const lookup = createReadCopySource(dir).current();
     if (lookup.state !== "ok") throw new Error(lookup.state);
@@ -59,6 +60,7 @@ describe("Lesekopie", () => {
       trades: [],
       problems: [],
       prices: NO_PRICES,
+      classifications: new Map(),
     });
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "eins" } });
 
@@ -70,6 +72,7 @@ describe("Lesekopie", () => {
       memberships: [],
       problems: [],
       prices: NO_PRICES,
+      classifications: new Map(),
     });
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "zwei" } });
   });

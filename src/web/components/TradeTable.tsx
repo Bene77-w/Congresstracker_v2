@@ -25,15 +25,10 @@ const COLUMNS = {
   wertpapier: {
     label: "Wertpapier",
     nowrap: false,
-    render: (t: Trade) => (
-      <>
-        <Link to="/trades/$tradeId" params={{ tradeId: t.tradeId }} className={`font-semibold ${link}`}>
-          {t.symbol || "ohne Symbol"}
-        </Link>
-        <span className="block text-ink-muted text-sm">{t.assetDescription}</span>
-      </>
-    ),
+    render: (t: Trade) => <Security trade={t} linkSecurity />,
   },
+  // Auf der Wertpapier-Seite selbst: ohne Link auf dieselbe Seite.
+  symbol: { label: "Symbol", nowrap: false, render: (t: Trade) => <Security trade={t} /> },
   typ: {
     label: "Typ",
     nowrap: false,
@@ -45,6 +40,30 @@ const COLUMNS = {
 } satisfies Record<string, { label: string; nowrap: boolean; render: (t: Trade) => ReactNode }>;
 
 export type TradeColumn = keyof typeof COLUMNS;
+
+/** Symbol mit Link zur Trade-Seite, darunter die Bezeichnung, auf Wunsch mit Link zur Wertpapier-Seite. */
+function Security({ trade: t, linkSecurity = false }: { trade: Trade; linkSecurity?: boolean }) {
+  return (
+    <>
+      <Link to="/trades/$tradeId" params={{ tradeId: t.tradeId }} className={`font-semibold ${link}`}>
+        {t.symbol || "ohne Symbol"}
+      </Link>
+      {linkSecurity && t.symbol?.trim() ? (
+        // Zwei Links übereinander: Mindesthöhe 24 px je Ziel (WCAG 2.5.8).
+        <Link
+          to="/wertpapiere/$symbol"
+          params={{ symbol: t.symbol }}
+          className="mt-1 flex min-h-6 items-center text-ink-muted text-sm underline underline-offset-3"
+        >
+          {t.assetDescription || t.symbol}
+          <span className="sr-only"> (Wertpapier-Seite)</span>
+        </Link>
+      ) : (
+        <span className="block text-ink-muted text-sm">{t.assetDescription}</span>
+      )}
+    </>
+  );
+}
 
 /** Trades als einfache Tabelle in gegebener Reihenfolge; jeder führt zu seiner Trade-Seite. */
 export function TradeTable({
@@ -61,8 +80,10 @@ export function TradeTable({
   /** Die Beschriftung nur für Screenreader, wenn eine Überschrift sie schon sichtbar trägt. */
   hideCaption?: boolean;
 }) {
+  // `relative`: Unsichtbare Texte (`sr-only`, absolut positioniert) bleiben im scrollbaren Bereich,
+  // statt die Seite in der schmalen Ansicht seitlich zu verbreitern.
   return (
-    <div className="mt-6 overflow-x-auto rounded-lg border border-line bg-surface shadow-card">
+    <div className="relative mt-6 overflow-x-auto rounded-lg border border-line bg-surface shadow-card">
       <table className="w-full border-collapse">
         <caption className={hideCaption ? "sr-only" : "px-3.5 pt-3 pb-2 text-left font-semibold text-lg"}>
           {caption}

@@ -9,6 +9,7 @@ import type {
   Problem,
   PtrFiling,
   ReadScope,
+  SecurityDetail,
   SetReadRequest,
   TradeDetail,
 } from "../../shared/api.ts";
@@ -81,6 +82,14 @@ export const useTrade = (tradeId: string) =>
   useQuery({
     queryKey: ["trades", tradeId],
     queryFn: () => request<TradeDetail>(`/api/trades/${encodeURIComponent(tradeId)}`),
+    staleTime: 60_000,
+  });
+
+/** Wertpapier-Seite: Klassifikationsverlauf, Kurse seit 2025 und alle Trades. */
+export const useSecurity = (symbol: string) =>
+  useQuery({
+    queryKey: ["wertpapiere", symbol],
+    queryFn: () => request<SecurityDetail>(`/api/wertpapiere/${encodeURIComponent(symbol)}`),
     staleTime: 60_000,
   });
 

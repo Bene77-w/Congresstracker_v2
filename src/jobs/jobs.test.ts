@@ -19,6 +19,8 @@ import {
   type FakeDeliveries,
   fakeLegislator,
   fakePriceRows,
+  fakeProfileRow,
+  fakeSecProfileRow,
   fakeTrade,
 } from "./testing.ts";
 
@@ -814,5 +816,128 @@ describe("Kurse", () => {
         .listProblems()
         .map((p) => p.schluessel.replace(/:[0-9a-f]{16}$/, "")),
     ).toEqual(expect.arrayContaining([`neues-feld:${PRICES}:erfundenesFeld`, `fehlerhafte-zeile:${PRICES}`]));
+  });
+});
+
+describe("Klassifikation", () => {
+  const trades = {
+    "house-latest": [[fakeTrade({ symbol: "ACME" }), fakeTrade({ symbol: "OLDCO" }), OLD]],
+    "senate-latest": [[OLD_SENATE]],
+    "symbol-change": [
+      [{ date: "2026-06-01", companyName: "Newco Inc", oldSymbol: "OLDCO", newSymbol: "NEWCO" }],
+    ],
+  };
+  /** Abgerufene Symbole je Endpunkt, sortiert. */
+  const fetched = (fmp: { calls: string[] }, endpoint: string) =>
+    fmp.calls
+      .filter((call) => call.startsWith(`${endpoint}?`))
+      .map((call) => new URLSearchParams(call.slice(endpoint.length + 1)).get("symbol"))
+      .sort();
+  const sectorsOf = (root: string, symbol: string) =>
+    readCopyIn(root)
+      .classification(symbol)
+      .map((c) => `${c.seit.slice(0, 10)} ${c.wert.sector} ${c.wert.sicCode}`);
+  const deliver = (sector: (symbol: string) => string, sicCode = "1111") =>
+    createFakeFmp({
+      ...trades,
+      profile: ({ symbol = "" }) => [fakeProfileRow(symbol, { sector: sector(symbol) })],
+      "sec-profile": ({ symbol = "" }) => [fakeSecProfileRow(symbol, { sicCode })],
+    });
+
+  /** Tagesjob (Kurse, Tickerwechsel), danach der Wochenjob mit den gegebenen Lieferungen. */
+  async function weeklyRun(root: string, at: string, fmp: ReturnType<typeof createFakeFmp>) {
+    const clock = createTestClock(at);
+    return runScheduledJobs({ dataRoot: root, legislators, transport: fmp, clock });
+  }
+
+  test("der Wochenjob holt profile und sec-profile für jedes Symbol nach Tickerwechsel, der Tagesjob nicht", async () => {
+    const root = newRoot();
+    const daily = deliver(() => "Technology");
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: daily,
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+    expect(fetched(daily, "profile")).toEqual([]);
+
+    const fmp = deliver(() => "Technology");
+    await weeklyRun(root, "2026-12-06T06:00:00Z", fmp);
+    expect(fetched(fmp, "profile")).toEqual(["ACME", "NEWCO"]);
+    expect(fetched(fmp, "sec-profile")).toEqual(["ACME", "NEWCO"]);
+    const [first] = readCopyIn(root).classification("OLDCO");
+    expect(first?.wert).toEqual({
+      sector: "Technology",
+      industry: "Erfundene Industrie",
+      sicCode: "1111",
+      sicDescription: "Erfundene SIC-Beschreibung",
+      isEtf: false,
+      isFund: false,
+      isAdr: false,
+      isActivelyTrading: true,
+      cik: "0000000001",
+      cusip: "000000001",
+      isin: "US0000000001",
+    });
+  });
+
+  test("eine geänderte Klassifikation ergibt einen neuen Eintrag im Verlauf, ein unveränderter Stand keinen", async () => {
+    const root = newRoot();
+    await weeklyRun(
+      root,
+      "2026-12-06T06:00:00Z",
+      deliver(() => "Technology"),
+    );
+    await weeklyRun(
+      root,
+      "2026-12-13T06:00:00Z",
+      deliver(() => "Technology"),
+    );
+    await weeklyRun(
+      root,
+      "2026-12-20T06:00:00Z",
+      deliver((s) => (s === "ACME" ? "Industrials" : "Technology")),
+    );
+    await weeklyRun(
+      root,
+      "2026-12-27T06:00:00Z",
+      deliver((s) => (s === "ACME" ? "Industrials" : "Technology"), "2222"),
+    );
+
+    expect(sectorsOf(root, "ACME")).toEqual([
+      "2026-12-06 Technology 1111",
+      "2026-12-20 Industrials 1111",
+      "2026-12-27 Industrials 2222",
+    ]);
+    expect(sectorsOf(root, "NEWCO")).toEqual(["2026-12-06 Technology 1111", "2026-12-27 Technology 2222"]);
+  });
+
+  test("ohne gültige Antwort eines Endpunkts bleibt dessen Teil beim letzten Stand, fehlerhafte Zeilen und neue Felder erscheinen auf „Meldungen“", async () => {
+    const root = newRoot();
+    await weeklyRun(
+      root,
+      "2026-12-06T06:00:00Z",
+      deliver(() => "Technology"),
+    );
+    await weeklyRun(
+      root,
+      "2026-12-13T06:00:00Z",
+      createFakeFmp({
+        ...trades,
+        profile: ({ symbol = "" }) =>
+          symbol === "ACME"
+            ? [fakeProfileRow(symbol, { isEtf: "ja" })]
+            : [fakeProfileRow(symbol, { sector: "Technology", erfundenesFeld: 1 })],
+        "sec-profile": () => ({ status: 404, body: "Not Found" }),
+      }),
+    );
+
+    expect(sectorsOf(root, "ACME")).toEqual(["2026-12-06 Technology 1111"]);
+    expect(sectorsOf(root, "NEWCO")).toEqual(["2026-12-06 Technology 1111"]);
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.schluessel.replace(/:[0-9a-f]{16}$/, "")),
+    ).toEqual(expect.arrayContaining(["neues-feld:profile:erfundenesFeld", "fehlerhafte-zeile:profile"]));
   });
 });

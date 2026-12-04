@@ -103,11 +103,23 @@ export function replayPrices(fmpRaw: string) {
     for (const record of readRawRecords(rawFileOf(run, PRICE_ENDPOINT))) applyPrices(record);
   }
 
+  /**
+   * Abzurufende Symbole: die der Trades, alle je abgerufenen und `^GSPC`, jeweils nach Tickerwechsel,
+   * sortiert. So fällt kein Symbol wieder heraus.
+   */
+  function symbols(tradeSymbols: readonly (string | null)[]): string[] {
+    const all = new Set([INDEX_SYMBOL, ...requested]);
+    for (const symbol of tradeSymbols) if (symbol?.trim()) all.add(symbol);
+    return [...new Set([...all].map(resolve))].sort();
+  }
+
   return {
+    symbols,
+
     /**
-     * Tagesabruf der Kurse: erst die Tickerwechsel, dann je Symbol (Symbole der Trades, alle je
-     * abgerufenen und `^GSPC`, jeweils nach Tickerwechsel) ab dem letzten Kurstag minus 7 Tage, ohne
-     * Reihe ab 2025-01-01. Weicht der Tagesabruf ab, lädt derselbe Lauf die ganze Reihe neu.
+     * Tagesabruf der Kurse: erst die Tickerwechsel, dann je Symbol (siehe `symbols`) ab dem letzten
+     * Kurstag minus 7 Tage, ohne Reihe ab 2025-01-01. Weicht der Tagesabruf ab, lädt derselbe Lauf
+     * die ganze Reihe neu.
      */
     async fetch(client: FmpClient, run: RunDir, tradeSymbols: readonly (string | null)[]): Promise<void> {
       applySymbolChanges(
@@ -117,13 +129,11 @@ export function replayPrices(fmpRaw: string) {
           rawFile: rawFileOf(run, SYMBOL_CHANGE_ENDPOINT),
         }),
       );
-      const symbols = new Set([INDEX_SYMBOL, ...requested]);
-      for (const symbol of tradeSymbols) if (symbol?.trim()) symbols.add(symbol);
       const rawFile = rawFileOf(run, PRICE_ENDPOINT);
       const fetchFrom = async (symbol: string, from: string) =>
         applyPrices(await client.fetchPage({ endpoint: PRICE_ENDPOINT, params: { symbol, from }, rawFile }));
 
-      for (const symbol of [...new Set([...symbols].map(resolve))].sort()) {
+      for (const symbol of symbols(tradeSymbols)) {
         const last = series.get(symbol)?.at(-1)?.date;
         // Reicht die Überlappung vor 2025-01-01, ist der Abruf ein Vollabruf.
         const from = last ? addDays(last, -OVERLAP_DAYS) : PRICES_SINCE;

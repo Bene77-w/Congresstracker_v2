@@ -2,6 +2,7 @@ import type { Problem } from "../shared/api.ts";
 import { latestCommittee } from "../shared/committees.ts";
 import { TRADE_ENDPOINTS, TRADES_SINCE } from "../shared/fmp.ts";
 import { dataLayout } from "../shared/paths.ts";
+import { INDEX_SYMBOL } from "../shared/prices.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 import {
   appendJobStatus,
@@ -21,6 +22,7 @@ import { replayPrices } from "./prices/prices.ts";
 import { correctedMemberships } from "./profiles/corrections.ts";
 import { createSourceRepo } from "./profiles/source.ts";
 import { readCommitteeDirectory, readProfiles, updateProfiles } from "./profiles/update-profiles.ts";
+import { replayClassifications } from "./securities/classifications.ts";
 import { type FetchProtocol, type FetchReason, fetchTrades } from "./trades/fetch-trades.ts";
 import { rebuildTrades } from "./trades/rebuild-trades.ts";
 
@@ -70,7 +72,8 @@ export const runDailyJob = (context: JobContext) =>
   });
 
 /**
- * Wochenjob: holt die Trades 365 Tage zurück (nicht vor 2025-01-01) und führt das Profil-Update aus.
+ * Wochenjob: holt die Trades 365 Tage zurück (nicht vor 2025-01-01), führt das Profil-Update aus und
+ * ruft die Klassifikation (`profile`, `sec-profile`) jedes Symbols ab.
  * Nur ein vollständiger Wochenabruf entfernt Trades als „nicht mehr geliefert“ (beim Neubau aus den
  * Rohdaten).
  */
@@ -112,8 +115,8 @@ const DAY_MS = 24 * 60 * 60_000;
 
 /**
  * Gemeinsamer Ablauf von Tages- und Wochenjob: Daten-Repo holen, je Kammer abrufen bis zur
- * Zeitgrenze, Protokoll schreiben, wöchentlich die Profile aktualisieren, täglich die Kurse der
- * Trade-Symbole abrufen, danach die Lesekopie aus allen Rohdaten und Profilen neu bauen, Nutzerdaten
+ * Zeitgrenze, Protokoll schreiben, wöchentlich die Profile aktualisieren, täglich die Kurse und
+ * wöchentlich die Klassifikation der Trade-Symbole abrufen, danach die Lesekopie aus allen Rohdaten und Profilen neu bauen, Nutzerdaten
  * sichern, committen und pushen und den Job-Status samt Meldungen (unvollständiger Abruf,
  * Profil-Update, gescheiterter Neubau oder Push) anhängen.
  */
@@ -180,8 +183,14 @@ async function runTradesJob(
         run,
         trades.map((t) => t.symbol),
       );
+    const classifications = replayClassifications(layout.fmpRaw);
+    if (art === "woechentlich") {
+      const symbols = prices.symbols(trades.map((t) => t.symbol)).filter((s) => s !== INDEX_SYMBOL);
+      await classifications.fetch(client, run, symbols);
+    }
     const { problems: priceProblems, ...priceData } = prices.result();
     const corrected = correctedMemberships(layout.profiles, profiles, clock.now().toISOString());
+    const { problems: classificationProblems, history } = classifications.result();
     publishReadCopy(layout.readCopy, run.laufId, {
       builtAt: clock.now().toISOString(),
       members,
@@ -191,8 +200,9 @@ async function runTradesJob(
       }),
       memberships: corrected.memberships,
       trades,
-      problems: [...problems, ...priceProblems, ...corrected.problems],
+      problems: [...problems, ...priceProblems, ...corrected.problems, ...classificationProblems],
       prices: priceData,
+      classifications: history,
     });
   } catch (error) {
     entry.lesekopie = "fehlgeschlagen";

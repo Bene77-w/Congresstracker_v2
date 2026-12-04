@@ -11,6 +11,7 @@ import type {
   OperationsStatus,
   Problem,
   PtrFiling,
+  SecurityDetail,
   Trade,
   TradeDetail,
 } from "../shared/api.ts";
@@ -140,6 +141,7 @@ describe("Meldungen", () => {
       trades: [],
       problems: [problem("neues-feld:x", "2026-12-02T06:00:00Z")],
       prices: NO_PRICES,
+      classifications: new Map(),
     });
 
     const problems = (await (await app(dataRoot).request("/api/meldungen")).json()) as Problem[];
@@ -176,6 +178,7 @@ describe("PTR-Meldungen", () => {
       trades: [trade],
       problems: [],
       prices: NO_PRICES,
+      classifications: new Map(),
     });
 
     const filings = (await (await app(dataRoot).request("/api/ptr-meldungen")).json()) as PtrFiling[];
@@ -305,6 +308,7 @@ describe("Abgeordnete und Ausschüsse", () => {
       ],
       problems: [],
       prices: NO_PRICES,
+      classifications: new Map(),
     });
     return app(dataRoot);
   }
@@ -418,7 +422,7 @@ describe("Gespeicherte Filter", () => {
   });
 });
 
-describe("Trade-Seite", () => {
+describe("Trade- und Wertpapier-Seite", () => {
   const base = { ptrId: "p1", chamber: "house", link: "https://example.org/ptr/p1.pdf", bioguide: null };
   const stock = {
     ...base,
@@ -429,6 +433,30 @@ describe("Trade-Seite", () => {
   };
   const bond = { ...base, tradeId: "b".repeat(16), symbol: "", assetType: "Government Bond" };
   const other = { ...base, ptrId: "p2", tradeId: "c".repeat(16), symbol: "ACME" };
+  const renamed = {
+    ...stock,
+    ptrId: "p3",
+    tradeId: "d".repeat(16),
+    symbol: "NEWCO",
+    transactionDate: "2026-07-01",
+  };
+  const classification = (sector: string) => ({
+    sector,
+    industry: "Erfundene Industrie",
+    sicCode: "1234",
+    sicDescription: "Erfundene SIC-Beschreibung",
+    isEtf: false,
+    isFund: false,
+    isAdr: false,
+    isActivelyTrading: true,
+    cik: "0000000001",
+    cusip: "000000001",
+    isin: "US0000000001",
+  });
+  const history = [
+    { seit: "2026-03-01T06:10:00.000Z", wert: classification("Technology") },
+    { seit: "2026-06-07T06:10:00.000Z", wert: classification("Industrials") },
+  ];
   const points = (closes: number[]) => closes.map((close, i) => ({ date: `2026-0${i + 1}-02`, close }));
   let dataRoot: string;
   beforeAll(() => {
@@ -438,7 +466,7 @@ describe("Trade-Seite", () => {
       members: [],
       committees: [],
       memberships: [],
-      trades: [stock, bond, other] as Trade[],
+      trades: [stock, bond, other, renamed] as Trade[],
       problems: [],
       prices: {
         series: new Map([
@@ -447,6 +475,7 @@ describe("Trade-Seite", () => {
         ]),
         changes: new Map([["OLDCO", "NEWCO"]]),
       },
+      classifications: new Map([["NEWCO", history]]),
     });
   });
   const detail = async (id: string) =>
@@ -456,6 +485,9 @@ describe("Trade-Seite", () => {
     const { trade, otherTrades, noPriceReason, prices } = await detail(stock.tradeId);
     expect(trade.symbol).toBe("OLDCO");
     expect(otherTrades.map((t) => t.tradeId)).toEqual([bond.tradeId]);
+    // Handel am 2026-01-02 vor dem ersten Abruf: Es gilt der erste Stand.
+    expect((await detail(stock.tradeId)).classification?.sector).toBe("Technology");
+    expect((await detail(renamed.tradeId)).classification?.sector).toBe("Industrials");
     expect(noPriceReason).toBeNull();
     expect(prices?.symbol).toBe("NEWCO"); // Tickerwechsel
     expect(prices?.stock).toHaveLength(4);
@@ -480,5 +512,21 @@ describe("Trade-Seite", () => {
     // Ohne Kurse (FMP liefert nichts) bleibt die Reihe leer, ohne Fehler.
     expect((await detail(other.tradeId)).prices).toMatchObject({ symbol: "ACME", stock: [], returns: null });
     expect((await app(dataRoot).request("/api/trades/ffffffffffffffff")).status).toBe(404);
+    expect((await detail(bond.tradeId)).classification).toBeNull();
+  });
+
+  test("Wertpapier-Seite: Klassifikationsverlauf, Kurse und alle Trades, auch unter dem alten Symbol", async () => {
+    const security = async (symbol: string) =>
+      (await (await app(dataRoot).request(`/api/wertpapiere/${symbol}`)).json()) as SecurityDetail;
+    for (const symbol of ["OLDCO", "NEWCO"]) {
+      const found = await security(symbol);
+      expect(found.fetchedSymbol).toBe("NEWCO");
+      expect(found.classification).toEqual(history);
+      expect(found.trades.map((t) => t.tradeId).sort()).toEqual([stock.tradeId, renamed.tradeId]);
+      expect(found.stock).toHaveLength(4);
+      expect(found.index).toHaveLength(4);
+    }
+    expect(await security("ACME")).toMatchObject({ classification: [], stock: [], trades: [other] });
+    expect((await app(dataRoot).request("/api/wertpapiere/GIBTSNICHT")).status).toBe(404);
   });
 });

@@ -12,7 +12,10 @@ interface PriceChartProps {
   index: readonly PricePoint[];
   /** Beide Reihen stehen an diesem Tag (oder dem letzten Kurstag davor) auf 100. */
   baseDate: string;
-  /** Senkrechte Marker; der erste durchgezogen, weitere gestrichelt. */
+  /**
+   * Senkrechte Marker. Marker mit gleicher Beschriftung teilen ihre Linienart (die erste Beschriftung
+   * durchgezogen, weitere gestrichelt bzw. gepunktet), etwa alle Käufe eines Wertpapiers.
+   */
   markers: readonly Marker[];
 }
 
@@ -46,9 +49,15 @@ export function PriceChart({ symbol, stock, index, baseDate, markers }: PriceCha
   const path = (points: { date: string; value: number }[]) =>
     points.map((p) => `${x(p.date).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
   const end = (points: { value: number }[]) => points.at(-1)?.value.toFixed(0) ?? "–";
-  const visible = markers.filter((m) => m.date >= first.date && m.date <= last.date);
+  // Gleiche Marker am selben Tag (etwa identische Lots) liegen übereinander; einer genügt.
+  const visible = [...new Map(markers.map((m) => [`${m.label} ${m.date}`, m])).entries()].filter(
+    ([, m]) => m.date >= first.date && m.date <= last.date,
+  );
+  const kinds = [...new Set(markers.map((m) => m.label))];
+  const dashOf = (label: string) => MARKER_DASH[kinds.indexOf(label)];
+  const named = [...new Set(markers.map((m) => `${m.label} ${formatDay(m.date)}`))];
 
-  const description = `Kursverlauf von ${symbol} und S&P 500 (${INDEX_SYMBOL}) vom ${formatDay(first.date)} bis ${formatDay(last.date)}, normiert auf 100 am ${formatDay(baseDate)}. Zuletzt ${symbol} bei ${end(lines.stock)}, ${INDEX_SYMBOL} bei ${end(lines.index)}. Markiert: ${markers.map((m) => `${m.label} ${formatDay(m.date)}`).join(", ")}.`;
+  const description = `Kursverlauf von ${symbol} und S&P 500 (${INDEX_SYMBOL}) vom ${formatDay(first.date)} bis ${formatDay(last.date)}, normiert auf 100 am ${formatDay(baseDate)}. Zuletzt ${symbol} bei ${end(lines.stock)}, ${INDEX_SYMBOL} bei ${end(lines.index)}. Markiert: ${named.join(", ")}.`;
 
   return (
     <figure>
@@ -72,16 +81,16 @@ export function PriceChart({ symbol, stock, index, baseDate, markers }: PriceCha
             className="stroke-line"
             vectorEffect="non-scaling-stroke"
           />
-          {visible.map((m) => (
+          {visible.map(([key, m]) => (
             <line
-              key={m.label}
+              key={key}
               x1={x(m.date)}
               x2={x(m.date)}
               y1={0}
               y2={HEIGHT}
               className="stroke-warn"
               strokeWidth={1.5}
-              strokeDasharray={MARKER_DASH[markers.indexOf(m)]}
+              strokeDasharray={dashOf(m.label)}
               vectorEffect="non-scaling-stroke"
             />
           ))}
@@ -109,14 +118,21 @@ export function PriceChart({ symbol, stock, index, baseDate, markers }: PriceCha
       <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <LegendItem dash={undefined} className="stroke-accent" label={symbol} />
         <LegendItem dash="5 3" className="stroke-ink-subtle" label={`S&P 500 (${INDEX_SYMBOL})`} />
-        {markers.map((m, i) => (
-          <LegendItem
-            key={m.label}
-            dash={MARKER_DASH[i]}
-            className="stroke-warn"
-            label={`${m.label} ${formatDay(m.date)}`}
-          />
-        ))}
+        {kinds.map((label) => {
+          const ofKind = markers.filter((m) => m.label === label);
+          return (
+            <LegendItem
+              key={label}
+              dash={dashOf(label)}
+              className="stroke-warn"
+              label={
+                ofKind.length === 1
+                  ? `${label} ${formatDay(ofKind[0]?.date ?? null)}`
+                  : `${label} (${ofKind.length})`
+              }
+            />
+          );
+        })}
         <span className="text-ink-subtle">Normiert auf 100 am {formatDay(baseDate)}</span>
       </figcaption>
     </figure>

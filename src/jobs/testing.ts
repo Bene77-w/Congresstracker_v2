@@ -109,6 +109,91 @@ export function fakePriceRows(
   return rows;
 }
 
+/** Eine erfundene Antwortzeile von `profile` mit allen Feldnamen laut FMP-Doku. */
+export function fakeProfileRow(symbol: string, overrides: Record<string, unknown> = {}) {
+  return {
+    symbol,
+    price: 100,
+    marketCap: 1_000_000,
+    beta: 1,
+    lastDividend: 0,
+    range: "90-110",
+    change: 0,
+    changePercentage: 0,
+    volume: 1000,
+    averageVolume: 1000,
+    companyName: `${symbol} Erfunden Inc`,
+    currency: "USD",
+    cik: "0000000001",
+    isin: "US0000000001",
+    cusip: "000000001",
+    exchangeFullName: "Erfundene Börse",
+    exchange: "XXXX",
+    industry: "Erfundene Industrie",
+    website: "https://example.org",
+    description: "Erfundenes Unternehmen.",
+    ceo: "Erika Muster",
+    sector: "Erfundener Sektor",
+    country: "US",
+    fullTimeEmployees: "100",
+    phone: "000",
+    address: "Musterweg 1",
+    city: "Musterstadt",
+    state: "XX",
+    zip: "00000",
+    image: "https://example.org/logo.png",
+    ipoDate: "2000-01-01",
+    defaultImage: false,
+    isEtf: false,
+    isActivelyTrading: true,
+    isAdr: false,
+    isFund: false,
+    ...overrides,
+  };
+}
+
+/** Eine erfundene Antwortzeile von `sec-profile` mit allen Feldnamen laut FMP-Doku. */
+export function fakeSecProfileRow(symbol: string, overrides: Record<string, unknown> = {}) {
+  return {
+    symbol,
+    cik: "0000000001",
+    registrantName: `${symbol} Erfunden Inc`,
+    sicCode: "0000",
+    sicDescription: "Erfundene SIC-Beschreibung",
+    sicGroup: "Erfundene Gruppe",
+    isin: "US0000000001",
+    businessAddress: "Musterweg 1",
+    mailingAddress: "Musterweg 1",
+    phoneNumber: "000",
+    postalCode: "00000",
+    city: "Musterstadt",
+    state: "XX",
+    country: "US",
+    description: "Erfundenes Unternehmen.",
+    ceo: "Erika Muster",
+    website: "https://example.org",
+    exchange: "XXXX",
+    stateLocation: "XX",
+    stateOfIncorporation: "XX",
+    fiscalYearEnd: "12-31",
+    ipoDate: "2000-01-01",
+    employees: "100",
+    secFilingsUrl: "https://example.org/sec",
+    taxIdentificationNumber: "00-0000000",
+    fiftyTwoWeekRange: "90-110",
+    isActive: true,
+    assetType: "stock",
+    openFigiComposite: "BBG000000000",
+    priceCurrency: "USD",
+    marketSector: "Erfundener Sektor",
+    securityType: null,
+    isEtf: false,
+    isAdr: false,
+    isFund: false,
+    ...overrides,
+  };
+}
+
 /** Ein erfundenes Mitglied im Format von congress-legislators. */
 export function fakeLegislator(bioguide: string, overrides: Record<string, unknown> = {}) {
   return {

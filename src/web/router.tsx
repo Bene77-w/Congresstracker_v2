@@ -11,6 +11,7 @@ import { MemberPage } from "./pages/members/MemberPage.tsx";
 import { MembersPage } from "./pages/members/MembersPage.tsx";
 import { NotFoundPage } from "./pages/placeholders.tsx";
 import { EmptyProblemPane, ProblemPane, ProblemsPage } from "./pages/problems/ProblemsPage.tsx";
+import { SecurityPage } from "./pages/security/SecurityPage.tsx";
 import { TradePage } from "./pages/trade/TradePage.tsx";
 import { SavedFiltersPage } from "./pages/trades/SavedFiltersPage.tsx";
 import { TradesPage } from "./pages/trades/TradesPage.tsx";
@@ -57,6 +58,7 @@ const routeTree = rootRoute.addChildren([
     component: TradesPage,
   }),
   page("/trades/$tradeId", TradePage),
+  page("/wertpapiere/$symbol", SecurityPage),
   page("/filter", SavedFiltersPage),
   page("/abgeordnete", MembersPage),
   page("/abgeordnete/$bioguide", MemberPage),

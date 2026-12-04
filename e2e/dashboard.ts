@@ -2,6 +2,8 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 
 /** Ein eigener Dashboard-Prozess auf einer Datenwurzel, für Tests mit Neustart. */
+export type Dashboard = Awaited<ReturnType<typeof startDashboard>>;
+
 export async function startDashboard(dataRoot: string, port: number, env: Record<string, string> = {}) {
   const url = `http://127.0.0.1:${port}`;
   const child: ChildProcess = spawn(process.execPath, ["e2e/serve.ts"], {

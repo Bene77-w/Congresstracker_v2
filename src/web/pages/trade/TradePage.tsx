@@ -2,6 +2,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import type { TradeDetail } from "../../../shared/api.ts";
 import { INDEX_SYMBOL, type PricePoint, type ReturnSpan } from "../../../shared/prices.ts";
 import { TRADE_FIELDS, type TradeField } from "../../../shared/trade-id.ts";
+import { ClassificationList } from "../../components/ClassificationList.tsx";
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
 import { PriceChart } from "../../components/PriceChart.tsx";
 import { TradeTable } from "../../components/TradeTable.tsx";
@@ -70,6 +71,31 @@ function TradeView({ detail }: { detail: TradeDetail }) {
         </h2>
         <Prices detail={detail} />
       </section>
+
+      {trade.symbol?.trim() && (
+        <section aria-labelledby="wertpapier" className={`${card} mt-6 px-5 py-4`}>
+          <h2 id="wertpapier" className="font-semibold text-lg">
+            Wertpapier
+          </h2>
+          <p className="mt-1">
+            <Link to="/wertpapiere/$symbol" params={{ symbol: trade.symbol }} className={link}>
+              Wertpapier-Seite von {trade.symbol}
+            </Link>{" "}
+            <span className="text-ink-muted">mit Klassifikationsverlauf und allen Trades</span>
+          </p>
+          {detail.classification ? (
+            <>
+              <h3 className="mt-3 font-semibold">Klassifikation am Handelsdatum</h3>
+              <ClassificationList
+                value={detail.classification}
+                fields={["sector", "industry", "sicCode", "sicDescription"]}
+              />
+            </>
+          ) : (
+            <p className="mt-2 text-ink-muted">Für dieses Wertpapier liegt keine Klassifikation vor.</p>
+          )}
+        </section>
+      )}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section aria-labelledby="felder" className={`${card} px-5 py-4`}>

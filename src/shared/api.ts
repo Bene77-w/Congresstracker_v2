@@ -1,4 +1,5 @@
 // Verträge der JSON-API zwischen Server und SPA.
+import type { Classification, ClassificationChange } from "./classification.ts";
 import type { CommitteeValue, CorrectionRef, Seat } from "./committees.ts";
 import type { ProfileValue } from "./legislators.ts";
 import type { PricePoint, TradeReturns } from "./prices.ts";
@@ -33,10 +34,12 @@ export interface PtrFiling {
   trades: Trade[];
 }
 
-/** Trade-Seite: alle Felder, die übrigen Trades der PTR-Meldung, Kurse und Rendite. */
+/** Trade-Seite: alle Felder, die übrigen Trades der PTR-Meldung, Klassifikation, Kurse und Rendite. */
 export interface TradeDetail {
   trade: Trade;
   otherTrades: Trade[];
+  /** Klassifikation des Wertpapiers am Handelsdatum (vor dem ersten Abruf der erste Stand). */
+  classification: Classification | null;
   /** Warum es keine Kurse gibt (ohne Symbol, Anleihe, Option); dann ist `prices` `null`. */
   noPriceReason: string | null;
   prices: {
@@ -47,6 +50,20 @@ export interface TradeDetail {
     /** `null` ohne Kurs am oder vor dem Handelstag. */
     returns: TradeReturns | null;
   } | null;
+}
+
+/** Wertpapier-Seite: Klassifikation mit Änderungen, Kurse seit 2025 und alle Trades des Wertpapiers. */
+export interface SecurityDetail {
+  /** Symbol wie in den Trades. */
+  symbol: string;
+  /** Abgerufenes Symbol, nach Tickerwechsel das neue. */
+  fetchedSymbol: string;
+  /** Verlauf nur als Änderungen, aufsteigend; leer, wenn FMP keine Klassifikation liefert. */
+  classification: ClassificationChange[];
+  /** Trades mit diesem Symbol oder einem, das per Tickerwechsel dasselbe Wertpapier ist, neueste zuerst. */
+  trades: Trade[];
+  stock: PricePoint[];
+  index: PricePoint[];
 }
 
 /** Ein Mitglied ab dem 119. Kongress mit dem jüngsten Stand seines Profils. */

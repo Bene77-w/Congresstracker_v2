@@ -13,8 +13,10 @@ import {
   type Problem,
   READ_SCOPES,
   type ReadScope,
+  type SecurityDetail,
   type TradeDetail,
 } from "../shared/api.ts";
+import { classificationOn } from "../shared/classification.ts";
 import { servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL, noPriceReason, tradeReturns } from "../shared/prices.ts";
@@ -162,7 +164,28 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
       const returns = tradeReturns(stock.points, index, trade.transactionDate);
       prices = { symbol: stock.symbol, stock: stock.points, index, returns };
     }
-    const detail: TradeDetail = { ...found, noPriceReason: reason, prices };
+    const classification = trade.symbol?.trim()
+      ? classificationOn(lookup.readCopy.classification(trade.symbol), trade.transactionDate)
+      : null;
+    const detail: TradeDetail = { ...found, classification, noPriceReason: reason, prices };
+    return c.json(detail);
+  });
+
+  app.get("/api/wertpapiere/:symbol", (c) => {
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    const symbol = c.req.param("symbol");
+    const trades = lookup.readCopy.securityTrades(symbol);
+    if (trades.length === 0) return c.json({ fehler: "Zu diesem Symbol gibt es keine Trades." }, 404);
+    const stock = lookup.readCopy.prices(symbol);
+    const detail: SecurityDetail = {
+      symbol,
+      fetchedSymbol: stock.symbol,
+      classification: lookup.readCopy.classification(symbol),
+      trades,
+      stock: stock.points,
+      index: lookup.readCopy.prices(INDEX_SYMBOL).points,
+    };
     return c.json(detail);
   });
 
