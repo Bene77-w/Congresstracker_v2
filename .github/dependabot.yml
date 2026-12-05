@@ -9,6 +9,10 @@ updates:
     directory: /
     patterns: ["*"]
     multi-ecosystem-group: wochenupdate
+    ignore:
+      # dependency-cruiser unterstützt TypeScript 7.0 nicht (erst ab 7.1); PR #39.
+      - dependency-name: typescript
+        versions: [">=7.0.0 <7.1.0"]
   - package-ecosystem: github-actions
     directory: /
     patterns: ["*"]
