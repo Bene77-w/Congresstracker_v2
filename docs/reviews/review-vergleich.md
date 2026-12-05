@@ -10,13 +10,13 @@ Je Review-Etappe der [Spec Release 1](https://github.com/Bene77-w/Congresstracke
 
 | | GPT | Sonnet | DeepSeek |
 |---|---|---|---|
-| Befunde gemeldet | 57 | 32 | 28 |
+| Befunde gemeldet | 56 | 34 | 28 |
 | bestätigt | 38 | 20 | 21 |
-| verworfen | 19 | 12 | 7 |
+| verworfen | 18 | 14 | 7 |
 | bestätigt und nur von ihm gefunden | 23 | 8 | 6 |
 | Fehleinstufungen der Schwere | 6 | 2 | 1 |
 
-**Fazit:** GPT findet über alle Etappen die meisten und folgenreichsten Fehler (stille Falschdaten in Etappe 1 und 2, elf Alleinfunde in Etappe 3) und stellt sie mit erfundenen Lieferungen oder im Browser nach. Zugleich meldet GPT am meisten, was nicht hält, und stuft seit Etappe 3 zu hoch ein; ohne Einordnung würde GPT die Codebase aufblähen. Sonnet prüft am plantreuesten, belegt Testlücken durch Mutation und meldet im Final Review nur noch Kleines. DeepSeek ist knapp, stuft fast immer richtig ein und fand im Final Review zwei Fehler allein, die beide anderen übersahen. Die Kombination GPT plus DeepSeek hätte in jeder Etappe alle Befunde ab MITTEL abgedeckt bis auf die Tickerwechsel ohne Datum (Sonnet, Etappe 3).
+**Fazit:** GPT findet über alle Etappen die meisten und folgenreichsten Fehler (stille Falschdaten in Etappe 1 und 2, elf Alleinfunde in Etappe 3) und stellt sie mit erfundenen Lieferungen oder im Browser nach. Zugleich meldet GPT am meisten, was nicht hält, und stuft seit Etappe 3 zu hoch ein; ohne Einordnung würde GPT die Codebase aufblähen. Sonnet prüft am plantreuesten, belegt Testlücken durch Mutation und meldet im Final Review nur noch Kleines. DeepSeek ist knapp, stuft fast immer richtig ein und fand im Final Review zwei Fehler allein, die beide anderen übersahen. Die Kombination GPT plus DeepSeek hätte in jeder Etappe alle Befunde ab MITTEL abgedeckt bis auf drei Funde von Sonnet: die leere Seite 0 (Etappe 1, Nr. 3), den ungetesteten Zeitfenster-Schutz (Etappe 2, Nr. 9) und die Tickerwechsel ohne Datum (Etappe 3).
 
 ## Etappe 1 (nach #23, `72dbe54..fcc9fa5`)
 
