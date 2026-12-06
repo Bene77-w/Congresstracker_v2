@@ -174,6 +174,87 @@ describe("Profil-Update im Wochenjob", () => {
         .sort(),
     ).toEqual(["nicht-zugeordnet:house:Q000777", expect.stringMatching(/^nicht-zugeordnet:house:ohne-id:/)]);
   });
+
+  test("Trades ohne ID im House: zugeordnet über den Wahlkreis, wenn genau ein Profil ihn an Handels- und Meldedatum innehat", async () => {
+    const root = newRoot();
+    const rep = (bioguide: string, state: string, district: number, start: string) =>
+      fakeLegislator(bioguide, {
+        terms: [{ type: "rep", start, end: "2027-01-03", state, district, party: "Democrat" }],
+      });
+    const repo = createLegislatorsRepo([
+      {
+        datum: "2026-11-01",
+        current: [
+          fakeLegislator("X000001"), // CA01
+          rep("S000006", "TX", 4, "2025-07-15"), // Nachfolger in TX04
+          rep("A000001", "AK", 0, "2025-01-03"), // at-large
+          rep("P000001", "NJ", 9, "2024-11-12"), // Amtszeit beginnt vor dem 119. Kongress
+          fakeLegislator("O000001", {
+            terms: [
+              {
+                type: "sen",
+                start: "2025-01-03",
+                end: "2031-01-03",
+                state: "OH",
+                class: 1,
+                party: "Democrat",
+              },
+            ],
+          }),
+        ],
+        historical: [former], // TX04 bis 2025-06-30
+      },
+    ]);
+    // Zuzuordnende Trades tragen einen eigenen Namen: Eine Meldung zu ihnen fiele auf.
+    const assignable = { firstName: "Zu", lastName: "Ordnen" };
+    const house = (district: string, transactionDate: string | null, disclosureDate: string, more = {}) =>
+      fakeTrade({ senateID: "", district, transactionDate, disclosureDate, ...more });
+    type Case = [trade: Record<string, unknown>, bioguide: string | null];
+    const houseCases: Case[] = [
+      [house("CA01", "2026-11-02", "2026-11-20", assignable), "X000001"],
+      [house("TX04", "2025-05-01", "2025-06-10", assignable), "H000005"], // ausgeschieden, beide Daten im Amt
+      [house("AK00", "2026-11-02", "2026-11-20", assignable), "A000001"],
+      [house("TX04", "2025-06-01", "2025-07-20"), null], // Inhaberwechsel zwischen Handel und Meldung
+      [house("TX04", "2025-07-01", "2025-08-01"), null], // am Handelsdatum unbesetzt
+      [house("TX04", "2025-06-01", "2025-07-05"), null], // am Meldedatum unbesetzt
+      [house("TX04", "2025-06-01", "2025-06-30"), null], // Meldedatum am `end`-Tag: nicht mehr im Amt
+      [house("NJ09", "2024-12-02", "2025-01-15"), null], // Handelsdatum vor dem 119. Kongress
+      [house("CA01", null, "2026-11-20"), null], // ohne Handelsdatum
+      [house("CA01", "2026-02-31", "2026-11-20"), null], // kein Kalendertag
+      [house("CA1", "2026-11-02", "2026-11-20"), null], // unlesbarer Wahlkreis
+      [house("CA01", "2026-11-02", "2026-11-20", { senateID: "Q000777" }), null], // unbekannte ID bleibt
+    ];
+    // Im Senat teilen sich zwei Sitze einen Staat; ohne ID bleibt er unzugeordnet, auch mit einem Senator.
+    const senateCases: Case[] = [[fakeTrade({ senateID: "", district: "OH" }), null]];
+    const cases = [...houseCases, ...senateCases];
+    await runWeeklyJob({
+      dataRoot: root,
+      legislators: repo.url,
+      transport: createFakeFmp({
+        "house-latest": [[...houseCases.map(([t]) => t), OLD]],
+        "senate-latest": [[...senateCases.map(([t]) => t), OLD_SENATE]],
+      }),
+      clock: createTestClock("2026-11-22T06:00:00Z"),
+    });
+
+    const assigned = new Map(
+      readCopyIn(root)
+        .listPtrFilings()
+        .flatMap((f) => f.trades)
+        .map((t) => [t.link, t.bioguide]),
+    );
+    expect(cases.map(([t]) => assigned.get(String(t.link)))).toEqual(cases.map(([, bioguide]) => bioguide));
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.schluessel)
+        .sort(),
+    ).toEqual([
+      "nicht-zugeordnet:house:Q000777",
+      expect.stringMatching(/^nicht-zugeordnet:house:ohne-id:/),
+      expect.stringMatching(/^nicht-zugeordnet:senate:ohne-id:/),
+    ]);
+  });
 });
 
 describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {

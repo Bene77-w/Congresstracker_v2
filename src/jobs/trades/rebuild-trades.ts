@@ -1,5 +1,6 @@
 import type { Member, Problem, Trade } from "../../shared/api.ts";
-import { TRADES_SINCE, tradeRowSchema, type ValidTradeRow } from "../../shared/fmp.ts";
+import { isoDate, TRADES_SINCE, tradeRowSchema, type ValidTradeRow } from "../../shared/fmp.ts";
+import { CONGRESS_119_START } from "../../shared/legislators.ts";
 import { type Chamber, hash16, numberTrades, ptrId, TRADE_FIELDS } from "../../shared/trade-id.ts";
 import { checkRow, createProblemLog, parseRows } from "../fmp/entry-check.ts";
 import { readRawRecords } from "../fmp/raw-data.ts";
@@ -18,8 +19,9 @@ import { rawFileOf, readProtocols } from "../fmp/runs.ts";
  * Fehlerhafte Zeilen in diesem Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren `link` alle.
  *
  * Zuordnung: Die BioGuide-ID steht im ID-Feld `senateID`, auch frühere IDs eines Profils
- * (`bioguide_previous`) passen. Ohne passendes Profil ist ein Trade „nicht zugeordnet“; je Person
- * (ID, ohne ID der Name) entsteht eine Meldung.
+ * (`bioguide_previous`) passen. Fehlt die ID, gilt im House der Wahlkreis (`holderOfHouseSeat`). Ohne
+ * passendes Profil ist ein Trade „nicht zugeordnet“; je Person (ID, ohne ID der Name) entsteht eine
+ * Meldung.
  */
 export function rebuildTrades(
   fmpRaw: string,
@@ -30,6 +32,7 @@ export function rebuildTrades(
     for (const previous of profile.bioguide_previous ?? []) memberOf.set(previous, bioguide);
   }
   for (const { bioguide } of members) memberOf.set(bioguide, bioguide);
+  const holderOfHouseSeat = createHouseSeatLookup(members);
   const trades = new Map<string, { trade: Trade; lastSeen: number; firstSeen: string }>();
   const log = createProblemLog();
   const weekly: WeeklyFetch[] = [];
@@ -71,7 +74,11 @@ export function rebuildTrades(
     ).entries()) {
       if (row.disclosureDate < TRADES_SINCE) continue;
       const fields = Object.fromEntries(TRADE_FIELDS[chamber].map((field) => [field, row[field] ?? null]));
-      const bioguide = memberOf.get(row.senateID ?? "") ?? null;
+      const bioguide = row.senateID
+        ? (memberOf.get(row.senateID) ?? null)
+        : chamber === "house"
+          ? holderOfHouseSeat(row.district, row.transactionDate, row.disclosureDate)
+          : null;
       const trade = {
         tradeId,
         ptrId: ptrId(row.link),
@@ -100,6 +107,7 @@ export function rebuildTrades(
         !w.bad.links.has(trade.link),
     );
     const name = [trade.firstName, trade.lastName].filter(Boolean).join(" ") || trade.office || "unbekannt";
+    const chamberName = trade.chamber === "house" ? "House" : "Senate";
     if (!week) {
       delivered.push(trade);
       if (trade.bioguide === null) {
@@ -107,7 +115,11 @@ export function rebuildTrades(
           schluessel: `nicht-zugeordnet:${trade.chamber}:${trade.senateID || `ohne-id:${hash16(name)}`}`,
           zeitpunkt: firstSeen,
           titel: `Nicht zugeordnet: ${name}`,
-          text: `${trade.senateID ? `Zur ID „${trade.senateID}“ gibt es kein Profil.` : "FMP liefert keine Politiker-ID."} Die Trades von ${name} (${trade.chamber === "house" ? "House" : "Senate"}) werden gespeichert und angezeigt, aber keinem Profil zugeordnet, bis ein Profil mit dieser BioGuide-ID entsteht.\n\nErste PTR-Meldung ${trade.link}`,
+          text: `${
+            trade.senateID
+              ? `Zur ID „${trade.senateID}“ gibt es kein Profil. Die Trades von ${name} (${chamberName}) werden gespeichert und angezeigt, aber keinem Profil zugeordnet, bis ein Profil mit dieser BioGuide-ID entsteht.`
+              : `FMP liefert keine Politiker-ID, und der Wahlkreis ergibt keinen eindeutigen Abgeordneten (nur im House ab dem 119. Kongress). Diese Trades von ${name} (${chamberName}) werden gespeichert und angezeigt, aber keinem Profil zugeordnet.`
+          }\n\nErste PTR-Meldung ${trade.link}`,
         });
       }
       continue;
@@ -131,4 +143,40 @@ interface WeeklyFetch {
   from: string;
   at: string;
   bad: { links: Set<string>; withoutLink: boolean };
+}
+
+/** Wahlkreis laut FMP-Feld `district`: Staat und zweistellige Nummer (`OH04`, at-large `00`). */
+const HOUSE_SEAT = /^[A-Z]{2}\d{2}$/;
+
+/**
+ * Abgeordneter eines House-Wahlkreises laut den Amtszeiten der Profile. Die BioGuide-ID gibt es nur,
+ * wenn genau ein Profil den Wahlkreis am Handels- und am Meldedatum innehat; so führen weder ein
+ * Inhaberwechsel noch ein neu zugeschnittener Wahlkreis zu einer falschen Zuordnung. Tage vor dem
+ * 119. Kongress ordnen nicht zu, weil die Profile erst ab dort alle Amtszeiten enthalten.
+ */
+function createHouseSeatLookup(members: readonly Member[]) {
+  const terms = new Map<string, { bioguide: string; start: string; end: string }[]>();
+  for (const { bioguide, profile } of members) {
+    for (const { type, state, district, start, end } of profile.terms) {
+      if (type !== "rep") continue;
+      const seat = `${state}${String(district ?? 0).padStart(2, "0")}`;
+      const seatTerms = terms.get(seat) ?? [];
+      seatTerms.push({ bioguide, start, end });
+      terms.set(seat, seatTerms);
+    }
+  }
+  const holderOn = (seat: string, value: unknown): string | null => {
+    const day = isoDate.safeParse(value);
+    if (!day.success || day.data < CONGRESS_119_START) return null;
+    // Eine Amtszeit endet an ihrem `end`-Tag (wie `servingOn`).
+    const holders = new Set(
+      (terms.get(seat) ?? []).filter((t) => t.start <= day.data && day.data < t.end).map((t) => t.bioguide),
+    );
+    return holders.size === 1 ? ([...holders][0] ?? null) : null;
+  };
+  return (district: unknown, transactionDate: unknown, disclosureDate: unknown): string | null => {
+    if (typeof district !== "string" || !HOUSE_SEAT.test(district)) return null;
+    const holder = holderOn(district, transactionDate);
+    return holder !== null && holder === holderOn(district, disclosureDate) ? holder : null;
+  };
 }
