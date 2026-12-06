@@ -6,7 +6,7 @@
 
 **Ausschuss-Code** ist der Schlüssel `<Kongress>:<thomas_id>` eines Ausschusses, z. B. `119:HSED` oder für einen Unterausschuss `119:HSED14`. Der Kongress gehört dazu, weil Unterausschuss-Nummern zwischen Kongressen neu vergeben werden.
 
-**Quellstand** ist ein Commit von congress-legislators (`main`), der eine der gelesenen YAML-Dateien ändert. Sein Commit-Datum ist das Datum eines daraus erkannten Wechsels.
+**Quellstand** ist eine Momentaufnahme der aktiven Kongress-Quelle mit ID und Zeitpunkt, bei congress-legislators ein Commit (`main`), der eine der gelesenen YAML-Dateien ändert. Sein Zeitpunkt ist das Datum eines daraus erkannten Wechsels.
 
 **Aufbauphase** sind die ersten 100 Tage eines Kongresses. Der erste Eintritt einer Person in einen Ausschuss gilt in dieser Phase ab dem 3. Januar oder dem späteren Amtsantritt, weil congress-legislators die Erstbesetzung erst Tage bis Wochen nach dem Beschluss nachträgt; ein Wiedereintritt nach einem Austritt behält das Commit-Datum.
 
@@ -14,11 +14,17 @@
 
 ## Daten und Abruf
 
+**Teil** ist eine der vier austauschbaren Datenarten: Trades, Kurse, Sektor und Kongress. Je Teil ist genau eine Quelle aktiv, Daten mehrerer Quellen werden nie zusammengeführt.
+
+**Quelle** ist ein Anbieter, dessen Adapter einen oder mehrere Teile bedient, etwa `fmp` (Trades, Kurse, Sektor) oder `congress-legislators` (Kongress). Welche Quelle je Teil aktiv ist, legt eine Einstellung fest.
+
+**Adapter** ist der Code, der eine Quelle abruft und ihre Daten in das neutrale Modell des Programms übersetzt. Zuordnung, „nicht mehr geliefert“, Kursabgleich, Wechsel, Korrekturen, Meldungen und Lesekopie gehören nicht dazu, sie erledigt der Kern für alle Quellen.
+
 **PTR-Meldung** ist ein Periodic Transaction Report, mit dem ein Mitglied mehrere Trades auf einmal meldet. Ihre ID ist ein Hash ihres Links (`link` bei FMP).
 
 **Meldungen** ist die Seite im Dashboard, die alle Probleme sammelt, etwa fehlerhafte Zeilen, unvollständige Abrufe oder nicht mehr gelieferte Trades. Es gibt keine Mail; ein Problem gilt als erledigt, wenn der Nutzer es als gelesen markiert.
 
-**Rohdaten** sind die unveränderten Antworten von FMP mit Abrufzeit und HTTP-Status, auch von fehlgeschlagenen Abrufen, als eine `jsonl.gz` je Abruflauf und Endpunkt im privaten Daten-Repo. Sie werden nie geändert und müssen bei Ende des FMP-Abos samt Kopien gelöscht werden.
+**Rohdaten** sind die unveränderten Eingaben einer Quelle, je Quelle getrennt und für den Neubau abspielbar; bei FMP die Antworten mit Abrufzeit und HTTP-Status, auch von fehlgeschlagenen Abrufen, als eine `jsonl.gz` je Abruflauf und Endpunkt unter `rohdaten/fmp/` im privaten Daten-Repo. Sie werden nie geändert; die von FMP müssen bei Ende des FMP-Abos samt Kopien gelöscht werden.
 
 **Lesekopie** ist die SQLite-Datei mit Trades, Wertpapieren, Kursen und Meldungen, die nach jedem Lauf vollständig aus Rohdaten und Profil-JSON neu gebaut wird. Sie ist wegwerfbar und liegt nicht in Git.
 
