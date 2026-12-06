@@ -18,8 +18,9 @@ import { rawFileOf, readProtocols } from "../fmp/runs.ts";
  * Fehlerhafte Zeilen in diesem Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren `link` alle.
  *
  * Zuordnung: Die BioGuide-ID steht im ID-Feld `senateID`, auch frühere IDs eines Profils
- * (`bioguide_previous`) passen. Ohne passendes Profil ist ein Trade „nicht zugeordnet“; je Person
- * (ID, ohne ID der Name) entsteht eine Meldung.
+ * (`bioguide_previous`) passen. Fehlt die ID, gilt der Sitz aus `district` (`holderOfSeat`). Ohne
+ * passendes Profil ist ein Trade „nicht zugeordnet“; je Person (ID, ohne ID der Name) entsteht eine
+ * Meldung.
  */
 export function rebuildTrades(
   fmpRaw: string,
@@ -30,6 +31,7 @@ export function rebuildTrades(
     for (const previous of profile.bioguide_previous ?? []) memberOf.set(previous, bioguide);
   }
   for (const { bioguide } of members) memberOf.set(bioguide, bioguide);
+  const holderOfSeat = createSeatLookup(members);
   const trades = new Map<string, { trade: Trade; lastSeen: number; firstSeen: string }>();
   const log = createProblemLog();
   const weekly: WeeklyFetch[] = [];
@@ -71,7 +73,9 @@ export function rebuildTrades(
     ).entries()) {
       if (row.disclosureDate < TRADES_SINCE) continue;
       const fields = Object.fromEntries(TRADE_FIELDS[chamber].map((field) => [field, row[field] ?? null]));
-      const bioguide = memberOf.get(row.senateID ?? "") ?? null;
+      const bioguide = row.senateID
+        ? (memberOf.get(row.senateID) ?? null)
+        : holderOfSeat(chamber, row.district, row.transactionDate, row.disclosureDate);
       const trade = {
         tradeId,
         ptrId: ptrId(row.link),
@@ -131,4 +135,39 @@ interface WeeklyFetch {
   from: string;
   at: string;
   bad: { links: Set<string>; withoutLink: boolean };
+}
+
+/** Sitz laut FMP-Feld `district`: im House Staat und zweistellige Nummer (`OH04`, at-large `00`), im Senat der Staat. */
+const SEAT_FORMAT: Record<Chamber, RegExp> = { house: /^[A-Z]{2}\d{2}$/, senate: /^[A-Z]{2}$/ };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Inhaber eines Sitzes laut den Amtszeiten der Profile. Die BioGuide-ID gibt es nur, wenn genau ein
+ * Profil den Sitz an allen genannten Tagen innehat (Handels- und Meldedatum); so führen weder ein
+ * Inhaberwechsel noch ein neu zugeschnittener Wahlkreis zu einer falschen Zuordnung. Im Senat hat
+ * ein Staat zwei Sitze, eindeutig ist er dort nur, wenn einer unbesetzt ist.
+ */
+function createSeatLookup(members: readonly Member[]) {
+  const terms = new Map<string, { bioguide: string; start: string; end: string }[]>();
+  for (const { bioguide, profile } of members) {
+    for (const { type, state, district, start, end } of profile.terms) {
+      const seat =
+        type === "rep" ? `house:${state}${String(district ?? 0).padStart(2, "0")}` : `senate:${state}`;
+      terms.set(seat, [...(terms.get(seat) ?? []), { bioguide, start, end }]);
+    }
+  }
+  return (chamber: Chamber, district: unknown, ...days: (string | null | undefined)[]): string | null => {
+    if (typeof district !== "string" || !SEAT_FORMAT[chamber].test(district)) return null;
+    const seatTerms = terms.get(`${chamber}:${district}`) ?? [];
+    let holder: string | undefined;
+    for (const day of days) {
+      if (!day || !DAY.test(day)) return null;
+      // Eine Amtszeit endet an ihrem `end`-Tag (wie `servingOn`).
+      const onDay = new Set(seatTerms.filter((t) => t.start <= day && day < t.end).map((t) => t.bioguide));
+      const [only] = onDay;
+      if (onDay.size !== 1 || (holder !== undefined && only !== holder)) return null;
+      holder = only;
+    }
+    return holder ?? null;
+  };
 }

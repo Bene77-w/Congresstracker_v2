@@ -174,6 +174,78 @@ describe("Profil-Update im Wochenjob", () => {
         .sort(),
     ).toEqual(["nicht-zugeordnet:house:Q000777", expect.stringMatching(/^nicht-zugeordnet:house:ohne-id:/)]);
   });
+
+  test("Trades ohne ID: zugeordnet über den Sitz, wenn genau ein Profil ihn an Handels- und Meldedatum innehat", async () => {
+    const root = newRoot();
+    const successor = fakeLegislator("S000006", {
+      terms: [
+        { type: "rep", start: "2025-07-15", end: "2027-01-03", state: "TX", district: 4, party: "Democrat" },
+      ],
+    });
+    const senator = (bioguide: string, state: string) =>
+      fakeLegislator(bioguide, {
+        terms: [{ type: "sen", start: "2025-01-03", end: "2031-01-03", state, class: 1, party: "Democrat" }],
+      });
+    const repo = createLegislatorsRepo([
+      {
+        datum: "2026-11-01",
+        current: [
+          fakeLegislator("X000001"), // CA01
+          successor,
+          senator("N000001", "NY"),
+          senator("N000002", "NY"),
+          senator("O000001", "OH"),
+        ],
+        historical: [former], // TX04 bis 2025-06-30
+      },
+    ]);
+    const house = (district: string, transactionDate: string | null, disclosureDate: string, senateID = "") =>
+      fakeTrade({ senateID, district, transactionDate, disclosureDate });
+    const senate = (district: string) => fakeTrade({ senateID: "", district });
+    type Case = [trade: Record<string, unknown>, bioguide: string | null];
+    const houseCases: Case[] = [
+      [house("CA01", "2026-11-02", "2026-11-20"), "X000001"],
+      [house("TX04", "2025-05-01", "2025-06-10"), "H000005"], // ausgeschieden, beide Daten in der Amtszeit
+      [house("TX04", "2025-06-01", "2025-07-20"), null], // Inhaberwechsel zwischen Handel und Meldung
+      [house("TX04", "2025-07-01", "2025-08-01"), null], // Sitz am Handelsdatum unbesetzt
+      [house("TX04", "2025-06-01", "2025-07-05"), null], // Sitz am Meldedatum unbesetzt
+      [house("CA01", null, "2026-11-20"), null], // ohne Handelsdatum
+      [house("CA1", "2026-11-02", "2026-11-20"), null], // unlesbarer Sitz
+      [house("CA01", "2026-11-02", "2026-11-20", "Q000777"), null], // unbekannte ID bleibt unbekannt
+    ];
+    const senateCases: Case[] = [
+      [senate("NY"), null], // zwei Sitze im Staat
+      [senate("OH"), "O000001"], // ein Sitz besetzt
+    ];
+    const cases = [...houseCases, ...senateCases];
+    await runWeeklyJob({
+      dataRoot: root,
+      legislators: repo.url,
+      transport: createFakeFmp({
+        "house-latest": [[...houseCases.map(([t]) => t), OLD]],
+        "senate-latest": [[...senateCases.map(([t]) => t), OLD_SENATE]],
+      }),
+      clock: createTestClock("2026-11-22T06:00:00Z"),
+    });
+
+    const assigned = new Map(
+      readCopyIn(root)
+        .listPtrFilings()
+        .flatMap((f) => f.trades)
+        .map((t) => [t.link, t.bioguide]),
+    );
+    expect(cases.map(([t]) => assigned.get(String(t.link)))).toEqual(cases.map(([, bioguide]) => bioguide));
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.schluessel)
+        .sort(),
+    ).toEqual([
+      "nicht-zugeordnet:house:Q000777",
+      expect.stringMatching(/^nicht-zugeordnet:house:ohne-id:/),
+      expect.stringMatching(/^nicht-zugeordnet:senate:ohne-id:/),
+    ]);
+  });
 });
 
 describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {

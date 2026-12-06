@@ -199,3 +199,12 @@ Hier stehen Entscheidungen, die im Code leicht änderbar sind oder das Ergebnis 
 - **Kurschart:** Legende und Linien zeigen nur Marker mit gültigem Datum im Kurszeitraum.
 - **Wertpapier-Seite** nennt den Asset-Typ laut Trades auch ohne Klassifikation; die **Trade-Seite** sagt ohne gültiges Handelsdatum nicht mehr „in keinem Ausschuss“.
 - **Image-Builds** laufen nacheinander (`concurrency`), damit kein älterer Build den Tag `main` zuletzt schreibt.
+
+## #41 Trades ohne BioGuide-ID über den Sitz zuordnen
+
+- **Nur ohne ID:** Ist `senateID` gefüllt, gilt allein die ID (auch eine unbekannte, die als „nicht zugeordnet“ gemeldet wird). Der Sitz zählt nur, wenn FMP gar keine ID liefert.
+- **Sitz** aus `district`: im House Staat und zweistellige Nummer (`OH04`, at-large `00` wie `district: 0` in congress-legislators), im Senat der Staat. Andere Formate ordnen nicht zu.
+- **Eindeutig an Handels- und Meldedatum:** Zugeordnet wird nur, wenn an beiden Tagen genau ein Profil eine Amtszeit auf diesem Sitz hat und es dasselbe ist; eine Amtszeit gilt von `start` bis vor `end` wie `servingOn`. Fehlt ein Datum oder ist es kein Kalendertag, bleibt der Trade „nicht zugeordnet“. Das schließt zwei Fehlerquellen aus: Meldungen Ausgeschiedener, deren Sitz der Nachfolger schon hält, und Meldungen nach einem Neuzuschnitt, bei denen FMP den neuen Wahlkreis angibt. Beim Senat ordnet die Regel nur bei einem unbesetzten zweiten Sitz zu.
+- **Kein Namensabgleich** und keine Übernahme der ID aus anderen FMP-Zeilen derselben Person: Die Namensfelder schwanken („Buddy Carter“, „Earl Leroy Carter“), und manche Personen kommen nie mit ID vor.
+- **Ohne Markierung:** Ein über den Sitz zugeordneter Trade sieht aus wie einer mit ID; die Herkunft der Zuordnung steht nicht in der Lesekopie.
+- **Test** am Wochenjob (`profiles.test.ts`) neben dem bestehenden Test zu nicht zugeordneten Trades.
