@@ -2,7 +2,7 @@
 import type { Classification, ClassificationChange } from "./classification.ts";
 import type { CommitteeValue, CorrectionRef, Seat } from "./committees.ts";
 import type { ProfileValue } from "./legislators.ts";
-import type { PricePoint, ReturnSpan, TradeReturns } from "./prices.ts";
+import type { PricePoint, TradeReturns } from "./prices.ts";
 import type { Chamber, TradeField } from "./trade-id.ts";
 
 /**
@@ -34,22 +34,17 @@ export interface PtrFiling {
   trades: Trade[];
 }
 
+/** Trades einer PTR-Meldung, die der Posteingang als Vorschau zeigt. */
+export const FILING_PREVIEW_TRADES = 6;
+
+/** Ein Trade in der Vorschau einer PTR-Meldung. */
+export type TradePreview = Pick<Trade, "tradeId" | "type" | "symbol" | "assetDescription">;
+
 /**
- * Kontext eines Trades für Tabelle und Facetten, nach denselben Regeln wie auf der Trade-Seite.
- * Je Trade des Bestands genau einer.
+ * Eine PTR-Meldung in der Liste des Posteingangs: der Kopf, die Zahl ihrer Trades und die ersten
+ * {@link FILING_PREVIEW_TRADES} als Vorschau. Alle Trades liefert die Meldung selbst.
  */
-export interface TradeContext {
-  tradeId: string;
-  /**
-   * Ausschuss-Codes, in denen die Person am Handelsdatum saß (Mitgliedschaften zu einem Datum,
-   * einschließlich Korrekturen), aufsteigend; leer ohne Profil oder ohne gültiges Handelsdatum.
-   */
-  ausschuesse: string[];
-  /** Sektor der Klassifikation am Handelsdatum (vor dem ersten Abruf der erste Stand). */
-  sektor: string | null;
-  /** Rendite bis zum letzten Kurs gegen `^GSPC`; `null`, wenn keine berechenbar ist. */
-  rendite: ReturnSpan | null;
-}
+export type PtrFilingSummary = Omit<PtrFiling, "trades"> & { tradeCount: number; preview: TradePreview[] };
 
 /** Eine Mitgliedschaft mit ihrem Ausschuss. */
 export type CommitteeMembership = MembershipRow & { committee: Committee };

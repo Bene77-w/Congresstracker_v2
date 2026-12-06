@@ -99,9 +99,27 @@ const SIC: Record<string, Record<string, unknown>> = {
   INIT: { sicCode: "7372", sicDescription: "Erfundene Fertigsoftware" },
 };
 
-export function testFmp() {
+/**
+ * Bestand mit Menge für das Blättern: `menge` erfundene Trades von Erika Muster ohne Symbol (also
+ * ohne Kursabruf), je 10 in einer PTR-Meldung vom 2026-11-30.
+ */
+const mengeTrades = (menge: number) =>
+  Array.from({ length: menge }, (_, i) =>
+    house(`7${String(Math.floor(i / 10)).padStart(3, "0")}`, {
+      ...muster,
+      disclosureDate: "2026-11-30",
+      symbol: "",
+      assetDescription: `Erfundener Fonds ${i}`,
+    }),
+  );
+
+/** Erfundene FMP-Lieferungen; `menge` ergänzt so viele weitere Trades (Standard: keine). */
+export function testFmp(menge = 0) {
   return createFakeFmp({
-    "house-latest": [[...TESTDATEN.musterDezember, ...TESTDATEN.probeNovember, fehlerhaft], [vorher.house]],
+    "house-latest": [
+      [...TESTDATEN.musterDezember, ...mengeTrades(menge), ...TESTDATEN.probeNovember, fehlerhaft],
+      [vorher.house],
+    ],
     "senate-latest": [[mitNeuemFeld, vorher.senate]],
     "historical-price-eod/full": ({ symbol = "", from = "" }) => {
       const after = KURS_NACH_HANDELSTAG[symbol];

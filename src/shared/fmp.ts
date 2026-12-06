@@ -10,6 +10,10 @@ export const TRADE_ENDPOINTS = { house: "house-latest", senate: "senate-latest" 
 /** Beginn des Bestands (119. Kongress): ältere Trades gehören nicht dazu. */
 export const TRADES_SINCE = "2025-01-01";
 
+/** Name einer Person aus den FMP-Feldern. */
+export const personName = (p: { firstName: string | null; lastName: string | null; office: string | null }) =>
+  [p.firstName, p.lastName].filter(Boolean).join(" ") || p.office || "Unbekannt";
+
 /** Gültiges Kalenderdatum JJJJ-MM-TT. */
 export const isoDate = z.iso.date();
 const text = z.string().nullable().optional();

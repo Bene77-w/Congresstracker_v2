@@ -1,6 +1,6 @@
 import { Link, useParams } from "@tanstack/react-router";
 import type { TradeDetail } from "../../../shared/api.ts";
-import { isoDate } from "../../../shared/fmp.ts";
+import { isoDate, personName } from "../../../shared/fmp.ts";
 import { INDEX_SYMBOL, type PricePoint, type ReturnSpan } from "../../../shared/prices.ts";
 import { TRADE_FIELDS, type TradeField } from "../../../shared/trade-id.ts";
 import { ClassificationList } from "../../components/ClassificationList.tsx";
@@ -15,7 +15,6 @@ import {
   formatDay,
   formatPercent,
   formatPoints,
-  personName,
   roleLabel,
   sideLabel,
 } from "../../lib/format.ts";

@@ -1,6 +1,6 @@
 import { createRootRoute, createRoute, createRouter, notFound, redirect } from "@tanstack/react-router";
 import type { JSX } from "react";
-import { parseTradeFilter } from "../shared/trade-filter.ts";
+import { parseTradeListQuery } from "../shared/trade-filter.ts";
 import { AppShell } from "./components/AppShell.tsx";
 import { CommitteePage } from "./pages/committees/CommitteePage.tsx";
 import { CommitteesPage } from "./pages/committees/CommitteesPage.tsx";
@@ -50,11 +50,11 @@ const routeTree = rootRoute.addChildren([
     createRoute({ getParentRoute: () => problemsRoute, path: "/", component: EmptyProblemPane }),
     createRoute({ getParentRoute: () => problemsRoute, path: "$schluessel", component: ProblemPane }),
   ]),
-  // Filterzustand der Trade-Tabelle in den Suchparametern.
+  // Filterzustand und Seite der Trade-Tabelle in den Suchparametern.
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/trades",
-    validateSearch: parseTradeFilter,
+    validateSearch: parseTradeListQuery,
     component: TradesPage,
   }),
   page("/trades/$tradeId", TradePage),
