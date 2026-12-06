@@ -241,6 +241,20 @@ describe("Seiten der Trade-Tabelle", () => {
     ]);
   });
 
+  test("nach Ausschuss zählt ein Trade je Gruppe einen Platz auf der Seite, aber nur einmal im Ergebnis", () => {
+    // 60 Trades, jeder in zwei Ausschüssen: 120 Einträge, also zwei Seiten.
+    const both = many.slice(0, 60).map((r) => ({ ...r, committees: ["119:HSAG", "119:HSAG15"] }));
+    const page = (seite: number) => tradeListPage(both, { gruppe: "ausschuss", seite });
+    expect(page(1)).toMatchObject({ trades: 60, seiten: 2, gruppe: "ausschuss" });
+    const sections = (seite: number) =>
+      page(seite).gruppen.map((g) => [g.schluessel, g.trades, g.zeilen.length]);
+    expect(sections(1)).toEqual([
+      ["119:HSAG", 60, 60],
+      ["119:HSAG15", 60, 40],
+    ]);
+    expect(sections(2)).toEqual([["119:HSAG15", 60, 20]]);
+  });
+
   test("ohne Treffer gibt es eine leere erste Seite, die Zähler bleiben", () => {
     const empty = tradeListPage(many, { typ: ["Exchange"] });
     expect(empty).toMatchObject({ trades: 0, seite: 1, seiten: 1, gruppen: [] });

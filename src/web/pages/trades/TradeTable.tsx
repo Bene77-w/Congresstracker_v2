@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import type { Ref } from "react";
+import { type Ref, useMemo } from "react";
 import {
   type Grouping,
   NO_VALUE,
@@ -108,13 +108,17 @@ export function TradeTable({
 }: {
   ref?: Ref<HTMLTableElement>;
   sections: TradeListSection[];
-  grouping: Grouping | undefined;
+  /** Gruppierung der Abschnitte (aus derselben Antwort), `null` flach. */
+  grouping: Grouping | null;
   /** Die Seite wird gerade ersetzt. */
   busy: boolean;
   committeeLabel: (code: string) => string;
 }) {
   // Jeder Trade einmal als Zeile von TanStack Table; die Abschnitte verweisen über die ID darauf.
-  const data = [...new Map(sections.flatMap((s) => s.zeilen).map((r) => [r.trade.tradeId, r])).values()];
+  const data = useMemo(
+    () => [...new Map(sections.flatMap((s) => s.zeilen).map((r) => [r.trade.tradeId, r])).values()],
+    [sections],
+  );
   const table = useTable({ features, columns, data, getRowId: (r) => r.trade.tradeId });
   const rowsById = new Map(table.getRowModel().rows.map((row) => [row.id, row]));
   const groups = sections.map(({ schluessel, trades, zeilen }) => ({

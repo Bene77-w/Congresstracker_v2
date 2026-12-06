@@ -243,6 +243,8 @@ export interface TradeListPage {
   zaehler: FacetCounts;
   seite: number;
   seiten: number;
+  /** Gruppierung, zu der die Abschnitte gehören; `null` flach. */
+  gruppe: Grouping | null;
   /** Abschnitte der Seite in Reihenfolge; eine Gruppe kann auf der Vorseite beginnen. */
   gruppen: TradeListSection[];
 }
@@ -270,6 +272,7 @@ export function tradeListPage(rows: TradeRow[], query: TradeListQuery): TradeLis
     zaehler: facetCounts(rows, query),
     seite,
     seiten,
+    gruppe: query.gruppe ?? null,
     gruppen: sections.map(({ group: _, ...section }) => section),
   };
 }

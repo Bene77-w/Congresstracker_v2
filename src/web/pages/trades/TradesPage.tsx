@@ -90,15 +90,14 @@ function TradeExplorer({
   const { seite: _, ...filter } = useSearch({ from: "/trades" });
   const navigate = useNavigate({ from: "/trades" });
   const counts = page.zaehler;
-  // Nach dem Blättern liegt der Fokus auf der Tabelle, sobald die neue Seite da ist.
+  // Nach dem Blättern liegt der Fokus auf der Tabelle, sobald die angesteuerte Seite da ist.
   const table = useRef<HTMLTableElement>(null);
-  const focusTable = useRef(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: nur bei neuer Seite.
+  const focusOnPage = useRef<number | null>(null);
   useEffect(() => {
-    if (!focusTable.current) return;
-    focusTable.current = false;
+    if (updating || focusOnPage.current !== page.seite) return;
+    focusOnPage.current = null;
     table.current?.focus();
-  }, [page]);
+  }, [page.seite, updating]);
   const valueLabel = (key: FacetKey, value: string) =>
     key === "kammer"
       ? chamberLabel[value as keyof typeof chamberLabel]
@@ -188,15 +187,15 @@ function TradeExplorer({
           <TradeTable
             ref={table}
             sections={page.gruppen}
-            grouping={filter.gruppe}
+            grouping={page.gruppe}
             busy={updating}
             committeeLabel={committeeLabel}
           />
           <Pager
             seite={page.seite}
             seiten={page.seiten}
-            onNavigate={() => {
-              focusTable.current = true;
+            onNavigate={(seite) => {
+              focusOnPage.current = seite;
             }}
           />
         </>
@@ -218,7 +217,16 @@ function TradeExplorer({
 }
 
 /** Blättern in der Trade-Tabelle; die Seite steht in der URL, die erste fehlt dort. */
-function Pager({ seite, seiten, onNavigate }: { seite: number; seiten: number; onNavigate: () => void }) {
+function Pager({
+  seite,
+  seiten,
+  onNavigate,
+}: {
+  seite: number;
+  seiten: number;
+  /** Blättern in diesem Tab (nicht in einem neuen) auf Seite `seite`. */
+  onNavigate: (seite: number) => void;
+}) {
   if (seiten < 2) return null;
   const to = (n: number, label: string, rel?: string) => (
     <Link
@@ -226,7 +234,9 @@ function Pager({ seite, seiten, onNavigate }: { seite: number; seiten: number; o
       to="/trades"
       search={(prev: TradeListQuery) => ({ ...prev, seite: n > 1 ? n : undefined })}
       rel={rel}
-      onClick={onNavigate}
+      onClick={(e) => {
+        if (e.button === 0 && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) onNavigate(n);
+      }}
       className="inline-flex min-h-6 items-center rounded-md border border-control-line bg-surface px-2.5 py-1 text-accent text-sm underline-offset-3 hover:underline"
     >
       {label}
@@ -240,7 +250,7 @@ function Pager({ seite, seiten, onNavigate }: { seite: number; seiten: number; o
           {to(seite - 1, "Vorherige Seite", "prev")}
         </>
       )}
-      <span aria-current="page" className="px-2 text-ink-muted text-sm">
+      <span className="px-2 text-ink-muted text-sm">
         Seite {seite} von {seiten}
       </span>
       {seite < seiten && (

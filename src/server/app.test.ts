@@ -27,11 +27,12 @@ const NO_PRICES = { series: new Map(), changes: new Map() };
 
 let webRoot: string;
 
-/** Alle Trades der Tabelle (Status „alle“), über die erste Seite. */
-const allTradeRows = async (server: { request: (path: string) => Response | Promise<Response> }) =>
-  ((await (await server.request("/api/trades?status=alle")).json()) as TradeListPage).gruppen.flatMap(
-    (g): TradeRow[] => g.zeilen,
-  );
+/** Alle Trades der Tabelle (Status „alle“); kleine Bestände passen auf die erste Seite. */
+async function allTradeRows(server: { request: (path: string) => Response | Promise<Response> }) {
+  const page = (await (await server.request("/api/trades?status=alle")).json()) as TradeListPage;
+  expect(page.seiten).toBe(1);
+  return page.gruppen.flatMap((g): TradeRow[] => g.zeilen);
+}
 const image = { tag: "main", sha: "abc123" };
 const newDataRoot = () => mkdtempSync(join(tmpdir(), "ct-data-"));
 const NOW = new Date("2026-12-04T08:00:00Z");
@@ -158,11 +159,13 @@ describe("Meldungen", () => {
 
 describe("PTR-Meldungen", () => {
   test("ohne Lesekopie antwortet die API mit 503 und einem klaren Hinweis", async () => {
-    const res = await app().request("/api/ptr-meldungen");
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
-      fehler: "Noch keine Lesekopie vorhanden. Sie entsteht beim ersten Joblauf.",
-    });
+    for (const path of ["/api/ptr-meldungen", "/api/ptr-meldungen/p1", "/api/trades"]) {
+      const res = await app().request(path);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({
+        fehler: "Noch keine Lesekopie vorhanden. Sie entsteht beim ersten Joblauf.",
+      });
+    }
   });
 
   test("liefert die PTR-Meldungen der Lesekopie samt Trades", async () => {
