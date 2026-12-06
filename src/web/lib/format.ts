@@ -54,10 +54,6 @@ export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(is
 
 export const chamberLabel = { house: "House", senate: "Senate" } as const;
 
-/** Name einer Person aus den FMP-Feldern. */
-export const personName = (p: { firstName: string | null; lastName: string | null; office: string | null }) =>
-  [p.firstName, p.lastName].filter(Boolean).join(" ") || p.office || "Unbekannt";
-
 /** Kauf, Verkauf oder ein anderer Typ, wie FMP ihn liefert. */
 export function tradeDirection(type: string | null): "buy" | "sell" | "other" {
   if (!type) return "other";

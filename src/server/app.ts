@@ -2,27 +2,40 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
+import { compress } from "hono/compress";
 import { z } from "zod";
 import {
   type CommitteeDetail,
   type CommitteeSummary,
   FETCH_OVERDUE_HOURS,
+  FILING_PREVIEW_TRADES,
   type MemberDetail,
   type MemberSummary,
   type OperationsStatus,
   type Problem,
+  type PtrFiling,
+  type PtrFilingSummary,
   READ_SCOPES,
   type ReadScope,
   type SecurityDetail,
   type Trade,
-  type TradeContext,
   type TradeDetail,
 } from "../shared/api.ts";
 import { classificationOn } from "../shared/classification.ts";
-import { servingOn } from "../shared/legislators.ts";
+import { personName } from "../shared/fmp.ts";
+import { latestTerm, memberName, servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL, noPriceReason, type PricePoint, tradeReturns } from "../shared/prices.ts";
-import { parseTradeFilter, type SavedFilter, tradeFilterSchema } from "../shared/trade-filter.ts";
+import {
+  NOT_ASSIGNED,
+  parseTradeFilter,
+  parseTradeListQuery,
+  readSearchParams,
+  type SavedFilter,
+  type TradeRow,
+  tradeFilterSchema,
+  tradeListPage,
+} from "../shared/trade-filter.ts";
 import { containerProblems, lastCompleteFetch, readJobStatus } from "../storage/job-status.ts";
 import { createReadCopySource, type ReadCopy, type ReadCopyLookup } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
@@ -95,11 +108,38 @@ function marketFacts(trade: Trade, market: MarketData, index: PricePoint[]) {
 }
 
 /**
- * Kontext aller Trades: eine Abfrage für die Mitgliedschaften, Kurse und Klassifikation je Symbol
- * einmal. Die Lesekopie ändert sich nicht, deshalb wird das Ergebnis je Lesekopie einmal berechnet.
+ * Ergebnis, das je Lesekopie einmal berechnet wird: Die Lesekopie ändert sich nicht, ein Joblauf
+ * veröffentlicht eine neue.
  */
-const tradeContexts = (() => {
-  const cache = new WeakMap<ReadCopy, Map<string, TradeContext>>();
+function perReadCopy<T>(build: (readCopy: ReadCopy) => T): (readCopy: ReadCopy) => T {
+  const cache = new WeakMap<ReadCopy, T>();
+  return (readCopy) => {
+    if (!cache.has(readCopy)) cache.set(readCopy, build(readCopy));
+    return cache.get(readCopy) as T;
+  };
+}
+
+/** Die PTR-Meldungen mit allen Trades, nach ID, und ihre Übersicht für den Posteingang. */
+const ptrFilings = perReadCopy((readCopy) => {
+  const filings = readCopy.listPtrFilings();
+  const summaries: PtrFilingSummary[] = filings.map(({ trades, ...head }) => ({
+    ...head,
+    tradeCount: trades.length,
+    preview: trades
+      .slice(0, FILING_PREVIEW_TRADES)
+      .map(({ tradeId, type, symbol, assetDescription }) => ({ tradeId, type, symbol, assetDescription })),
+  }));
+  return { byId: new Map(filings.map((f): [string, PtrFiling] => [f.ptrId, f])), filings, summaries };
+});
+
+/** Kontext eines Trades nach denselben Regeln wie auf der Trade-Seite. */
+type TradeContext = Pick<TradeRow, "committees" | "sector" | "returns">;
+
+/**
+ * Kontext aller Trades: eine Abfrage für die Mitgliedschaften, Kurse und Klassifikation je Symbol
+ * einmal.
+ */
+const tradeContexts = perReadCopy((readCopy): Map<string, TradeContext> => {
   const memo = <T>(load: (symbol: string) => T) => {
     const loaded = new Map<string, T>();
     return (symbol: string) => {
@@ -107,35 +147,46 @@ const tradeContexts = (() => {
       return loaded.get(symbol) as T;
     };
   };
-  return (readCopy: ReadCopy): Map<string, TradeContext> => {
-    const cached = cache.get(readCopy);
-    if (cached) return cached;
-    const market: MarketData = {
-      prices: memo(readCopy.prices),
-      classification: memo(readCopy.classification),
-    };
-    const index = readCopy.prices(INDEX_SYMBOL).points;
-    const committees = Map.groupBy(readCopy.membershipsOnTradeDate(), (m) => m.tradeId);
-    const contexts = new Map<string, TradeContext>();
-    for (const trade of readCopy.listPtrFilings().flatMap((filing) => filing.trades)) {
-      const { classification, prices } = marketFacts(trade, market, index);
-      contexts.set(trade.tradeId, {
-        tradeId: trade.tradeId,
-        ausschuesse: [...new Set(committees.get(trade.tradeId)?.map((m) => m.code))],
-        sektor: classification?.sector || null,
-        rendite: prices?.returns?.untilLatest ?? null,
-      });
-    }
-    cache.set(readCopy, contexts);
-    return contexts;
+  const market: MarketData = {
+    prices: memo(readCopy.prices),
+    classification: memo(readCopy.classification),
   };
-})();
+  const index = readCopy.prices(INDEX_SYMBOL).points;
+  const committees = Map.groupBy(readCopy.membershipsOnTradeDate(), (m) => m.tradeId);
+  const contexts = new Map<string, TradeContext>();
+  for (const trade of ptrFilings(readCopy).filings.flatMap((filing) => filing.trades)) {
+    const { classification, prices } = marketFacts(trade, market, index);
+    contexts.set(trade.tradeId, {
+      committees: [...new Set(committees.get(trade.tradeId)?.map((m) => m.code))],
+      sector: classification?.sector || null,
+      returns: prices?.returns?.untilLatest ?? null,
+    });
+  }
+  return contexts;
+});
+
+/** Zeilen der Trade-Tabelle ohne Gelesen-Status, der je Nutzer und Anfrage hinzukommt. */
+const tradeRows = perReadCopy((readCopy): Omit<TradeRow, "unread">[] => {
+  const profiles = new Map(readCopy.listMembers().map((m) => [m.bioguide, m.profile]));
+  const contexts = tradeContexts(readCopy);
+  return ptrFilings(readCopy).filings.flatMap((filing) =>
+    filing.trades.map((trade) => {
+      const profile = trade.bioguide ? profiles.get(trade.bioguide) : undefined;
+      return {
+        trade,
+        person: profile ? memberName(profile) : personName(trade),
+        party: profile ? (latestTerm(profile).party ?? "ohne Angabe") : NOT_ASSIGNED,
+        ...(contexts.get(trade.tradeId) ?? { committees: [], sector: null, returns: null }),
+      };
+    }),
+  );
+});
 
 /** Sektor-Aufteilung von Trades nach ihrem Kontext: häufigste zuerst, ohne Angabe zuletzt. */
 function sectorBreakdown(trades: Trade[], contexts: Map<string, TradeContext>): MemberDetail["sektoren"] {
   const counts = new Map<string | null, number>();
   for (const { tradeId } of trades) {
-    const sektor = contexts.get(tradeId)?.sektor ?? null;
+    const sektor = contexts.get(tradeId)?.sector ?? null;
     counts.set(sektor, (counts.get(sektor) ?? 0) + 1);
   }
   return [...counts]
@@ -159,6 +210,13 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
   const readCopies = createReadCopySource(layout.readCopy);
   const userData = openUserData(layout.userData);
   let indexHtml: string | undefined;
+  const readPtrIds = () => {
+    const prefix = "ptr:";
+    return new Set(userData.entries(userId, "gelesen", prefix).map(({ key }) => key.slice(prefix.length)));
+  };
+
+  // Komprimiert, wenn der Browser es anbietet: Die Antworten sind JSON und Text.
+  app.use(compress());
 
   app.get("/api/status", (c) => {
     const lookup = readCopies.current();
@@ -172,10 +230,28 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     return c.json(status);
   });
 
+  // Posteingang: je PTR-Meldung Kopf und Vorschau; alle Trades liefert die einzelne Meldung.
   app.get("/api/ptr-meldungen", (c) => {
     const lookup = readCopies.current();
     if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
-    return c.json(lookup.readCopy.listPtrFilings());
+    return c.json(ptrFilings(lookup.readCopy).summaries);
+  });
+
+  app.get("/api/ptr-meldungen/:ptrId", (c) => {
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    const filing = ptrFilings(lookup.readCopy).byId.get(c.req.param("ptrId"));
+    if (!filing) return c.json({ fehler: "Diese PTR-Meldung gibt es in der Lesekopie nicht." }, 404);
+    return c.json(filing);
+  });
+
+  // Trade-Tabelle: Filter, Zähler, Gruppen und eine Seite; der Filterzustand kommt wie in der URL der SPA.
+  app.get("/api/trades", (c) => {
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    const read = readPtrIds();
+    const rows = tradeRows(lookup.readCopy).map((row) => ({ ...row, unread: !read.has(row.trade.ptrId) }));
+    return c.json(tradeListPage(rows, parseTradeListQuery(readSearchParams(c.req.query()))));
   });
 
   app.get("/api/abgeordnete", (c) => {
@@ -226,13 +302,6 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
       mitglieder: mitglieder.map((m) => ({ ...m, aktuell: m.von <= today && today < m.bis })),
     };
     return c.json(detail);
-  });
-
-  // Kontext je Trade für Facetten, Gruppen und Renditespalte der Trade-Tabelle.
-  app.get("/api/trade-kontext", (c) => {
-    const lookup = readCopies.current();
-    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
-    return c.json([...tradeContexts(lookup.readCopy).values()]);
   });
 
   app.get("/api/trades/:tradeId", (c) => {

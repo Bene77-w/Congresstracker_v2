@@ -1,60 +1,31 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
-import { type ReactNode, useId, useMemo, useState } from "react";
-import { latestTerm, memberName } from "../../../shared/legislators.ts";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   FACET_KEYS,
   type FacetKey,
-  facetCounts,
-  filterTrades,
   GROUPINGS,
   type Grouping,
-  NOT_ASSIGNED,
   parseTradeFilter,
   selectedValues,
   type TradeFilter,
-  type TradeRow,
+  type TradeListPage,
+  type TradeListQuery,
 } from "../../../shared/trade-filter.ts";
 import { Page, QueryState } from "../../components/Page.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import {
-  newFilterId,
-  useCommittees,
-  useMembers,
-  usePtrFilings,
-  useReadIds,
-  useSaveFilter,
-  useTradeContexts,
-} from "../../lib/api.ts";
+import { newFilterId, useCommittees, useSaveFilter, useTradeList } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
-import { chamberLabel, personName, plural } from "../../lib/format.ts";
+import { chamberLabel, plural } from "../../lib/format.ts";
 import { TradeTable } from "./TradeTable.tsx";
 
-/** Alle Trades seit 2025, lokal gefiltert und gruppiert; der Filterzustand steht in der URL. */
+/**
+ * Alle Trades seit 2025: Der Server filtert, zählt und gruppiert und liefert eine Seite; Filter und
+ * Seite stehen in der URL.
+ */
 export function TradesPage() {
-  const filings = usePtrFilings();
-  const members = useMembers();
-  const read = useReadIds("ptr");
-  const contexts = useTradeContexts();
+  const query = useSearch({ from: "/trades" });
+  const list = useTradeList(query);
   const committees = useCommittees();
-  const rows = useMemo(() => {
-    if (!filings.data || !members.data || !read.data || !contexts.data) return [];
-    const profiles = new Map(members.data.map((m) => [m.bioguide, m.profile]));
-    return filings.data.flatMap((filing) =>
-      filing.trades.map((trade): TradeRow => {
-        const profile = trade.bioguide ? profiles.get(trade.bioguide) : undefined;
-        const context = contexts.data.get(trade.tradeId);
-        return {
-          trade,
-          person: profile ? memberName(profile) : personName(trade),
-          party: profile ? (latestTerm(profile).party ?? "ohne Angabe") : NOT_ASSIGNED,
-          unread: !read.data.has(trade.ptrId),
-          committees: context?.ausschuesse ?? [],
-          sector: context?.sektor ?? null,
-          returns: context?.rendite ?? null,
-        };
-      }),
-    );
-  }, [filings.data, members.data, read.data, contexts.data]);
   // Ausschuss-Code → Name; ein Unterausschuss trägt den Namen seines Ausschusses voran.
   const committeeLabel = useMemo(() => {
     const byCode = new Map(committees.data?.map((c) => [c.code, c]));
@@ -69,9 +40,17 @@ export function TradesPage() {
   return (
     <Page title="Trades">
       <QueryState
-        queries={[filings, members, read, contexts, committees]}
+        queries={[list, committees]}
         label="Trades werden geladen"
-        render={() => <TradeExplorer rows={rows} committeeLabel={committeeLabel} />}
+        render={() =>
+          list.data && (
+            <TradeExplorer
+              page={list.data}
+              updating={list.isPlaceholderData}
+              committeeLabel={committeeLabel}
+            />
+          )
+        }
       />
     </Page>
   );
@@ -99,16 +78,26 @@ const option =
   "inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-control-line bg-surface px-2.5 py-1 text-sm has-checked:border-accent has-checked:bg-accent-soft";
 
 function TradeExplorer({
-  rows,
+  page,
+  updating,
   committeeLabel,
 }: {
-  rows: TradeRow[];
+  page: TradeListPage;
+  /** Die angezeigte Seite gehört noch zum vorigen Filter oder zur vorigen Seite. */
+  updating: boolean;
   committeeLabel: (code: string) => string;
 }) {
-  const filter = useSearch({ from: "/trades" });
+  const { seite: _, ...filter } = useSearch({ from: "/trades" });
   const navigate = useNavigate({ from: "/trades" });
-  const visible = useMemo(() => filterTrades(rows, filter), [rows, filter]);
-  const counts = useMemo(() => facetCounts(rows, filter), [rows, filter]);
+  const counts = page.zaehler;
+  // Nach dem Blättern liegt der Fokus auf der Tabelle, sobald die angesteuerte Seite da ist.
+  const table = useRef<HTMLTableElement>(null);
+  const focusOnPage = useRef<number | null>(null);
+  useEffect(() => {
+    if (updating || focusOnPage.current !== page.seite) return;
+    focusOnPage.current = null;
+    table.current?.focus();
+  }, [page.seite, updating]);
   const valueLabel = (key: FacetKey, value: string) =>
     key === "kammer"
       ? chamberLabel[value as keyof typeof chamberLabel]
@@ -121,6 +110,7 @@ function TradeExplorer({
       ? counts.facets[key].toSorted(([a], [b]) => committeeLabel(a).localeCompare(committeeLabel(b), "en"))
       : counts.facets[key];
   // Jede Änderung ist ein eigener Eintrag in der Historie, damit Zurück den vorigen Zustand herstellt.
+  // Ein neuer Filter beginnt auf der ersten Seite.
   const update = (change: Partial<TradeFilter>) =>
     navigate({ search: parseTradeFilter({ ...filter, ...change }) });
   const toggle = (key: FacetKey, value: string) => {
@@ -186,14 +176,29 @@ function TradeExplorer({
             )}
           </Field>
           <p role="status" className="pb-1 text-ink-muted">
-            {plural(visible.length, "Trade", "Trades")}
+            {plural(page.trades, "Trade", "Trades")}
           </p>
         </div>
         <SaveFilter filter={filter} />
       </div>
 
-      {visible.length > 0 ? (
-        <TradeTable rows={visible} grouping={filter.gruppe} committeeLabel={committeeLabel} />
+      {page.trades > 0 ? (
+        <>
+          <TradeTable
+            ref={table}
+            sections={page.gruppen}
+            grouping={page.gruppe}
+            busy={updating}
+            committeeLabel={committeeLabel}
+          />
+          <Pager
+            seite={page.seite}
+            seiten={page.seiten}
+            onNavigate={(seite) => {
+              focusOnPage.current = seite;
+            }}
+          />
+        </>
       ) : (
         <p className="mt-4 rounded-lg border border-line bg-surface p-6 text-ink-muted shadow-card">
           Keine Trades zu diesem Filter.
@@ -208,6 +213,53 @@ function TradeExplorer({
         </p>
       )}
     </>
+  );
+}
+
+/** Blättern in der Trade-Tabelle; die Seite steht in der URL, die erste fehlt dort. */
+function Pager({
+  seite,
+  seiten,
+  onNavigate,
+}: {
+  seite: number;
+  seiten: number;
+  /** Blättern in diesem Tab (nicht in einem neuen) auf Seite `seite`. */
+  onNavigate: (seite: number) => void;
+}) {
+  if (seiten < 2) return null;
+  const to = (n: number, label: string, rel?: string) => (
+    <Link
+      from="/trades"
+      to="/trades"
+      search={(prev: TradeListQuery) => ({ ...prev, seite: n > 1 ? n : undefined })}
+      rel={rel}
+      onClick={(e) => {
+        if (e.button === 0 && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) onNavigate(n);
+      }}
+      className="inline-flex min-h-6 items-center rounded-md border border-control-line bg-surface px-2.5 py-1 text-accent text-sm underline-offset-3 hover:underline"
+    >
+      {label}
+    </Link>
+  );
+  return (
+    <nav aria-label="Seiten der Trade-Tabelle" className="mt-4 flex flex-wrap items-center gap-2">
+      {seite > 1 && (
+        <>
+          {to(1, "Erste Seite")}
+          {to(seite - 1, "Vorherige Seite", "prev")}
+        </>
+      )}
+      <span className="px-2 text-ink-muted text-sm">
+        Seite {seite} von {seiten}
+      </span>
+      {seite < seiten && (
+        <>
+          {to(seite + 1, "Nächste Seite", "next")}
+          {to(seiten, "Letzte Seite")}
+        </>
+      )}
+    </nav>
   );
 }
 

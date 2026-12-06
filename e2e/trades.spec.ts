@@ -123,6 +123,48 @@ test("Sektor und Ausschuss am Handelsdatum filtern und gruppieren, die Rendite s
   ]);
 });
 
+test("die Tabelle blättert seitenweise, die Seite steht in der URL, ein neuer Filter beginnt auf Seite 1", async ({
+  page,
+}) => {
+  // 5 Trades der Testdaten und 250 weitere: drei Seiten zu höchstens 100 Trades.
+  const dashboard = await startDashboard(mkdtempSync(join(tmpdir(), "ct-e2e-menge-")), 4186, {
+    E2E_MENGE: "250",
+  });
+  try {
+    await page.goto(`${dashboard.url}/trades`);
+    await expect(count(page)).toHaveText("255 Trades");
+    const table = page.getByRole("table", { name: "Trades" });
+    const rows = table.locator("tbody tr");
+    await expect(rows).toHaveCount(100);
+    const pager = page.getByRole("navigation", { name: "Seiten der Trade-Tabelle" });
+    await expect(pager).toContainText("Seite 1 von 3");
+    await expectNoA11yViolations(page);
+
+    await pager.getByRole("link", { name: "Nächste Seite" }).click();
+    await expect(page).toHaveURL(/[?&]seite=2/);
+    await expect(pager).toContainText("Seite 2 von 3");
+    await expect(table).toBeFocused();
+    await pager.getByRole("link", { name: "Letzte Seite" }).click();
+    await expect(rows).toHaveCount(55);
+    await page.goBack();
+    await expect(pager).toContainText("Seite 2 von 3");
+
+    // Gruppen über die Seitengrenze nennen die Zahl aller ihrer Trades.
+    await page.getByLabel("Gruppierung").selectOption("Person");
+    await expect(page).not.toHaveURL(/seite=/);
+    await expect(table.getByRole("rowheader").first()).toHaveText(/^Erika Muster253 Trades$/);
+
+    await filters(page)
+      .getByRole("group", { name: "Kammer" })
+      .getByRole("checkbox", { name: /^Senate/ })
+      .check();
+    await expect(count(page)).toHaveText("1 Trade");
+    await expect(pager).toHaveCount(0);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
 test("gespeicherte Filter öffnen dieselbe URL, lassen sich umbenennen und löschen und überstehen einen Neustart", async ({
   page,
 }) => {

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   ApiError,
   CommitteeDetail,
@@ -8,16 +8,31 @@ import type {
   OperationsStatus,
   Problem,
   PtrFiling,
+  PtrFilingSummary,
   ReadScope,
   SecurityDetail,
   SetReadRequest,
-  TradeContext,
   TradeDetail,
 } from "../../shared/api.ts";
-import type { SavedFilter } from "../../shared/trade-filter.ts";
+import {
+  type SavedFilter,
+  type TradeListPage,
+  type TradeListQuery,
+  tradeListSearch,
+} from "../../shared/trade-filter.ts";
 
-/** Fehler einer API-Anfrage mit der Meldung des Servers. */
-export class ApiRequestError extends Error {}
+/** Fehler einer API-Anfrage mit der Meldung und dem HTTP-Status des Servers. */
+export class ApiRequestError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Wiederholt fehlgeschlagene Abfragen, aber nicht bei Antworten 4xx: Die ändern sich nicht. */
+export const retryQuery = (failures: number, error: Error) =>
+  !(error instanceof ApiRequestError && error.status < 500) && failures < 3;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -26,7 +41,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as ApiError | null;
-    throw new ApiRequestError(body?.fehler ?? `Anfrage fehlgeschlagen (HTTP ${response.status})`);
+    throw new ApiRequestError(
+      body?.fehler ?? `Anfrage fehlgeschlagen (HTTP ${response.status})`,
+      response.status,
+    );
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
@@ -38,20 +56,33 @@ export const useOperationsStatus = () =>
     refetchInterval: 60_000,
   });
 
-/** Der ganze Bestand; Liste und Lesebereich teilen ihn, neu geladen wird höchstens minütlich. */
+/** Alle PTR-Meldungen als Übersicht (Kopf und Vorschau); neu geladen wird höchstens minütlich. */
 export const usePtrFilings = () =>
   useQuery({
     queryKey: ["ptr-meldungen"],
-    queryFn: () => request<PtrFiling[]>("/api/ptr-meldungen"),
+    queryFn: () => request<PtrFilingSummary[]>("/api/ptr-meldungen"),
     staleTime: 60_000,
   });
 
-/** Kontext je Trade (Ausschüsse und Sektor am Handelsdatum, Rendite) für die Trade-Tabelle. */
-export const useTradeContexts = () =>
+/** Eine PTR-Meldung mit allen Trades für den Lesebereich. */
+export const useFiling = (ptrId: string) =>
   useQuery({
-    queryKey: ["trade-kontext"],
-    queryFn: () => request<TradeContext[]>("/api/trade-kontext"),
-    select: (contexts) => new Map(contexts.map((c) => [c.tradeId, c])),
+    queryKey: ["ptr-meldungen", ptrId],
+    queryFn: () => request<PtrFiling>(`/api/ptr-meldungen/${encodeURIComponent(ptrId)}`),
+    staleTime: 60_000,
+  });
+
+const tradeListKey = ["trade-liste"];
+
+/**
+ * Eine Seite der Trade-Tabelle mit Zählern; der Server filtert, zählt und gruppiert. Beim Wechsel
+ * des Filters bleibt die bisherige Seite stehen, bis die neue da ist.
+ */
+export const useTradeList = (query: TradeListQuery) =>
+  useQuery({
+    queryKey: [...tradeListKey, query],
+    queryFn: () => request<TradeListPage>(`/api/trades?${tradeListSearch(query)}`),
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
   });
 
@@ -139,7 +170,11 @@ export function useSetRead(scope: ReadScope) {
       return { previous };
     },
     onError: (_error, _change, context) => queryClient.setQueryData(key, context?.previous),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: key });
+      // „Neu“ in der Trade-Tabelle hängt am Gelesen-Status der PTR-Meldungen.
+      if (scope === "ptr") queryClient.invalidateQueries({ queryKey: tradeListKey });
+    },
   });
 }
 

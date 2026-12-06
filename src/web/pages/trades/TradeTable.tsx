@@ -1,6 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
-import { type Grouping, groupTrades, NO_VALUE, type TradeRow } from "../../../shared/trade-filter.ts";
+import { type Ref, useMemo } from "react";
+import {
+  type Grouping,
+  NO_VALUE,
+  type TradeListSection,
+  type TradeRow,
+} from "../../../shared/trade-filter.ts";
 import { cn } from "../../lib/cn.ts";
 import { chamberLabel, formatDay, formatPercent, plural } from "../../lib/format.ts";
 import { TradeChip, UnassignedBadge } from "../inbox/InboxPage.tsx";
@@ -90,28 +96,46 @@ const cell = "px-2 py-2 align-top";
 const NO_WRAP = new Set(["meldedatum", "typ", "handelsdatum"]);
 
 /**
- * Die Trade-Tabelle, flach oder je Gruppe ein eigener Abschnitt mit Überschrift. Nach Ausschuss
- * steht ein Trade in jedem Ausschuss der Person am Handelsdatum.
+ * Eine Seite der Trade-Tabelle, flach oder je Gruppe ein eigener Abschnitt mit Überschrift. Nach
+ * Ausschuss steht ein Trade in jedem Ausschuss der Person am Handelsdatum, auch mehrmals auf einer Seite.
  */
 export function TradeTable({
-  rows,
+  ref,
+  sections,
   grouping,
+  busy,
   committeeLabel,
 }: {
-  rows: TradeRow[];
-  grouping: Grouping | undefined;
+  ref?: Ref<HTMLTableElement>;
+  sections: TradeListSection[];
+  /** Gruppierung der Abschnitte (aus derselben Antwort), `null` flach. */
+  grouping: Grouping | null;
+  /** Die Seite wird gerade ersetzt. */
+  busy: boolean;
   committeeLabel: (code: string) => string;
 }) {
-  const table = useTable({ features, columns, data: rows, getRowId: (r) => r.trade.tradeId });
-  const tableRows = table.getRowModel().rows;
-  const groups = grouping
-    ? groupTrades(tableRows, grouping, (row) => row.original)
-    : [{ key: "", items: tableRows }];
+  // Jeder Trade einmal als Zeile von TanStack Table; die Abschnitte verweisen über die ID darauf.
+  const data = useMemo(
+    () => [...new Map(sections.flatMap((s) => s.zeilen).map((r) => [r.trade.tradeId, r])).values()],
+    [sections],
+  );
+  const table = useTable({ features, columns, data, getRowId: (r) => r.trade.tradeId });
+  const rowsById = new Map(table.getRowModel().rows.map((row) => [row.id, row]));
+  const groups = sections.map(({ schluessel, trades, zeilen }) => ({
+    key: schluessel ?? "",
+    trades,
+    items: zeilen.flatMap((r) => rowsById.get(r.trade.tradeId) ?? []),
+  }));
 
   return (
     // `relative`: Unsichtbare Texte (sr-only) in der Tabelle scrollen mit, statt die Seite zu verbreitern.
     <div className="relative mt-4 overflow-x-auto rounded-lg border border-line bg-surface shadow-card">
-      <table className="w-full border-collapse">
+      <table
+        ref={ref}
+        tabIndex={-1}
+        aria-busy={busy}
+        className={cn("w-full border-collapse", busy && "opacity-60")}
+      >
         <caption className="sr-only">Trades</caption>
         <thead>
           {table.getHeaderGroups().map((headerGroup) => (
@@ -127,14 +151,14 @@ export function TradeTable({
             </tr>
           ))}
         </thead>
-        {groups.map(({ key, items }) => (
+        {groups.map(({ key, trades, items }) => (
           <tbody key={key}>
             {grouping && items[0] && (
               <tr className="border-line border-b bg-accent-soft">
                 <th scope="rowgroup" colSpan={columns.length} className={`${cell} text-left font-semibold`}>
                   {groupLabel(grouping, key, items[0].original, committeeLabel)}
                   <span className="ml-2 font-normal text-ink-muted text-sm">
-                    {plural(items.length, "Trade", "Trades")}
+                    {plural(trades, "Trade", "Trades")}
                   </span>
                 </th>
               </tr>

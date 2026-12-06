@@ -7,10 +7,15 @@ import {
   groupTrades,
   NO_VALUE,
   NOT_ASSIGNED,
+  PAGE_SIZE,
   parseTradeFilter,
+  parseTradeListQuery,
+  readSearchParams,
   type TradeFilter,
   type TradeRow,
   tradeFilterSchema,
+  tradeListPage,
+  tradeListSearch,
 } from "./trade-filter.ts";
 
 const trade = (id: string, fields: Partial<Trade>): Trade => ({
@@ -201,5 +206,75 @@ describe("Filterzustand", () => {
 
   test("lehnt beim Speichern unbekannte Schlüssel ab", () => {
     expect(tradeFilterSchema.safeParse({ typ: ["Purchase"], sonstwas: 1 }).success).toBe(false);
+  });
+});
+
+describe("Seiten der Trade-Tabelle", () => {
+  // 150 Trades von zwei Personen: 120 von Muster, danach 30 von Probe.
+  const many = Array.from({ length: 150 }, (_, i) =>
+    row(String(i).padStart(3, "0"), {}, { person: i < 120 ? "Erika Muster" : "Lena Probe" }),
+  );
+  const bioguideOf = (r: TradeRow) => ({ ...r, trade: { ...r.trade, bioguide: r.person } });
+  const grouped = many.map(bioguideOf);
+
+  test("flach: Seiten zu je 100 Trades, eine Seite hinter der letzten zeigt die letzte", () => {
+    const first = tradeListPage(many, {});
+    expect(first).toMatchObject({ trades: 150, seite: 1, seiten: 2 });
+    expect(first.gruppen).toHaveLength(1);
+    expect(first.gruppen[0]?.zeilen).toHaveLength(PAGE_SIZE);
+    expect(tradeListPage(many, { seite: 9 }).gruppen[0]?.zeilen.map((r) => r.trade.tradeId)).toEqual(
+      many.slice(100).map((r) => r.trade.tradeId),
+    );
+  });
+
+  test("eine Gruppe über die Seitengrenze nennt auf beiden Seiten die Zahl aller ihrer Trades", () => {
+    const sections = (seite: number) =>
+      tradeListPage(grouped, { gruppe: "person", seite }).gruppen.map((g) => [
+        g.schluessel,
+        g.trades,
+        g.zeilen.length,
+      ]);
+    expect(sections(1)).toEqual([["Erika Muster", 120, 100]]);
+    expect(sections(2)).toEqual([
+      ["Erika Muster", 120, 20],
+      ["Lena Probe", 30, 30],
+    ]);
+  });
+
+  test("nach Ausschuss zählt ein Trade je Gruppe einen Platz auf der Seite, aber nur einmal im Ergebnis", () => {
+    // 60 Trades, jeder in zwei Ausschüssen: 120 Einträge, also zwei Seiten.
+    const both = many.slice(0, 60).map((r) => ({ ...r, committees: ["119:HSAG", "119:HSAG15"] }));
+    const page = (seite: number) => tradeListPage(both, { gruppe: "ausschuss", seite });
+    expect(page(1)).toMatchObject({ trades: 60, seiten: 2, gruppe: "ausschuss" });
+    const sections = (seite: number) =>
+      page(seite).gruppen.map((g) => [g.schluessel, g.trades, g.zeilen.length]);
+    expect(sections(1)).toEqual([
+      ["119:HSAG", 60, 60],
+      ["119:HSAG15", 60, 40],
+    ]);
+    expect(sections(2)).toEqual([["119:HSAG15", 60, 20]]);
+  });
+
+  test("ohne Treffer gibt es eine leere erste Seite, die Zähler bleiben", () => {
+    const empty = tradeListPage(many, { typ: ["Exchange"] });
+    expect(empty).toMatchObject({ trades: 0, seite: 1, seiten: 1, gruppen: [] });
+    expect(empty.zaehler.facets.typ).toEqual([
+      ["Exchange", 0],
+      ["Purchase", 150],
+    ]);
+  });
+
+  test("die Abfrage geht als Suchparameter zum Server und kommt dort gleich an", () => {
+    const query = { status: "alle" as const, kammer: ["senate" as const], von: "2026-01-01", seite: 3 };
+    const params = Object.fromEntries(new URLSearchParams(tradeListSearch(query)));
+    expect(parseTradeListQuery(readSearchParams(params))).toEqual(query);
+    // So schreibt der Router der SPA: einfache Texte ohne Anführungszeichen.
+    expect(parseTradeListQuery(readSearchParams({ status: "alle", seite: "2", von: "2026-01-01" }))).toEqual({
+      status: "alle",
+      von: "2026-01-01",
+      seite: 2,
+    });
+    expect(parseTradeListQuery({ seite: 1 })).toEqual({});
+    expect(parseTradeListQuery({ seite: 2.5 })).toEqual({});
   });
 });

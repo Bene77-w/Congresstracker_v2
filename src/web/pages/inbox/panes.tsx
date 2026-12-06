@@ -1,26 +1,25 @@
 import { Link, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import type { PtrFiling } from "../../../shared/api.ts";
+import { personName } from "../../../shared/fmp.ts";
 import { EmptyPane, PaneHeading } from "../../components/MasterDetail.tsx";
 import { ErrorState, Loading } from "../../components/Page.tsx";
 import { ReadToggle } from "../../components/ReadToggle.tsx";
 import { type TradeColumn, TradeTable } from "../../components/TradeTable.tsx";
-import { usePtrFilings } from "../../lib/api.ts";
-import { chamberLabel, formatDay, personName } from "../../lib/format.ts";
+import { useFiling } from "../../lib/api.ts";
+import { chamberLabel, formatDay } from "../../lib/format.ts";
 import { UnassignedBadge } from "./InboxPage.tsx";
 
 /** Spalten der Trades einer PTR-Meldung, auch auf der Trade-Seite. */
 export const FILING_COLUMNS: TradeColumn[] = ["wertpapier", "typ", "handelsdatum", "betrag", "eigentuemer"];
 
-/** Lädt die geöffnete PTR-Meldung aus dem Bestand des Posteingangs. */
+/** Lädt die geöffnete PTR-Meldung mit allen Trades. */
 function useOpenFiling(render: (filing: PtrFiling) => ReactNode) {
   const { ptrId } = useParams({ strict: false }) as { ptrId: string };
-  const filings = usePtrFilings();
-  if (filings.isPending) return <Loading label="PTR-Meldung wird geladen" />;
-  if (filings.isError) return <ErrorState error={filings.error} />;
-  const filing = filings.data.find((f) => f.ptrId === ptrId);
-  if (!filing) return <p role="status">Diese PTR-Meldung gibt es in der Lesekopie nicht.</p>;
-  return render(filing);
+  const filing = useFiling(ptrId);
+  if (filing.isPending) return <Loading label="PTR-Meldung wird geladen" />;
+  if (filing.isError) return <ErrorState error={filing.error} />;
+  return render(filing.data);
 }
 
 export function EmptyInboxPane() {

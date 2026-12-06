@@ -11,14 +11,14 @@ import type {
   OperationsStatus,
   Problem,
   PtrFiling,
+  PtrFilingSummary,
   SecurityDetail,
   Trade,
-  TradeContext,
   TradeDetail,
 } from "../shared/api.ts";
 import type { ProfileValue } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
-import type { SavedFilter } from "../shared/trade-filter.ts";
+import type { SavedFilter, TradeListPage, TradeRow } from "../shared/trade-filter.ts";
 import { appendJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
 import { type AppOptions, createApp } from "./app.ts";
@@ -26,6 +26,13 @@ import { type AppOptions, createApp } from "./app.ts";
 const NO_PRICES = { series: new Map(), changes: new Map() };
 
 let webRoot: string;
+
+/** Alle Trades der Tabelle (Status „alle“); kleine Bestände passen auf die erste Seite. */
+async function allTradeRows(server: { request: (path: string) => Response | Promise<Response> }) {
+  const page = (await (await server.request("/api/trades?status=alle")).json()) as TradeListPage;
+  expect(page.seiten).toBe(1);
+  return page.gruppen.flatMap((g): TradeRow[] => g.zeilen);
+}
 const image = { tag: "main", sha: "abc123" };
 const newDataRoot = () => mkdtempSync(join(tmpdir(), "ct-data-"));
 const NOW = new Date("2026-12-04T08:00:00Z");
@@ -152,11 +159,13 @@ describe("Meldungen", () => {
 
 describe("PTR-Meldungen", () => {
   test("ohne Lesekopie antwortet die API mit 503 und einem klaren Hinweis", async () => {
-    const res = await app().request("/api/ptr-meldungen");
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
-      fehler: "Noch keine Lesekopie vorhanden. Sie entsteht beim ersten Joblauf.",
-    });
+    for (const path of ["/api/ptr-meldungen", "/api/ptr-meldungen/p1", "/api/trades"]) {
+      const res = await app().request(path);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({
+        fehler: "Noch keine Lesekopie vorhanden. Sie entsteht beim ersten Joblauf.",
+      });
+    }
   });
 
   test("liefert die PTR-Meldungen der Lesekopie samt Trades", async () => {
@@ -182,15 +191,128 @@ describe("PTR-Meldungen", () => {
       classifications: new Map(),
     });
 
-    const filings = (await (await app(dataRoot).request("/api/ptr-meldungen")).json()) as PtrFiling[];
+    const filings = (await (await app(dataRoot).request("/api/ptr-meldungen")).json()) as PtrFilingSummary[];
     expect(filings).toHaveLength(1);
     expect(filings[0]).toMatchObject({
       ptrId: "p1",
       chamber: "senate",
       disclosureDate: "2026-11-20",
       lastName: "Muster",
+      tradeCount: 1,
     });
-    expect(filings[0]?.trades.map((t) => t.symbol)).toEqual(["ACME"]);
+    expect(filings[0]?.preview.map((t) => t.symbol)).toEqual(["ACME"]);
+
+    const filing = (await (await app(dataRoot).request("/api/ptr-meldungen/p1")).json()) as PtrFiling;
+    expect(filing.trades.map((t) => t.symbol)).toEqual(["ACME"]);
+    expect((await app(dataRoot).request("/api/ptr-meldungen/p2")).status).toBe(404);
+  });
+
+  describe("Bestand mit Menge (#44)", () => {
+    // Erfundener Bestand in der Größe des echten (rund 17.500 Trades seit 2025): 1.800 PTR-Meldungen
+    // mit je 10 Trades. Die Antworten dürfen nicht mit dem Bestand wachsen.
+    const FILINGS = 1_800;
+    const PER_FILING = 10;
+    const hex = (n: number) => n.toString(16).padStart(16, "0");
+    let dataRoot: string;
+
+    beforeAll(() => {
+      dataRoot = newDataRoot();
+      const trades = Array.from({ length: FILINGS * PER_FILING }, (_, i): Trade => {
+        const filing = Math.floor(i / PER_FILING);
+        const day = `2026-${String(12 - (filing % 12)).padStart(2, "0")}-01`;
+        return {
+          tradeId: hex(1_000_000 + i),
+          ptrId: hex(filing),
+          chamber: filing % 5 === 0 ? "senate" : "house",
+          link: `https://example.org/ptr/${filing}.pdf`,
+          bioguide: null,
+          symbol: `SYM${i % 400}`,
+          senateID: null,
+          disclosureDate: day,
+          transactionDate: day,
+          firstName: "Erika",
+          lastName: `Muster${filing % 300}`,
+          office: null,
+          district: "XX01",
+          owner: "Self",
+          assetDescription: `Erfundene Firma ${i % 400}`,
+          assetType: "Stock",
+          type: i % 3 === 0 ? "Sale" : "Purchase",
+          amount: "$1,001 - $15,000",
+          capitalGainsOver200USD: "False",
+          comment: "",
+        };
+      });
+      publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
+        builtAt: "2026-12-04T06:05:00Z",
+        members: [],
+        committees: [],
+        memberships: [],
+        trades,
+        problems: [],
+        prices: NO_PRICES,
+        classifications: new Map(),
+      });
+    });
+
+    const get = async <T>(path: string) => {
+      const response = await app(dataRoot).request(path);
+      const text = await response.text();
+      return { status: response.status, kb: text.length / 1024, body: JSON.parse(text) as T };
+    };
+
+    test("der Posteingang lädt je PTR-Meldung nur Kopf und Vorschau, die Trades mit der geöffneten Meldung", async () => {
+      const list = await get<PtrFilingSummary[]>("/api/ptr-meldungen");
+      expect(list.body).toHaveLength(FILINGS);
+      expect(list.body[0]).not.toHaveProperty("trades");
+      expect(list.body[0]?.tradeCount).toBe(PER_FILING);
+      expect(list.body[0]?.preview).toHaveLength(6);
+      expect(list.kb / FILINGS).toBeLessThan(1); // unter 1 KB je Meldung, unabhängig von ihren Trades
+
+      const filing = await get<PtrFiling>(`/api/ptr-meldungen/${hex(7)}`);
+      expect(filing.body.trades).toHaveLength(PER_FILING);
+    });
+
+    test("die Trade-Tabelle liefert eine Seite mit höchstens 100 Trades, Zähler über den ganzen Bestand", async () => {
+      const first = await get<TradeListPage>("/api/trades");
+      expect(first.body).toMatchObject({ trades: FILINGS * PER_FILING, seite: 1, seiten: 180 });
+      expect(first.body.gruppen.flatMap((g) => g.zeilen)).toHaveLength(100);
+      expect(first.body.zaehler.status).toEqual({ neu: 18_000, alle: 18_000 });
+      expect(first.kb).toBeLessThan(200);
+
+      const filtered = await get<TradeListPage>(
+        `/api/trades?kammer=${encodeURIComponent('["senate"]')}&seite=4`,
+      );
+      expect(filtered.body).toMatchObject({ trades: 3_600, seite: 4, seiten: 36 });
+      expect(filtered.body.gruppen[0]?.zeilen[0]?.trade.chamber).toBe("senate");
+      expect(filtered.body.zaehler.facets.kammer).toEqual([
+        ["house", 14_400],
+        ["senate", 3_600],
+      ]);
+    });
+
+    test("„neu“ folgt dem Gelesen-Status des Nutzers", async () => {
+      const server = app(dataRoot, { userId: "leser" });
+      await server.request("/api/gelesen/ptr", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ids: [hex(0), hex(1)], gelesen: true }),
+      });
+      const page = (await (await server.request("/api/trades")).json()) as TradeListPage;
+      expect(page.trades).toBe(17_980);
+      expect(page.zaehler.status).toEqual({ neu: 17_980, alle: 18_000 });
+      const shown = new Set(page.gruppen.flatMap((g) => g.zeilen.map((r) => r.trade.ptrId)));
+      expect(shown.has(hex(0)) || shown.has(hex(1))).toBe(false);
+    });
+
+    test("komprimiert Antworten, wenn der Browser es anbietet", async () => {
+      const response = await app(dataRoot).request("/api/ptr-meldungen", {
+        headers: { "accept-encoding": "gzip" },
+      });
+      expect(response.headers.get("content-encoding")).toBe("gzip");
+      const raw = await new Response(response.body).arrayBuffer();
+      expect(raw.byteLength / 1024).toBeLessThan(150);
+    });
   });
 
   describe("Gelesen-Status", () => {
@@ -365,10 +487,10 @@ describe("Abgeordnete und Ausschüsse", () => {
 
   test("Ausschuss am Handelsdatum: dieselben korrigierten Zeiträume wie die Ausschuss-Seite, je Trade", async () => {
     const server = withMembers();
-    const contexts = (await (await server.request("/api/trade-kontext")).json()) as TradeContext[];
+    const rows = await allTradeRows(server);
     // t1 fällt in den durch Korrektur k1 festgelegten Zeitraum, t5 liegt nach dem Austritt, t2 hat
     // kein Handelsdatum und t3 kein Profil.
-    expect(Object.fromEntries(contexts.map((c) => [c.tradeId, c.ausschuesse]))).toEqual({
+    expect(Object.fromEntries(rows.map((r) => [r.trade.tradeId, r.committees]))).toEqual({
       t1: ["119:HSAG"],
       t2: [],
       t3: [],
@@ -557,23 +679,21 @@ describe("Trade- und Wertpapier-Seite", () => {
   });
 
   test("Kontext der Trade-Tabelle: Sektor am Handelsdatum und Rendite bis zum letzten Kurs wie auf der Trade-Seite", async () => {
-    const response = await app(dataRoot).request("/api/trade-kontext");
-    const contexts = new Map(((await response.json()) as TradeContext[]).map((c) => [c.tradeId, c]));
-    expect(contexts.get(stock.tradeId)).toEqual({
-      tradeId: stock.tradeId,
-      ausschuesse: [],
-      sektor: "Energy",
-      rendite: (await detail(stock.tradeId)).prices?.returns?.untilLatest,
+    const rows = new Map((await allTradeRows(app(dataRoot))).map((r) => [r.trade.tradeId, r]));
+    expect(rows.get(stock.tradeId)).toMatchObject({
+      committees: [],
+      sector: "Energy",
+      returns: (await detail(stock.tradeId)).prices?.returns?.untilLatest,
     });
-    expect(contexts.get(stock.tradeId)?.rendite).toMatchObject({ endDate: "2026-04-02", stock: 0.5 });
+    expect(rows.get(stock.tradeId)?.returns).toMatchObject({ endDate: "2026-04-02", stock: 0.5 });
     // Handel 2026-07-01 nach dem letzten Kurs: Start und Ende am 2026-04-02, für Aktie und ^GSPC.
-    expect(contexts.get(renamed.tradeId)).toMatchObject({
-      sektor: "Industrials",
-      rendite: { endDate: "2026-04-02", stock: 0, index: 0, difference: 0 },
+    expect(rows.get(renamed.tradeId)).toMatchObject({
+      sector: "Industrials",
+      returns: { endDate: "2026-04-02", stock: 0, index: 0, difference: 0 },
     });
     // Ohne Kurse oder bei Anleihen ist keine Rendite berechenbar, ohne Klassifikation kein Sektor.
-    expect(contexts.get(other.tradeId)).toMatchObject({ sektor: null, rendite: null });
-    expect(contexts.get(bond.tradeId)).toMatchObject({ sektor: null, rendite: null });
+    expect(rows.get(other.tradeId)).toMatchObject({ sector: null, returns: null });
+    expect(rows.get(bond.tradeId)).toMatchObject({ sector: null, returns: null });
   });
 
   test("das Profil zeigt die Sektor-Aufteilung seiner Trades, ohne Angabe zuletzt", async () => {

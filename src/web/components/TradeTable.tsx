@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import type { Trade } from "../../shared/api.ts";
+import { personName } from "../../shared/fmp.ts";
 import { cn } from "../lib/cn.ts";
-import { formatDay, personName } from "../lib/format.ts";
+import { formatDay } from "../lib/format.ts";
 import { TradeChip } from "../pages/inbox/InboxPage.tsx";
 
 const cell = "px-3.5 py-2.5";

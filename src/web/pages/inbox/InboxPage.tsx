@@ -1,11 +1,12 @@
 import { Link, Outlet, useParams } from "@tanstack/react-router";
-import type { PtrFiling } from "../../../shared/api.ts";
+import type { PtrFilingSummary } from "../../../shared/api.ts";
+import { personName } from "../../../shared/fmp.ts";
 import { MasterDetail } from "../../components/MasterDetail.tsx";
 import { QueryState } from "../../components/Page.tsx";
 import { ListSummary, ReadMarker } from "../../components/ReadToggle.tsx";
 import { usePtrFilings, useReadIds } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
-import { chamberLabel, formatDay, personName, plural, tradeDirection } from "../../lib/format.ts";
+import { chamberLabel, formatDay, plural, tradeDirection } from "../../lib/format.ts";
 import { FOLDERS, type Folder } from "./folders.ts";
 
 /** Posteingang: „Neu“ zeigt nur ungelesene PTR-Meldungen, „Alle Meldungen“ alle mit Status. */
@@ -65,7 +66,7 @@ function FilingList({
   selected,
   read,
 }: {
-  filings: PtrFiling[];
+  filings: PtrFilingSummary[];
   folder: Folder;
   selected: string | undefined;
   read: Set<string>;
@@ -114,7 +115,7 @@ function FilingCard({
   selected,
   isRead,
 }: {
-  filing: PtrFiling;
+  filing: PtrFilingSummary;
   folder: Folder;
   selected: boolean;
   isRead: boolean;
@@ -140,18 +141,18 @@ function FilingCard({
         </span>
       </span>
       <span className="mt-0.5 block text-ink-muted text-sm">
-        {plural(filing.trades.length, "Trade", "Trades")}
+        {plural(filing.tradeCount, "Trade", "Trades")}
       </span>
       <span className="mt-2 flex flex-wrap gap-1.5">
-        {filing.trades.slice(0, 6).map((trade) => (
+        {filing.preview.map((trade) => (
           <TradeChip
             key={trade.tradeId}
             type={trade.type}
             label={trade.symbol || trade.assetDescription || "?"}
           />
         ))}
-        {filing.trades.length > 6 && (
-          <span className="text-ink-subtle text-sm">+{filing.trades.length - 6}</span>
+        {filing.tradeCount > filing.preview.length && (
+          <span className="text-ink-subtle text-sm">+{filing.tradeCount - filing.preview.length}</span>
         )}
       </span>
     </Link>
