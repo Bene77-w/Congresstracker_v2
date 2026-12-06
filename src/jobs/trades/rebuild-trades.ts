@@ -19,7 +19,8 @@ import { rawFileOf, readProtocols } from "../fmp/runs.ts";
  * Fehlerhafte Zeilen in diesem Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren `link` alle.
  *
  * Zuordnung: Die BioGuide-ID steht im ID-Feld `senateID`, auch frühere IDs eines Profils
- * (`bioguide_previous`) passen. Fehlt die ID, gilt im House der Wahlkreis (`holderOfHouseSeat`). Ohne
+ * (`bioguide_previous`) passen. Fehlt die ID, gilt im House der Wahlkreis (`holderOfHouseSeat`), sonst
+ * die Person der übrigen Trades derselben PTR-Meldung (`assignWithinPtr`). Ohne
  * passendes Profil ist ein Trade „nicht zugeordnet“; je Person (ID, ohne ID der Name) entsteht eine
  * Meldung.
  */
@@ -95,6 +96,8 @@ export function rebuildTrades(
     }
   }
 
+  assignWithinPtr(trades.values());
+
   const delivered: Trade[] = [];
   for (const { trade, lastSeen, firstSeen } of trades.values()) {
     // Der erste vollständige Wochenabruf nach der letzten Lieferung, der ihn hätte liefern müssen.
@@ -145,6 +148,25 @@ interface WeeklyFetch {
   bad: { links: Set<string>; withoutLink: boolean };
 }
 
+/**
+ * Eine PTR-Meldung stammt von genau einer Person. Ergeben die zugeordneten Trades einer Meldung genau
+ * ein Profil, gilt es auch für ihre Trades ohne ID, denen Wahlkreis oder Datum keine Zuordnung gaben.
+ * Trades mit unbekannter ID bleiben unberührt; die ID widerspricht dann der Meldung.
+ */
+function assignWithinPtr(entries: Iterable<{ trade: Trade }>) {
+  const list = [...entries];
+  const assignedIn = new Map<string, Set<string>>();
+  for (const { trade } of list) {
+    if (trade.bioguide === null) continue;
+    assignedIn.set(trade.ptrId, (assignedIn.get(trade.ptrId) ?? new Set()).add(trade.bioguide));
+  }
+  for (const { trade } of list) {
+    const people = assignedIn.get(trade.ptrId);
+    if (trade.bioguide === null && !trade.senateID && people?.size === 1)
+      trade.bioguide = [...people][0] ?? null;
+  }
+}
+
 /** Wahlkreis laut FMP-Feld `district`: Staat und zweistellige Nummer (`OH04`, at-large `00`). */
 const HOUSE_SEAT = /^[A-Z]{2}\d{2}$/;
 
@@ -158,8 +180,8 @@ function createHouseSeatLookup(members: readonly Member[]) {
   const terms = new Map<string, { bioguide: string; start: string; end: string }[]>();
   for (const { bioguide, profile } of members) {
     for (const { type, state, district, start, end } of profile.terms) {
-      if (type !== "rep") continue;
-      const seat = `${state}${String(district ?? 0).padStart(2, "0")}`;
+      if (type !== "rep" || district === undefined) continue; // ohne Nummer kein bestimmbarer Wahlkreis
+      const seat = `${state}${String(district).padStart(2, "0")}`;
       const seatTerms = terms.get(seat) ?? [];
       seatTerms.push({ bioguide, start, end });
       terms.set(seat, seatTerms);

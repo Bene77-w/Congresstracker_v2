@@ -189,6 +189,9 @@ describe("Profil-Update im Wochenjob", () => {
           rep("S000006", "TX", 4, "2025-07-15"), // Nachfolger in TX04
           rep("A000001", "AK", 0, "2025-01-03"), // at-large
           rep("P000001", "NJ", 9, "2024-11-12"), // Amtszeit beginnt vor dem 119. Kongress
+          fakeLegislator("D000001", {
+            terms: [{ type: "rep", start: "2025-01-03", end: "2027-01-03", state: "NV", party: "Democrat" }],
+          }), // Amtszeit ohne Wahlkreisnummer (Datenfehler)
           fakeLegislator("O000001", {
             terms: [
               {
@@ -222,6 +225,7 @@ describe("Profil-Update im Wochenjob", () => {
       [house("CA01", null, "2026-11-20"), null], // ohne Handelsdatum
       [house("CA01", "2026-02-31", "2026-11-20"), null], // kein Kalendertag
       [house("CA1", "2026-11-02", "2026-11-20"), null], // unlesbarer Wahlkreis
+      [house("NV00", "2026-11-02", "2026-11-20"), null], // fehlende Nummer ist nicht at-large
       [house("CA01", "2026-11-02", "2026-11-20", { senateID: "Q000777" }), null], // unbekannte ID bleibt
     ];
     // Im Senat teilen sich zwei Sitze einen Staat; ohne ID bleibt er unzugeordnet, auch mit einem Senator.
@@ -253,6 +257,63 @@ describe("Profil-Update im Wochenjob", () => {
       "nicht-zugeordnet:house:Q000777",
       expect.stringMatching(/^nicht-zugeordnet:house:ohne-id:/),
       expect.stringMatching(/^nicht-zugeordnet:senate:ohne-id:/),
+    ]);
+  });
+  test("Trades ohne ID gehören zur Person ihrer PTR-Meldung, wenn deren übrige Trades genau ein Profil ergeben", async () => {
+    const root = newRoot();
+    const repo = createLegislatorsRepo([
+      {
+        datum: "2026-11-01",
+        current: [
+          fakeLegislator("X000001"), // CA01
+          fakeLegislator("Y000002", {
+            terms: [
+              {
+                type: "rep",
+                start: "2025-01-03",
+                end: "2027-01-03",
+                state: "NY",
+                district: 1,
+                party: "Democrat",
+              },
+            ],
+          }),
+        ],
+      },
+    ]);
+    const link = (n: number) => `https://example.org/house/ptr-${n}.pdf`;
+    const trade = (ptr: number, symbol: string, overrides: Record<string, unknown>) =>
+      fakeTrade({ link: link(ptr), symbol, ...overrides });
+    await weekly(
+      root,
+      repo.url,
+      "2026-11-22T06:00:00Z",
+      // Der Wahlkreis ordnet einen Trade zu, dem zweiten fehlt das Handelsdatum.
+      trade(1, "A", { senateID: "", district: "CA01" }),
+      trade(1, "B", { senateID: "", district: "CA01", transactionDate: null }),
+      // Ein Trade mit ID, einer ohne ID und ohne lesbaren Wahlkreis.
+      trade(2, "A", { senateID: "X000001" }),
+      trade(2, "B", { senateID: "", district: "" }),
+      // Zwei Personen in einer Meldung: keine Übernahme.
+      trade(3, "A", { senateID: "X000001" }),
+      trade(3, "B", { senateID: "Y000002" }),
+      trade(3, "C", { senateID: "", district: "" }),
+    );
+
+    const filings = new Map(
+      readCopyIn(root)
+        .listPtrFilings()
+        .map((f) => [f.link, f]),
+    );
+    const bioguides = (n: number) =>
+      filings
+        .get(link(n))
+        ?.trades.map((t) => t.bioguide ?? "-")
+        .sort();
+    expect([bioguides(1), bioguides(2), bioguides(3)]).toEqual([
+      ["X000001", "X000001"],
+      ["X000001", "X000001"],
+      ["-", "X000001", "Y000002"],
     ]);
   });
 });
