@@ -225,4 +225,4 @@ Ausgangscommit `54a7ca5`, Branch `fix/trades-laden`.
 - **Kompression:** Der Server komprimiert alle Antworten, wenn der Browser es anbietet (`hono/compress`).
 - **`personName`** liegt jetzt in `src/shared/fmp.ts`, weil auch der Server Namen ohne Profil bildet.
 - **Tests:** Servertests mit einem erfundenen Bestand in echter Größe (18.000 Trades) prüfen, dass die Antworten nicht mit dem Bestand wachsen; Seiten und Gruppen über Seitengrenzen direkt an `tradeListPage`; E2E blättert auf einem eigenen Dashboard (Port 4186) mit 250 zusätzlichen erfundenen Trades (`E2E_MENGE`).
-- **Nicht in diesem Fix:** Ausschuss- und Profilseiten laden ihre Trades weiter vollständig (echt bis 4.385 Trades und 2,3 MB, komprimiert ein Zehntel, rund 1–2 s). Sie laden, wachsen aber mit dem Bestand; Folge-Issue.
+- **Nicht in diesem Fix:** Ausschuss- und Profilseiten laden ihre Trades weiter vollständig (echt bis 4.385 Trades und 2,3 MB, komprimiert ein Zehntel, rund 1–2 s). Sie laden, wachsen aber mit dem Bestand; Folge-Issue #46.
