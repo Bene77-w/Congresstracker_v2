@@ -462,6 +462,18 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       ]);
     });
 
+    test("fehlerhafte Zeilen mit lesbarem Meldedatum zählen für das älteste gelieferte", async () => {
+      const bad = fakeTrade({ symbol: "KAPUTT", disclosureDate: "2026-09-01", amount: 5 });
+      const { symbols, problems } = await weeklyAfter([[a, sameDay, bad]]);
+      expect(symbols).toEqual(["AAA", "ALT", "TAG"]); // TAG2 (2026-10-01) liegt jetzt im abgedeckten Zeitraum
+      expect(problems).toEqual([
+        "Abruf von house-latest endete vor der Zeitgrenze",
+        "Fehlerhafte Zeile von house-latest",
+        "Nicht mehr geliefert: BBB von Erika Muster",
+        "Nicht mehr geliefert: TAG2 von Erika Muster",
+      ]);
+    });
+
     test("erreicht er die Zeitgrenze, entfernt er jeden fehlenden Trade bis zu ihr", async () => {
       const { weekly, symbols, problems } = await weeklyAfter([[a, sameDay, OLD]]);
       expect(weekly.abrufe.house).toMatchObject({ grund: "zeitgrenze erreicht" });

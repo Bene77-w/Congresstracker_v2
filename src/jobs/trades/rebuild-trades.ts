@@ -99,12 +99,13 @@ export function rebuildTrades(
     const rising = firstRise(dates);
     const oldest = dates.reduce<string | undefined>((a, b) => (a === undefined || b < a ? b : a), undefined);
     const where = `${endpunkt} im Lauf ${run.laufId}`;
+    const weeklyFetch = protocol.art === "woechentlich";
     if (rising)
       log.report({
         schluessel: `meldedatum-steigt:${run.laufId}:${endpunkt}`,
         zeitpunkt: protocol.ende,
         titel: `Abruf von ${endpunkt} nicht nach Meldedatum sortiert`,
-        text: `Das Meldedatum stieg innerhalb des Abrufs von ${where} von ${rising.from} auf ${rising.to}. Der Abruf setzt voraus, dass FMP nach Meldedatum absteigend liefert; er hat die Zeitgrenze ${protocol.zeitgrenze} deshalb vielleicht nicht wirklich erreicht. Aus diesem Abruf gilt kein Trade als „nicht mehr geliefert“.`,
+        text: `Das Meldedatum stieg innerhalb des Abrufs von ${where} von ${rising.from} auf ${rising.to}. Abruf und Neubau setzen voraus, dass FMP nach Meldedatum absteigend liefert; ob der Abruf bis zur Zeitgrenze ${protocol.zeitgrenze} reicht, ist deshalb nicht belegt.${weeklyFetch ? " Aus diesem Wochenabruf gilt kein Trade als „nicht mehr geliefert“." : ""}`,
       });
     const endedEarly = protocol.vollstaendig && protocol.grund === "ende der daten";
     if (endedEarly)
@@ -112,9 +113,9 @@ export function rebuildTrades(
         schluessel: `abruf-frueh-beendet:${run.laufId}:${endpunkt}`,
         zeitpunkt: protocol.ende,
         titel: `Abruf von ${endpunkt} endete vor der Zeitgrenze`,
-        text: `FMP lieferte im Abruf von ${where} ab Seite ${Math.max(...pages.keys())} keine Trades mehr, bevor die Zeitgrenze ${protocol.zeitgrenze} erreicht war. Ältestes geliefertes Meldedatum ${oldest ?? "keines"}. Fehlen Trades bis einschließlich dieses Tages, gelten sie deshalb nicht als „nicht mehr geliefert“; der nächste vollständige Wochenabruf prüft sie wieder, soweit ihr Meldedatum in seinem Zeitraum liegt.`,
+        text: `FMP lieferte im Abruf von ${where} ab Seite ${Math.max(...pages.keys())} keine Trades mehr, bevor die Zeitgrenze ${protocol.zeitgrenze} erreicht war. ${oldest ? `Ältestes geliefertes Meldedatum ${oldest}; Trades, die FMP zwischen Zeitgrenze und diesem Tag gemeldet hat, fehlen eventuell bis zum nächsten vollständigen Abruf.` : "Keine gelieferte Zeile hatte ein lesbares Meldedatum."}${weeklyFetch ? ` ${oldest ? `Aus diesem Wochenabruf gelten nur Trades mit Meldedatum nach dem ${oldest} als „nicht mehr geliefert“.` : "Aus diesem Wochenabruf gilt kein Trade als „nicht mehr geliefert“."}` : ""}`,
       });
-    if (protocol.art === "woechentlich" && protocol.vollstaendig && !rising) {
+    if (weeklyFetch && protocol.vollstaendig && !rising) {
       // Ende der Daten deckt nur Meldedaten nach dem ältesten gelieferten ab: Auf der leeren Seite
       // können weitere Trades vom selben Tag gestanden haben.
       const from = endedEarly ? oldest && max(protocol.zeitgrenze, addDays(oldest, 1)) : protocol.zeitgrenze;
