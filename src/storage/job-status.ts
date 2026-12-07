@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Problem } from "../shared/api.ts";
+import type { SourceSelection } from "../shared/sources.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 
 /**
@@ -16,12 +17,16 @@ export interface JobRunEntry {
   art: JobKind;
   beginn: string;
   ende: string;
-  /** Je Trade-Endpunkt, ob der Abruf vollständig war. */
+  /** Aktive Quelle je Teil; fehlt in Einträgen vor der Auswahl der Quellen (siehe {@link sourcesOf}). */
+  quellen?: SourceSelection;
+  /** Je Kammer, ob der Abruf der Trade-Quelle vollständig war. */
   abrufe: Partial<Record<Chamber, { vollstaendig: boolean; zeitgrenze: string; grund: string }>>;
   /** Profil-Update des Wochenjobs: neu verarbeitete Quellstände, Fehler beim Holen der Quelle. */
   profile?: { quellstaende: number; fehler?: string };
   lesekopie: "neu gebaut" | "fehlgeschlagen";
   fehler?: string;
+  /** Gesetzt, wenn der Lauf vor dem ersten Abruf abbrach (ungültige Quelle, fehlender Zugang). */
+  abgebrochen?: string;
   /** Probleme dieses Laufs für die Seite „Meldungen“. */
   meldungen: Problem[];
 }
@@ -40,6 +45,17 @@ export interface ContainerRunEntry {
 }
 
 export type JobStatusEntry = JobRunEntry | ContainerRunEntry;
+
+/** Quellen der Läufe, bevor die Quelle je Teil wählbar wurde. */
+const SOURCES_BEFORE_SELECTION: SourceSelection = {
+  trades: "fmp",
+  kurse: "fmp",
+  sektor: "fmp",
+  kongress: "congress-legislators",
+};
+
+/** Quelle je Teil eines Laufs; ältere Einträge gelten als FMP bzw. congress-legislators. */
+export const sourcesOf = (entry: JobRunEntry): SourceSelection => entry.quellen ?? SOURCES_BEFORE_SELECTION;
 
 export function appendJobStatus(file: string, entry: JobStatusEntry): void {
   mkdirSync(dirname(file), { recursive: true });

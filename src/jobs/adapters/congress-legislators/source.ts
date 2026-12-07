@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
-import { COMMITTEES_FILE, MEMBERSHIP_FILE } from "../../shared/committees.ts";
-import { LEGISLATOR_FILES } from "../../shared/legislators.ts";
+import { COMMITTEES_FILE, MEMBERSHIP_FILE } from "../../../shared/committees.ts";
+import { LEGISLATOR_FILES } from "../../../shared/legislators.ts";
 
 /** Alle gelesenen Dateien; ein Commit, der eine davon ändert, ist ein Quellstand. */
 export const SOURCE_FILES = [...LEGISLATOR_FILES, COMMITTEES_FILE, MEMBERSHIP_FILE] as const;

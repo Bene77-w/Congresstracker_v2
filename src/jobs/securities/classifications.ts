@@ -9,10 +9,10 @@ import {
   SEC_PROFILE_FIELDS,
   secProfileRowSchema,
 } from "../../shared/fmp.ts";
-import type { FmpClient } from "../fmp/client.ts";
-import { acceptedRows, checkRow, createProblemLog } from "../fmp/entry-check.ts";
-import { type RawRecord, readRawRecords } from "../fmp/raw-data.ts";
-import { listRuns, type RunDir, rawFileOf } from "../fmp/runs.ts";
+import type { FmpClient } from "../adapters/fmp/client.ts";
+import { type RawRecord, readRawRecords } from "../adapters/fmp/raw-data.ts";
+import { listRuns, type RunDir, rawFileOf } from "../adapters/fmp/runs.ts";
+import { acceptedRows, checkRow, createProblemLog } from "../entry-check.ts";
 
 const PROFILE_KNOWN = new Set<string>(PROFILE_FIELDS);
 const SEC_PROFILE_KNOWN = new Set<string>(SEC_PROFILE_FIELDS);

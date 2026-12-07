@@ -7,4 +7,5 @@ Blockiert durch: 02, 03, 04
 
 - [ ] Servertest: letzter vollständiger Abruf nur aus Läufen der Trade-Quelle der Lesekopie; alte Job-Status-Einträge zählen als FMP.
 - [ ] Job-Test: Wochenjob nach Wechsel der Kongress- oder Sektor-Quelle fällig.
+- [ ] dependency-cruiser verhindert, dass der Kern einen Adapter importiert; Adapter nutzen nur `shared` und Hilfen des Kerns, keine anderen Adapter (aus 01 hierher verschoben, weil erst nach 02 bis 04 alle Teile sauber getrennt sind).
 - [ ] E2E: Statusleiste mit den Quellen je Teil; Hinweise nennen die Quelle.

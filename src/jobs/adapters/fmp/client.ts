@@ -1,4 +1,4 @@
-import type { Clock } from "../clock.ts";
+import type { Clock } from "../../clock.ts";
 import { appendRawRecord, type RawRecord } from "./raw-data.ts";
 import { type FmpResponse, type FmpTransport, fmpUrl } from "./transport.ts";
 

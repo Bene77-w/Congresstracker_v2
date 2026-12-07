@@ -2,9 +2,9 @@ import type { Member, Problem, Trade } from "../../shared/api.ts";
 import { addDays, isoDate, TRADES_SINCE, tradeRowSchema, type ValidTradeRow } from "../../shared/fmp.ts";
 import { CONGRESS_119_START } from "../../shared/legislators.ts";
 import { type Chamber, hash16, numberTrades, ptrId, TRADE_FIELDS } from "../../shared/trade-id.ts";
-import { checkRow, createProblemLog, parseRows } from "../fmp/entry-check.ts";
-import { readRawRecords } from "../fmp/raw-data.ts";
-import { rawFileOf, readProtocols } from "../fmp/runs.ts";
+import { readRawRecords } from "../adapters/fmp/raw-data.ts";
+import { rawFileOf, readProtocols } from "../adapters/fmp/runs.ts";
+import { checkRow, createProblemLog, parseRows } from "../entry-check.ts";
 
 /**
  * Berechnet Trade-Bestand und Probleme allein aus den Rohdaten: je Lauf und Kammer die Seiten des

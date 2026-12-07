@@ -1,6 +1,6 @@
 // Lesen von `committees-current.yaml` und `committee-membership-current.yaml` eines Quellstands.
 import { CORE_SCHEMA, load } from "js-yaml";
-import type { Problem } from "../../shared/api.ts";
+import type { Problem } from "../../../shared/api.ts";
 import {
   COMMITTEES_FILE,
   type CommitteeValue,
@@ -10,8 +10,8 @@ import {
   roleOf,
   type Seat,
   seatSchema,
-} from "../../shared/committees.ts";
-import { hash16 } from "../../shared/trade-id.ts";
+} from "../../../shared/committees.ts";
+import { hash16 } from "../../../shared/trade-id.ts";
 import type { SourceState } from "./source.ts";
 
 type Report = (p: Problem) => void;

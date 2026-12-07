@@ -5,8 +5,18 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dump } from "js-yaml";
+import type { FmpResponse, FmpTransport } from "./adapters/fmp/transport.ts";
+import { createSourceRegistry } from "./adapters/index.ts";
 import type { Clock } from "./clock.ts";
-import type { FmpResponse, FmpTransport } from "./fmp/transport.ts";
+import type { JobContext } from "./jobs.ts";
+
+/** Job-Kontext mit erfundenem FMP-Transport und dem Remote eines Test-Repos von congress-legislators. */
+export type FmpTestContext = Omit<JobContext, "quellen"> & { transport: FmpTransport; legislators: string };
+
+/** Job-Kontext mit den Quellen des Betriebs: FMP über `transport`, congress-legislators aus `legislators`. */
+export function withSources({ transport, legislators, ...context }: FmpTestContext): JobContext {
+  return { ...context, quellen: createSourceRegistry({ fmp: () => transport, legislators }) };
+}
 
 /** Eine erfundene Seite: Zeilen (JSON-Array) oder eine rohe Antwort, etwa ein Fehler. */
 export type FakePage = Record<string, unknown>[] | FmpResponse;

@@ -6,14 +6,18 @@ import { describe, expect, test } from "vitest";
 import type { ProfileFile } from "../../shared/legislators.ts";
 import { dataLayout } from "../../shared/paths.ts";
 import { createReadCopySource } from "../../storage/read-copy.ts";
-import { runWeeklyJob } from "../jobs.ts";
+import * as jobs from "../jobs.ts";
 import {
   createFakeFmp,
   createLegislatorsRepo,
   createTestClock,
+  type FmpTestContext,
   fakeLegislator,
   fakeTrade,
+  withSources,
 } from "../testing.ts";
+
+const runWeeklyJob = (context: FmpTestContext) => jobs.runWeeklyJob(withSources(context));
 
 const newRoot = () => mkdtempSync(join(tmpdir(), "ct-profile-"));
 const OLD = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/house/alt.pdf" });

@@ -24,8 +24,17 @@ import {
   unknownLegislatorFields,
 } from "../../shared/legislators.ts";
 import { hash16 } from "../../shared/trade-id.ts";
-import { formatProblem, readCommittees, readMembership } from "./committees.ts";
-import { type SourceEntry, type SourceRepo, type SourceState, splitYamlList } from "./source.ts";
+import {
+  formatProblem,
+  readCommittees,
+  readMembership,
+} from "../adapters/congress-legislators/committees.ts";
+import {
+  type SourceEntry,
+  type SourceRepo,
+  type SourceState,
+  splitYamlList,
+} from "../adapters/congress-legislators/source.ts";
 
 /** Ab so vielen Tagen ohne neuen Quellstand entsteht eine Meldung. */
 export const SOURCE_STALE_DAYS = 90;

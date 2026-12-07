@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { runScheduledJobs } from "../src/jobs/jobs.ts";
-import { createTestClock } from "../src/jobs/testing.ts";
+import { createTestClock, withSources } from "../src/jobs/testing.ts";
 import { createApp } from "../src/server/app.ts";
 import { readConfig } from "../src/shared/config.ts";
 import { dataLayout } from "../src/shared/paths.ts";
@@ -19,12 +19,14 @@ if (!existsSync(dataLayout(dataRoot).readCopy)) {
   const { profiles } = dataLayout(dataRoot);
   mkdirSync(profiles, { recursive: true });
   writeFileSync(join(profiles, "korrekturen.json"), JSON.stringify(testCorrections));
-  await runScheduledJobs({
-    dataRoot,
-    transport: testFmp(Number(process.env.E2E_MENGE ?? 0)),
-    clock: createTestClock("2026-12-04T06:00:00Z"),
-    legislators: testLegislators(),
-  });
+  await runScheduledJobs(
+    withSources({
+      dataRoot,
+      transport: testFmp(Number(process.env.E2E_MENGE ?? 0)),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+      legislators: testLegislators(),
+    }),
+  );
 }
 
 const config = readConfig({

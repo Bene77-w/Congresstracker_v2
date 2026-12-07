@@ -264,3 +264,18 @@ Branch `fix/sortierung-meldedatum`, Ausgangscommit `9b3cb12`.
 - **Geprüfte Alt-Rohdaten:** Auf `agentbox` liegen nur die vier in #54 geprüften Läufe vom 2026-12-05/06; kein angenommener Abruf ohne Prüfung bleibt übrig.
 - **Zeitgrenze:** Weil die Zeilen geprüft absteigend sind, ist das letzte gültige Meldedatum das älteste; die Zeitgrenze gilt als erreicht, wenn es vor ihr liegt (gleichwertig zur bisherigen Prüfung jeder Zeile der Seite).
 - **Bewusst nicht:** bis Seite 100 weiterlesen oder täglich alle Seiten lesen (rund 0,5 GB pro Jahr mehr im Daten-Repo, und auch 100 Seiten reichen nicht dauerhaft). Die Endpunkte bieten keinen Datumsfilter.
+
+## Austauschbare Datenquellen (#49)
+
+Umsetzung der [Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/49) mit Skill `implement` nach den Tickets unter `.scratch/quellen-adapter/`. Branch `exp/quellen-adapter-tickets`, Ausgangscommit `cf95324`.
+
+### 01 Quellen-Verzeichnis und Auswahl je Teil
+
+- **Seam:** Der Job-Kontext trägt `quellen` (Quellen-Verzeichnis: Adapter-Definitionen und Standard je Teil) und `auswahl` (Wert je Teil aus `CT_QUELLE_*`); `transport` und `legislators` stecken jetzt in den Definitionen von FMP und congress-legislators. Tests bauen den Kontext mit `withSources` (FMP über erfundenen Transport, congress-legislators aus einem Test-Repo).
+- **Standard je Teil steht im Verzeichnis**, nicht im Kern: `createSourceRegistry` (Zusammenbau der Quellen des Betriebs) legt `fmp` für Trades, Kurse und Sektor und `congress-legislators` für Kongress fest. Ein leerer Wert gilt wie kein Wert, weil die Einstellungsdatei die Variablen leer anlegt.
+- **Ungültige Auswahl** ergibt je Teil die Meldung `quelle-ungueltig:<Lauf>:<Teil>` (je Lauf, damit eine dauerhaft falsche Einstellung sichtbar bleibt) und einen Job-Status-Eintrag mit `abgebrochen`, `lesekopie: "fehlgeschlagen"` und ohne Abrufe; der Container endet mit 1, das Dashboard bleibt beim bisherigen Image und der bisherigen Lesekopie. Der Wochenjob entfällt dann. Daten-Repo wird weder geholt noch gepusht.
+- **Zugänge:** Eine Definition nennt ihre Zugänge (`zugaenge`, FMP: Key) und initialisiert sie erst in `open`, das nur für gewählte Quellen läuft. Scheitert `open` (etwa fehlender `CT_FMP_KEY_FILE`), bricht der Lauf wie bei ungültiger Auswahl ab, mit Meldung `quelle-zugang:<Lauf>`, statt dass der Container vor dem ersten Eintrag abstürzt.
+- **Betrieb:** Die Einstellungsdatei legt `CT_QUELLE_*` leer an (neue Installationen); `joblauf.sh` reicht sie per `--env` durch und bindet den FMP-Key nur ein, wenn die Datei existiert; das Installationsskript verlangt den Key nur, wenn ein Teil FMP nutzt.
+- **Job-Status** trägt `quellen` je Lauf; Einträge davor gelten über `sourcesOf` als FMP bzw. congress-legislators.
+- **Rohdaten je Quelle:** `dataLayout(root).raw(<quelle>)` statt `fmpRaw`; FMP bleibt unter `rohdaten/fmp/`.
+- **Zwischenstand:** Die Schnittstellen der Teile sind in 01 eine Hülle um den bisherigen Code; die Grenze in dependency-cruiser folgt mit 05 (Ticket angepasst).

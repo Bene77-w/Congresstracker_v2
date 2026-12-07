@@ -12,10 +12,10 @@ import {
 import { INDEX_SYMBOL, type PricePoint } from "../../shared/prices.ts";
 import { type SymbolChange, symbolChanges } from "../../shared/symbol-changes.ts";
 import type { PriceData } from "../../storage/read-copy.ts";
-import type { FmpClient } from "../fmp/client.ts";
-import { acceptedRows, checkRow, createProblemLog, parseRows } from "../fmp/entry-check.ts";
-import { type RawRecord, readRawRecords } from "../fmp/raw-data.ts";
-import { listRuns, type RunDir, rawFileOf } from "../fmp/runs.ts";
+import type { FmpClient } from "../adapters/fmp/client.ts";
+import { type RawRecord, readRawRecords } from "../adapters/fmp/raw-data.ts";
+import { listRuns, type RunDir, rawFileOf } from "../adapters/fmp/runs.ts";
+import { acceptedRows, checkRow, createProblemLog, parseRows } from "../entry-check.ts";
 
 /** Erstes Nachladen ab hier; ein Abruf ab diesem Tag ist ein Vollabruf. */
 const PRICES_SINCE = TRADES_SINCE;

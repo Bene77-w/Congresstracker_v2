@@ -1,0 +1,167 @@
+// Quellen-Verzeichnis (Glossar: Quelle, Teil, Adapter): Adapter tragen sich mit Name, Anzeigename,
+// bedienten Teilen und Zugängen ein; der Job wählt je Teil eine Quelle und öffnet nur die gewählten.
+// Der Kern kennt keine Quelle beim Namen, er nutzt nur die Schnittstellen der Teile.
+import type { Member, Problem, Trade } from "../shared/api.ts";
+import type { ClassificationChange } from "../shared/classification.ts";
+import { PART_LABELS, PARTS, type Part, type SourceSelection } from "../shared/sources.ts";
+import type { Chamber } from "../shared/trade-id.ts";
+import type { JobKind } from "../storage/job-status.ts";
+import type { Clock } from "./clock.ts";
+import type { ProfileUpdateResult } from "./profiles/update-profiles.ts";
+
+/** Was ein Adapter beim Öffnen bekommt: die Datenwurzel (Rohdaten je Quelle) und die Uhr. */
+export interface SourceContext {
+  dataRoot: string;
+  clock: Clock;
+}
+
+/** Ergebnis des Abrufs einer Kammer; Rohdaten und Protokoll legt der Adapter selbst ab. */
+export interface TradeFetchResult {
+  /** Name des Abrufs in Meldungen und Meldungsschlüsseln, bei FMP der Endpunkt. */
+  name: string;
+  vollstaendig: boolean;
+  zeitgrenze: string;
+  grund: string;
+  ende: string;
+  /** Erklärung für die Meldung „Abruf unvollständig“; nur bei unvollständigem Abruf. */
+  text: string;
+}
+
+/** Teil Trades. */
+export interface TradesPort {
+  fetch(request: {
+    laufId: string;
+    art: JobKind;
+    chamber: Chamber;
+    cutoff: string;
+  }): Promise<TradeFetchResult>;
+  /** Alle bisherigen Abrufe dieser Quelle in Laufreihenfolge, für den Erstabruf. */
+  fetches(): { chamber: Chamber; vollstaendig: boolean; zeitgrenze: string }[];
+  rebuild(members: readonly Member[]): { trades: Trade[]; problems: Problem[] };
+}
+
+/** Kurse und Tickerwechsel einer Quelle, aus ihren Rohdaten abgespielt. */
+export interface PriceBook {
+  symbols(trades: readonly { symbol?: string | null; transactionDate?: string | null }[]): string[];
+  fetch(laufId: string, trades: readonly Trade[]): Promise<void>;
+  result(): {
+    series: ReadonlyMap<string, readonly { date: string; close: number }[]>;
+    changes: readonly { alt: string; neu: string; datum: string }[];
+    problems: Problem[];
+  };
+}
+
+/** Teil Kurse. */
+export interface PricesPort {
+  replay(): PriceBook;
+}
+
+/** Teil Sektor. */
+export interface SectorPort {
+  replay(): {
+    fetch(laufId: string, symbols: readonly string[]): Promise<void>;
+    result(): {
+      history: ReadonlyMap<string, readonly ClassificationChange[]>;
+      problems: Problem[];
+    };
+  };
+}
+
+/** Teil Kongress. */
+export interface CongressPort {
+  update(profilesDir: string, run: { now: Date; laufId: string }): ProfileUpdateResult;
+}
+
+/** Ein geöffneter Adapter: je bedientem Teil seine Schnittstelle. */
+export interface SourceAdapter {
+  trades?: TradesPort;
+  kurse?: PricesPort;
+  sektor?: SectorPort;
+  kongress?: CongressPort;
+}
+
+/** Eintrag im Quellen-Verzeichnis. */
+export interface SourceDefinition {
+  /** Wert der Einstellung, etwa `fmp`; zugleich Verzeichnis der Rohdaten. */
+  name: string;
+  /** Anzeigename in Statusleiste und Meldungen, etwa „FMP“. */
+  label: string;
+  parts: readonly Part[];
+  /** Zugänge, die `open` initialisiert (etwa der FMP-Key); für die Meldung, wenn einer fehlt. */
+  zugaenge: readonly string[];
+  /** Initialisiert die Zugänge; wird nur für gewählte Quellen aufgerufen. */
+  open(context: SourceContext): SourceAdapter;
+}
+
+export interface SourceRegistry {
+  quellen: readonly SourceDefinition[];
+  /** Quelle je Teil ohne Einstellung: die heutigen Quellen. */
+  standard: SourceSelection;
+}
+
+type Ports = Required<SourceAdapter>;
+
+/** Geöffnete Quellen eines Laufs: je Teil die Schnittstelle der aktiven Quelle. */
+export type OpenedSources = Ports & {
+  auswahl: SourceSelection;
+  /** Anzeigename je Teil. */
+  labels: Record<Part, string>;
+};
+
+/**
+ * Prüft die Auswahl je Teil; ohne Wert gilt der Standard. Eine unbekannte Quelle oder eine, die den
+ * Teil nicht bedient, ergibt eine Meldung mit Teil und Wert.
+ */
+export function selectSources(
+  registry: SourceRegistry,
+  wanted: { [P in Part]?: string | undefined },
+  { laufId, zeitpunkt }: { laufId: string; zeitpunkt: string },
+): { auswahl: SourceSelection; problems: Problem[] } {
+  const auswahl = { ...registry.standard };
+  const problems: Problem[] = [];
+  for (const part of PARTS) {
+    const value = wanted[part]?.trim();
+    if (!value) continue;
+    auswahl[part] = value;
+    const source = registry.quellen.find((q) => q.name === value);
+    if (source?.parts.includes(part)) continue;
+    const candidates = registry.quellen.filter((q) => q.parts.includes(part)).map((q) => q.name);
+    problems.push({
+      schluessel: `quelle-ungueltig:${laufId}:${part}`,
+      zeitpunkt,
+      titel: `Ungültige Quelle für ${PART_LABELS[part]}: „${value}“`,
+      text: `${source ? `Die Quelle „${value}“ bedient den Teil ${PART_LABELS[part]} nicht.` : `„${value}“ ist keine bekannte Quelle.`} Möglich für ${PART_LABELS[part]}: ${candidates.join(", ")}.\n\nDer Job hat vor dem ersten Abruf abgebrochen und nichts geändert; die bisherige Lesekopie bleibt. Einstellung CT_QUELLE_${part.toUpperCase()} prüfen. Lauf ${laufId}.`,
+    });
+  }
+  return { auswahl, problems };
+}
+
+/** Öffnet die gewählten Quellen, jede einmal, auch wenn sie mehrere Teile bedient. */
+export function openSources(
+  registry: SourceRegistry,
+  auswahl: SourceSelection,
+  context: SourceContext,
+): OpenedSources {
+  const opened = new Map<string, SourceAdapter>();
+  const labels = {} as Record<Part, string>;
+  const ports = {} as Record<Part, unknown>;
+  for (const part of PARTS) {
+    const source = registry.quellen.find((q) => q.name === auswahl[part]);
+    if (!source) throw new Error(`Unbekannte Quelle ${auswahl[part]}`);
+    let adapter = opened.get(source.name);
+    if (!adapter) {
+      try {
+        adapter = source.open(context);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Zugang zu ${source.label} fehlt (${source.zugaenge.join(", ")}): ${message}`);
+      }
+      opened.set(source.name, adapter);
+    }
+    const port = adapter[part as keyof SourceAdapter];
+    if (!port) throw new Error(`Der Adapter ${source.name} liefert keine Schnittstelle für ${part}`);
+    ports[part] = port;
+    labels[part] = source.label;
+  }
+  return { ...(ports as Ports), auswahl, labels };
+}
