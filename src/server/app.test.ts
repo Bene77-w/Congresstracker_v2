@@ -23,7 +23,7 @@ import { appendJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
 import { type AppOptions, createApp } from "./app.ts";
 
-const NO_PRICES = { series: new Map(), changes: new Map() };
+const NO_PRICES = { series: new Map(), changes: [] };
 
 let webRoot: string;
 
@@ -590,6 +590,14 @@ describe("Trade- und Wertpapier-Seite", () => {
     symbol: "NEWCO",
     transactionDate: "2026-07-01",
   };
+  /** OLDCO nach dem Tickerwechsel neu vergeben: ein anderes Wertpapier, ohne Profil. */
+  const reused = {
+    ...stock,
+    ptrId: "p4",
+    tradeId: "e".repeat(16),
+    bioguide: null,
+    transactionDate: "2026-08-03",
+  };
   const classification = (sector: string) => ({
     sector,
     industry: "Erfundene Industrie",
@@ -609,6 +617,8 @@ describe("Trade- und Wertpapier-Seite", () => {
   ];
   /** Verlauf unter dem alten Symbol, abgerufen vor dem Tickerwechsel OLDCO → NEWCO. */
   const oldHistory = [{ seit: "2025-06-01T06:10:00.000Z", wert: classification("Energy") }];
+  /** Verlauf des neuen Inhabers von OLDCO, abgerufen nach dem Tickerwechsel am 2026-06-01. */
+  const reusedHistory = [{ seit: "2026-07-06T06:10:00.000Z", wert: classification("Health Care") }];
   const points = (closes: number[]) => closes.map((close, i) => ({ date: `2026-0${i + 1}-02`, close }));
   let dataRoot: string;
   beforeAll(() => {
@@ -626,17 +636,25 @@ describe("Trade- und Wertpapier-Seite", () => {
       ],
       committees: [],
       memberships: [],
-      trades: [stock, bond, other, renamed] as Trade[],
+      trades: [stock, bond, other, renamed, reused] as Trade[],
       problems: [],
       prices: {
         series: new Map([
           ["NEWCO", points([100, 110, 120, 150])],
+          // Kurse des neuen Inhabers von OLDCO.
+          [
+            "OLDCO",
+            [
+              { date: "2026-08-03", close: 20 },
+              { date: "2026-08-04", close: 30 },
+            ],
+          ],
           ["^GSPC", points([50, 50, 55, 60])],
         ]),
-        changes: new Map([["OLDCO", "NEWCO"]]),
+        changes: [{ alt: "OLDCO", neu: "NEWCO", datum: "2026-06-01" }],
       },
       classifications: new Map([
-        ["OLDCO", oldHistory],
+        ["OLDCO", [...oldHistory, ...reusedHistory]],
         ["NEWCO", history],
       ]),
     });
@@ -652,7 +670,7 @@ describe("Trade- und Wertpapier-Seite", () => {
     expect((await detail(stock.tradeId)).classification?.sector).toBe("Energy");
     expect((await detail(renamed.tradeId)).classification?.sector).toBe("Industrials");
     expect(noPriceReason).toBeNull();
-    expect(prices?.symbol).toBe("NEWCO"); // Tickerwechsel
+    expect(prices?.symbol).toBe("NEWCO"); // Tickerwechsel nach dem Handelsdatum
     expect(prices?.stock).toHaveLength(4);
     // Start 2026-01-02; 30 Tage → 2026-02-01, letzter Kurs davor 2026-01-02; 90 Tage → 2026-04-02.
     expect(prices?.returns?.horizons.map((h) => h.span && [h.span.endDate, h.span.stock])).toEqual([
@@ -666,6 +684,14 @@ describe("Trade- und Wertpapier-Seite", () => {
       index: expect.closeTo(0.2),
       difference: expect.closeTo(0.3),
     });
+  });
+
+  test("ein Trade am oder nach dem Tickerwechsel behält sein Symbol", async () => {
+    const { prices, classification } = await detail(reused.tradeId);
+    expect(prices?.symbol).toBe("OLDCO");
+    expect(prices?.stock.map((p) => p.date)).toEqual(["2026-08-03", "2026-08-04"]);
+    expect(prices?.returns?.untilLatest).toMatchObject({ endDate: "2026-08-04", stock: 0.5 });
+    expect(classification?.sector).toBe("Health Care");
   });
 
   test("ohne Symbol oder bei Anleihen gibt es einen Hinweis statt Kursen, unbekannte Trades sind 404", async () => {
@@ -708,14 +734,20 @@ describe("Trade- und Wertpapier-Seite", () => {
   test("Wertpapier-Seite: Klassifikationsverlauf, Kurse und alle Trades, auch unter dem alten Symbol", async () => {
     const security = async (symbol: string) =>
       (await (await app(dataRoot).request(`/api/wertpapiere/${symbol}`)).json()) as SecurityDetail;
-    for (const symbol of ["OLDCO", "NEWCO"]) {
-      const found = await security(symbol);
-      expect(found.fetchedSymbol).toBe("NEWCO");
-      expect(found.classification).toEqual([...oldHistory, ...history]); // Verlauf vor und nach dem Tickerwechsel
-      expect(found.trades.map((t) => t.tradeId).sort()).toEqual([stock.tradeId, renamed.tradeId]);
-      expect(found.stock).toHaveLength(4);
-      expect(found.index).toHaveLength(4);
-    }
+    const renamedSecurity = await security("NEWCO");
+    expect(renamedSecurity.fetchedSymbol).toBe("NEWCO");
+    // Verlauf vor und nach dem Tickerwechsel, vom alten Symbol nur die Stände davor.
+    expect(renamedSecurity.classification).toEqual([...oldHistory, ...history]);
+    expect(renamedSecurity.trades.map((t) => t.tradeId).sort()).toEqual([stock.tradeId, renamed.tradeId]);
+    expect(renamedSecurity.stock).toHaveLength(4);
+    expect(renamedSecurity.index).toHaveLength(4);
+    // Ein Link mit dem alten Symbol führt zum Wertpapier seines jüngsten Trades, hier zum neuen Inhaber.
+    expect(await security("OLDCO")).toMatchObject({
+      symbol: "OLDCO",
+      fetchedSymbol: "OLDCO",
+      classification: reusedHistory,
+      trades: [reused],
+    });
     expect(await security("ACME")).toMatchObject({ classification: [], stock: [], trades: [other] });
     expect((await app(dataRoot).request("/api/wertpapiere/GIBTSNICHT")).status).toBe(404);
   });

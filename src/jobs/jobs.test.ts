@@ -18,6 +18,7 @@ import {
   createLegislatorsRepo,
   createTestClock,
   type FakeDeliveries,
+  type FakePage,
   fakeLegislator,
   fakePriceRows,
   fakeProfileRow,
@@ -832,7 +833,7 @@ describe("Kurse", () => {
     Object.fromEntries(
       readCopyIn(root)
         .prices(symbol)
-        .points.map((p) => [p.date, p.close]),
+        .map((p) => [p.date, p.close]),
     );
   /** Kurse je Symbol bis `to`; `close` bestimmt den Schlusskurs je Tag. */
   const pricesUntil =
@@ -850,7 +851,7 @@ describe("Kurse", () => {
 
     expect(priceCalls(first).sort()).toEqual(["ACME ab 2025-01-01", "^GSPC ab 2025-01-01"]);
     expect(closes(root, "ACME")).toMatchObject({ "2025-01-02": 100, "2026-12-03": 100 });
-    expect(readCopyIn(root).prices("^GSPC").points.at(-1)).toEqual({ date: "2026-12-03", close: 100 });
+    expect(readCopyIn(root).prices("^GSPC").at(-1)).toEqual({ date: "2026-12-03", close: 100 });
 
     clock.set("2026-12-07T06:00:00Z");
     const next = createFakeFmp({
@@ -919,27 +920,182 @@ describe("Kurse", () => {
     expect(closes(root, "ACME")).toMatchObject({ "2025-01-02": 50, "2026-12-04": 50 });
   });
 
-  test("ein altes Symbol bekommt nach einem Tickerwechsel die Kurse des neuen", async () => {
+  test("Tickerwechsel gelten nur vor ihrem Datum, über Ketten; die Liste kommt einmal mit limit", async () => {
     const root = newRoot();
-    const old = fakeTrade({ symbol: "OLDCO" });
-    const fmp = createFakeFmp({
-      "house-latest": [[old, OLD]],
-      "senate-latest": [[OLD_SENATE]],
-      "symbol-change": [
-        [{ date: "2026-06-01", companyName: "Newco Inc", oldSymbol: "OLDCO", newSymbol: "NEWCO" }],
-      ],
-      [PRICES]: pricesUntil("2026-12-03", (symbol) => (symbol === "NEWCO" ? 42 : 1)),
-    });
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    // OLDCO → MIDCO → NEWCO; OLDCO wird nach dem ersten Wechsel neu vergeben.
+    const changes = [
+      { date: "2026-06-01", companyName: "Newco Inc", oldSymbol: "MIDCO", newSymbol: "NEWCO" },
+      { date: "2026-03-02", companyName: "Midco Inc", oldSymbol: "OLDCO", newSymbol: "MIDCO" },
+    ];
+    const deliver = (symbolChange: (params: Readonly<Record<string, string>>) => FakePage) =>
+      createFakeFmp({
+        "house-latest": [
+          [
+            fakeTrade({ symbol: "OLDCO", transactionDate: "2026-03-01" }), // vor dem Wechsel
+            fakeTrade({ symbol: "OLDCO", transactionDate: "2026-03-02" }), // am Wechsel: neuer Inhaber
+            fakeTrade({ symbol: "MIDCO", transactionDate: "2026-05-29" }),
+            OLD,
+          ],
+        ],
+        "senate-latest": [[OLD_SENATE]],
+        "symbol-change": symbolChange,
+        [PRICES]: pricesUntil("2026-12-03", (symbol) => (symbol === "NEWCO" ? 42 : 1)),
+      });
+    const symbolChangeCalls = (fmp: { calls: string[] }) =>
+      fmp.calls.filter((c) => c.startsWith("symbol-change?"));
+
+    // Der erste Abruf mit limit scheitert: Der nächste Lauf versucht es wieder mit limit.
+    const failed = deliver(() => ({ status: 500, body: "Internal Server Error" }));
+    await runDailyJob({ dataRoot: root, legislators, transport: failed, clock });
+    // Derselbe Lauf holt danach wie üblich ohne Parameter (hier scheitert auch das).
+    expect(new Set(symbolChangeCalls(failed))).toEqual(
+      new Set(["symbol-change?limit=2000", "symbol-change?"]),
+    );
+
+    clock.set("2026-12-05T06:00:00Z");
+    const first = deliver(() => changes);
+    await runDailyJob({ dataRoot: root, legislators, transport: first, clock });
+    expect(symbolChangeCalls(first)).toEqual(["symbol-change?limit=2000"]);
+    expect(priceCalls(first).sort()).toEqual([
+      "NEWCO ab 2025-01-01",
+      "OLDCO ab 2026-11-26",
+      "^GSPC ab 2026-11-26",
+    ]);
+
+    const readCopy = readCopyIn(root);
+    expect(readCopy.resolveSymbol("OLDCO", "2026-03-01")).toBe("NEWCO");
+    expect(readCopy.resolveSymbol("OLDCO", "2026-03-02")).toBe("OLDCO");
+    expect(readCopy.resolveSymbol("MIDCO", "2026-05-29")).toBe("NEWCO");
+    expect(closes(root, "NEWCO")["2026-12-03"]).toBe(42);
+
+    clock.set("2026-12-06T06:00:00Z");
+    const next = deliver(() => []);
+    await runDailyJob({ dataRoot: root, legislators, transport: next, clock });
+    expect(symbolChangeCalls(next)).toEqual(["symbol-change?"]);
+    // Die Wechsel aus früheren Läufen gelten weiter; das in Lauf 1 abgerufene MIDCO bleibt bei NEWCO.
+    expect(priceCalls(next).sort()).toEqual([
+      "NEWCO ab 2026-11-26",
+      "OLDCO ab 2026-11-26",
+      "^GSPC ab 2026-11-26",
+    ]);
+  });
+
+  test("nach einem Inhaberwechsel lädt der Tagesjob das alte Symbol ganz neu, ohne Kurse fallen die alten weg", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-05-28T06:00:00Z");
+    const before = [
+      fakeTrade({ symbol: "FREI", transactionDate: "2026-05-04" }),
+      fakeTrade({ symbol: "WIEDER", transactionDate: "2026-05-04" }),
+    ];
     await runDailyJob({
       dataRoot: root,
       legislators,
-      transport: fmp,
+      transport: createFakeFmp({
+        "house-latest": [[...before, OLD]],
+        "senate-latest": [[OLD_SENATE]],
+        [PRICES]: pricesUntil("2026-05-27", () => 7),
+      }),
+      clock,
+    });
+    expect(closes(root, "WIEDER")["2026-05-27"]).toBe(7);
+
+    // FREI wird zu FREI2 und bleibt frei, WIEDER wird zu WIEDER2 und am 2026-06-03 neu vergeben.
+    // Mitglieder melden beide alten Symbole nach dem Wechsel weiter.
+    const afterChange = (prices: (params: Readonly<Record<string, string>>) => FakePage) =>
+      createFakeFmp({
+        "house-latest": [
+          [
+            ...before,
+            fakeTrade({ symbol: "FREI", transactionDate: "2026-06-05" }),
+            fakeTrade({ symbol: "WIEDER", transactionDate: "2026-06-05" }),
+            OLD,
+          ],
+        ],
+        "senate-latest": [[OLD_SENATE]],
+        "symbol-change": [
+          [
+            { date: "2026-06-01", companyName: "Frei Inc", oldSymbol: "FREI", newSymbol: "FREI2" },
+            { date: "2026-06-01", companyName: "Wieder Inc", oldSymbol: "WIEDER", newSymbol: "WIEDER2" },
+          ],
+        ],
+        [PRICES]: prices,
+      });
+
+    // Scheitert das Neuladen (Fehler, unerwartetes Format), bleibt alles; der nächste Lauf lädt neu.
+    clock.set("2026-06-09T06:00:00Z");
+    const failed = afterChange((params) =>
+      params.symbol === "FREI"
+        ? { status: 500, body: "Internal Server Error" }
+        : params.symbol === "WIEDER"
+          ? { status: 200, body: "{}" }
+          : pricesUntil("2026-06-08")(params),
+    );
+    await runDailyJob({ dataRoot: root, legislators, transport: failed, clock });
+    expect(priceCalls(failed)).toEqual(
+      expect.arrayContaining(["FREI ab 2025-01-01", "WIEDER ab 2025-01-01"]),
+    );
+    expect(closes(root, "FREI")["2026-05-27"]).toBe(7);
+    expect(closes(root, "WIEDER")["2026-05-27"]).toBe(7);
+
+    clock.set("2026-06-10T06:00:00Z");
+    const after = afterChange((params) =>
+      params.symbol === "FREI"
+        ? []
+        : params.symbol === "WIEDER"
+          ? fakePriceRows("WIEDER", "2026-06-03", "2026-06-09", () => 20)
+          : pricesUntil("2026-06-09")(params),
+    );
+    await runDailyJob({ dataRoot: root, legislators, transport: after, clock });
+
+    expect(priceCalls(after)).toEqual(expect.arrayContaining(["FREI ab 2025-01-01", "WIEDER ab 2025-01-01"]));
+    expect(closes(root, "FREI")).toEqual({});
+    expect(new Set(Object.values(closes(root, "WIEDER")))).toEqual(new Set([20]));
+
+    // Nach dem Vollabruf schreibt der Tagesjob wieder fort.
+    clock.set("2026-06-11T06:00:00Z");
+    const next = afterChange(pricesUntil("2026-06-10", () => 20));
+    await runDailyJob({ dataRoot: root, legislators, transport: next, clock });
+    expect(priceCalls(next)).toContain("WIEDER ab 2026-06-02");
+
+    // Ein späterer leerer Vollabruf des neuen Inhabers ersetzt nichts (Regel aus #30).
+    clock.set("2026-06-12T06:00:00Z");
+    const deviating = afterChange((params) =>
+      params.symbol === "WIEDER"
+        ? params.from === "2025-01-01"
+          ? []
+          : fakePriceRows("WIEDER", String(params.from), "2026-06-11", () => 99)
+        : pricesUntil("2026-06-11")(params),
+    );
+    await runDailyJob({ dataRoot: root, legislators, transport: deviating, clock });
+    expect(priceCalls(deviating)).toContain("WIEDER ab 2025-01-01");
+    const daily = { frei: closes(root, "FREI"), wieder: closes(root, "WIEDER") };
+    expect(daily.wieder["2026-06-10"]).toBe(20);
+
+    // Der Neubau aus den Rohdaten (Wochenjob ruft keine Kurse ab) ergibt dieselben Reihen.
+    clock.set("2026-06-14T06:00:00Z");
+    await runWeeklyJob({ dataRoot: root, legislators, transport: afterChange(() => []), clock });
+    expect({ frei: closes(root, "FREI"), wieder: closes(root, "WIEDER") }).toEqual(daily);
+  });
+
+  test("fehlt einem Tickerwechsel das Datum, gilt er nicht und erscheint auf „Meldungen“", async () => {
+    const root = newRoot();
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        ...trades,
+        "symbol-change": [[{ companyName: "Newco Inc", oldSymbol: "ACME", newSymbol: "NEWCO" }]],
+        [PRICES]: pricesUntil("2026-12-03"),
+      }),
       clock: createTestClock("2026-12-04T06:00:00Z"),
     });
-
-    expect(priceCalls(fmp).sort()).toEqual(["NEWCO ab 2025-01-01", "^GSPC ab 2025-01-01"]);
-    expect(readCopyIn(root).prices("OLDCO").symbol).toBe("NEWCO");
-    expect(closes(root, "OLDCO")["2026-12-03"]).toBe(42);
+    expect(readCopyIn(root).resolveSymbol("ACME", "2026-11-02")).toBe("ACME");
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => p.schluessel),
+    ).toContainEqual(expect.stringMatching(/^fehlerhafte-zeile:symbol-change:/));
   });
 
   test("ein delistetes Wertpapier behält seine Kurse, ohne Meldung", async () => {
@@ -960,7 +1116,7 @@ describe("Kurse", () => {
     const entry = await runDailyJob({ dataRoot: root, legislators, transport: next, clock });
 
     expect(priceCalls(next).sort()).toEqual(["ACME ab 2026-06-23", "^GSPC ab 2026-11-26"]);
-    expect(readCopyIn(root).prices("ACME").points.at(-1)).toEqual({ date: "2026-06-30", close: 100 });
+    expect(readCopyIn(root).prices("ACME").at(-1)).toEqual({ date: "2026-06-30", close: 100 });
     expect(entry.meldungen).toEqual([]);
   });
 
@@ -1019,7 +1175,9 @@ describe("Kurse", () => {
 
 describe("Klassifikation", () => {
   const trades = {
-    "house-latest": [[fakeTrade({ symbol: "ACME" }), fakeTrade({ symbol: "OLDCO" }), OLD]],
+    "house-latest": [
+      [fakeTrade({ symbol: "ACME" }), fakeTrade({ symbol: "OLDCO", transactionDate: "2026-05-04" }), OLD],
+    ],
     "senate-latest": [[OLD_SENATE]],
     "symbol-change": [
       [{ date: "2026-06-01", companyName: "Newco Inc", oldSymbol: "OLDCO", newSymbol: "NEWCO" }],
@@ -1063,7 +1221,7 @@ describe("Klassifikation", () => {
     await weeklyRun(root, "2026-12-06T06:00:00Z", fmp);
     expect(fetched(fmp, "profile")).toEqual(["ACME", "NEWCO"]);
     expect(fetched(fmp, "sec-profile")).toEqual(["ACME", "NEWCO"]);
-    const [first] = readCopyIn(root).classification("OLDCO");
+    const [first] = readCopyIn(root).classification("NEWCO");
     expect(first?.wert).toEqual({
       sector: "Technology",
       industry: "Erfundene Industrie",
@@ -1077,6 +1235,43 @@ describe("Klassifikation", () => {
       cusip: "000000001",
       isin: "US0000000001",
     });
+  });
+
+  test("vom alten Symbol gelten nur Stände vor dem Tickerwechsel, ein neu vergebenes beginnt am Wechsel", async () => {
+    const root = newRoot();
+    const sectors: Record<string, string> = { OLDCO: "Energy", NEWCO: "Technology", ACME: "Technology" };
+    await weeklyRun(
+      root,
+      "2026-05-31T06:00:00Z",
+      createFakeFmp({
+        ...trades,
+        "symbol-change": [[]],
+        profile: ({ symbol = "" }) => [fakeProfileRow(symbol, { sector: sectors[symbol] ?? "" })],
+        "sec-profile": ({ symbol = "" }) => [fakeSecProfileRow(symbol)],
+      }),
+    );
+    expect(sectorsOf(root, "OLDCO")).toEqual(["2026-05-31 Energy 0000"]);
+
+    // Nach dem Wechsel am 2026-06-01 gehört OLDCO einem anderen Wertpapier.
+    sectors.OLDCO = "Health Care";
+    await weeklyRun(
+      root,
+      "2026-06-07T06:00:00Z",
+      createFakeFmp({
+        ...trades,
+        // Vor den älteren Meldungen, wie FMP nach Meldedatum absteigend liefert.
+        "house-latest": [
+          [
+            fakeTrade({ symbol: "OLDCO", transactionDate: "2026-06-02" }),
+            ...(trades["house-latest"][0] ?? []),
+          ],
+        ],
+        profile: ({ symbol = "" }) => [fakeProfileRow(symbol, { sector: sectors[symbol] ?? "" })],
+        "sec-profile": ({ symbol = "" }) => [fakeSecProfileRow(symbol)],
+      }),
+    );
+    expect(sectorsOf(root, "NEWCO")).toEqual(["2026-05-31 Energy 0000", "2026-06-07 Technology 0000"]);
+    expect(sectorsOf(root, "OLDCO")).toEqual(["2026-06-07 Health Care 0000"]);
   });
 
   test("eine geänderte Klassifikation ergibt einen neuen Eintrag im Verlauf, ein unveränderter Stand keinen", async () => {
