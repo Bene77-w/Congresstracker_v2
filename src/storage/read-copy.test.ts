@@ -6,7 +6,7 @@ import type { Trade } from "../shared/api.ts";
 import { createReadCopySource, publishReadCopy, READ_COPY_SCHEMA_VERSION } from "./read-copy.ts";
 import { openDatabase } from "./sqlite.ts";
 
-const NO_PRICES = { series: new Map(), changes: new Map() };
+const NO_PRICES = { series: new Map(), changes: [] };
 
 const trade = (tradeId: string, ptrId: string, disclosureDate: string): Trade =>
   ({

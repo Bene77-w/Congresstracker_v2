@@ -23,6 +23,7 @@ import type {
 import type { ClassificationChange } from "../shared/classification.ts";
 import type { Seat } from "../shared/committees.ts";
 import type { PricePoint } from "../shared/prices.ts";
+import { type SymbolChange, symbolChanges } from "../shared/symbol-changes.ts";
 import { TRADE_FIELDS, type TradeField } from "../shared/trade-id.ts";
 import { type Database, openDatabase } from "./sqlite.ts";
 
@@ -30,7 +31,7 @@ import { type Database, openDatabase } from "./sqlite.ts";
  * Schemaversion der Lesekopie. Bei jeder Änderung am Schema erhöhen: Das Dashboard öffnet nur eine
  * Lesekopie mit passender Version, der nächste Joblauf baut sie im neuen Schema.
  */
-export const READ_COPY_SCHEMA_VERSION = 7;
+export const READ_COPY_SCHEMA_VERSION = 8;
 
 const POINTER = "aktuell.json";
 const FIELDS: readonly TradeField[] = [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])];
@@ -55,8 +56,8 @@ export interface ReadCopyContent {
 /** Kursreihen je Symbol (aufsteigend nach Datum) und Tickerwechsel. */
 export interface PriceData {
   series: ReadonlyMap<string, readonly PricePoint[]>;
-  /** Altes Symbol → Symbol, dessen Kurse es bekommt (Ketten aufgelöst). */
-  changes: ReadonlyMap<string, string>;
+  /** Tickerwechsel mit Datum, je altem Symbol und Tag einer; Ketten löst die Lesekopie auf. */
+  changes: readonly SymbolChange[];
 }
 
 /**
@@ -107,8 +108,7 @@ function writeSchema(db: Database) {
     CREATE INDEX mitgliedschaften_bioguide ON mitgliedschaften (bioguide);
     CREATE TABLE meldungen (schluessel TEXT PRIMARY KEY, zeitpunkt TEXT NOT NULL, titel TEXT NOT NULL, text TEXT NOT NULL);
     CREATE TABLE kurse (symbol TEXT NOT NULL, datum TEXT NOT NULL, schluss REAL NOT NULL, PRIMARY KEY (symbol, datum)) WITHOUT ROWID;
-    CREATE TABLE tickerwechsel (alt TEXT PRIMARY KEY, neu TEXT NOT NULL);
-    CREATE INDEX tickerwechsel_neu ON tickerwechsel (neu);
+    CREATE TABLE tickerwechsel (alt TEXT NOT NULL, datum TEXT NOT NULL, neu TEXT NOT NULL, PRIMARY KEY (alt, datum)) WITHOUT ROWID;
     CREATE TABLE klassifikation (symbol TEXT NOT NULL, seit TEXT NOT NULL, wert TEXT NOT NULL, PRIMARY KEY (symbol, seit)) WITHOUT ROWID;
     CREATE INDEX trades_symbol ON trades ("symbol");
   `);
@@ -147,8 +147,8 @@ function writeContent(db: Database, content: ReadCopyContent) {
   for (const [symbol, points] of content.prices.series) {
     for (const p of points) price.run(symbol, p.date, p.close);
   }
-  const change = db.prepare("INSERT INTO tickerwechsel VALUES (?, ?)");
-  for (const [old, current] of content.prices.changes) change.run(old, current);
+  const change = db.prepare("INSERT INTO tickerwechsel VALUES (?, ?, ?)");
+  for (const c of content.prices.changes) change.run(c.alt, c.datum, c.neu);
   const classification = db.prepare("INSERT INTO klassifikation VALUES (?, ?, ?)");
   for (const [symbol, changes] of content.classifications) {
     for (const c of changes) classification.run(symbol, c.seit, JSON.stringify(c.wert));
@@ -192,12 +192,28 @@ export interface ReadCopy {
   membershipsOnTradeDate(tradeId?: string): (CommitteeSeat & { tradeId: string })[];
   /** Ein Trade und die übrigen Trades seiner PTR-Meldung, `null` wenn es ihn nicht gibt. */
   trade(tradeId: string): { trade: Trade; otherTrades: Trade[] } | null;
-  /** Kursreihe eines Symbols nach Tickerwechsel (`symbol` ist das abgerufene), aufsteigend. */
-  prices(symbol: string): { symbol: string; points: PricePoint[] };
-  /** Verlauf der Klassifikation eines Symbols nach Tickerwechsel, aufsteigend. */
+  /**
+   * Symbol, unter dem FMP das Wertpapier führt, das am Tag `day` `symbol` hieß (Tickerwechsel gelten
+   * nur vor ihrem Datum); ohne gültigen Tag das Symbol vor allen Wechseln.
+   */
+  resolveSymbol(symbol: string, day?: string | null): string;
+  /**
+   * Kursreihe eines abgerufenen Symbols (nach `resolveSymbol`), aufsteigend. Bei einem neu vergebenen
+   * Symbol erst ab dem Wechsel des vorigen Inhabers, dessen Kurse noch in der Reihe stehen können.
+   */
+  prices(symbol: string): PricePoint[];
+  /**
+   * Verlauf der Klassifikation eines abgerufenen Symbols, aufsteigend: die Stände seiner Abschnitte
+   * (`spans`), also die der alten Symbole nur vor dem Tag ihres Wechsels und die eines neu vergebenen
+   * Symbols erst ab dem Wechsel des vorigen Inhabers.
+   */
   classification(symbol: string): ClassificationChange[];
-  /** Trades eines Wertpapiers: mit diesem Symbol oder einem, das per Tickerwechsel dasselbe ist. */
-  securityTrades(symbol: string): Trade[];
+  /**
+   * Wertpapier zu einem Symbol ohne Datum, etwa aus einem Link: aufgelöst am jüngsten Handelsdatum
+   * der Trades mit genau diesem Symbol, ohne solche Trades vor allen Wechseln. Dazu alle Trades,
+   * deren Symbol am Handelsdatum zum selben abgerufenen Symbol führt.
+   */
+  security(symbol: string): { symbol: string; trades: Trade[] };
 }
 
 export type ReadCopyLookup = { state: "ok"; readCopy: ReadCopy } | Exclude<ReadCopyState, { state: "ok" }>;
@@ -289,18 +305,21 @@ function readCopy(db: Database): ReadCopy {
   const filingTrades = db.prepare(
     `SELECT * FROM trades WHERE ptr_id = ? AND trade_id <> ? ORDER BY ${TRADE_ORDER}`,
   );
-  const changed = db.prepare("SELECT neu FROM tickerwechsel WHERE alt = ?");
+  const changes = symbolChanges(
+    db.prepare("SELECT alt, neu, datum FROM tickerwechsel").all() as unknown as SymbolChange[],
+  );
   const series = db.prepare(
-    "SELECT datum AS date, schluss AS close FROM kurse WHERE symbol = ? ORDER BY datum",
+    "SELECT datum AS date, schluss AS close FROM kurse WHERE symbol = ? AND datum >= ? ORDER BY datum",
   );
   const classificationRows = db.prepare(
-    // Vor einem Tickerwechsel gilt der Verlauf des alten Symbols, danach der des neuen.
-    "SELECT seit, wert FROM klassifikation WHERE symbol = ?1 OR symbol IN (SELECT alt FROM tickerwechsel WHERE neu = ?1) ORDER BY seit",
+    "SELECT seit, wert FROM klassifikation WHERE symbol = ? ORDER BY seit",
   );
-  const sameSecurity = db.prepare(
-    `SELECT * FROM trades WHERE "symbol" = ?1 OR "symbol" IN (SELECT alt FROM tickerwechsel WHERE neu = ?1) ORDER BY ${TRADE_ORDER}`,
+  const latestTradeDate = db.prepare(
+    `SELECT max("transactionDate") AS tag FROM trades WHERE "symbol" = ? AND "transactionDate" = date("transactionDate")`,
   );
-  const resolve = (symbol: string) => (changed.get(symbol) as { neu: string } | undefined)?.neu ?? symbol;
+  const tradesWithSymbols = db.prepare(
+    `SELECT * FROM trades WHERE "symbol" IN (SELECT value FROM json_each(?)) ORDER BY ${TRADE_ORDER}`,
+  );
   return {
     builtAt: metaValue(db, "gebaut_am") ?? "",
     listProblems: () => allProblems.all() as unknown as Problem[],
@@ -361,17 +380,33 @@ function readCopy(db: Database): ReadCopy {
       const others = filingTrades.all(trade.ptrId, tradeId) as Record<string, string | null>[];
       return { trade, otherTrades: others.map(toTrade) };
     },
+    resolveSymbol: changes.resolve,
     prices(symbol) {
-      const target = resolve(symbol);
-      return { symbol: target, points: series.all(target) as unknown as PricePoint[] };
+      const von = changes.spans(symbol)[0]?.von ?? "";
+      return series.all(symbol, von) as unknown as PricePoint[];
     },
-    classification: (symbol) =>
-      (classificationRows.all(resolve(symbol)) as { seit: string; wert: string }[]).map((r) => ({
-        seit: r.seit,
-        wert: JSON.parse(r.wert),
-      })),
-    securityTrades: (symbol) =>
-      (sameSecurity.all(resolve(symbol)) as Record<string, string | null>[]).map(toTrade),
+    classification(symbol) {
+      const rows = (from: string) => classificationRows.all(from) as { seit: string; wert: string }[];
+      // Je Stand einmal, auch wenn ein Symbol mehrmals vergeben wurde.
+      const found = new Map<string, { seit: string; wert: string }>();
+      for (const { symbol: from, von, bis } of changes.spans(symbol)) {
+        for (const r of rows(from))
+          if ((von === null || r.seit >= von) && (bis === null || r.seit < bis))
+            found.set(`${from} ${r.seit}`, r);
+      }
+      return [...found.values()]
+        .sort((a, b) => (a.seit < b.seit ? -1 : a.seit > b.seit ? 1 : 0))
+        .map((r) => ({ seit: r.seit, wert: JSON.parse(r.wert) }));
+    },
+    security(symbol) {
+      const day = (latestTradeDate.get(symbol) as { tag: string | null } | undefined)?.tag;
+      const target = changes.resolve(symbol, day);
+      const candidates = changes.spans(target).map((span) => span.symbol);
+      const trades = (tradesWithSymbols.all(JSON.stringify(candidates)) as Record<string, string | null>[])
+        .map(toTrade)
+        .filter((t) => changes.resolve(t.symbol as string, t.transactionDate) === target);
+      return { symbol: target, trades };
+    },
     listPtrFilings() {
       const filings = new Map<string, PtrFiling>();
       for (const row of allTrades.all() as Record<string, string | null>[]) {

@@ -177,7 +177,7 @@ Hier stehen Entscheidungen, die im Code leicht änderbar sind oder das Ergebnis 
 - **Facetten** schreiben ihre Werte sortiert in die URL. Lange Felder brechen auf der Trade-Seite um. Der Fokus geht nach jeder Navigation auf die Überschrift, auch beim Zurück auf die erste Seite. Die Textalternative des Kurscharts nennt nur gezeichnete Marker.
 - **Unerwartetes Format bei Kursen und Klassifikation:** Eine 200-Antwort, die keine Liste von Zeilen ist, meldet `unerwartetes-format:<Endpunkt>` (`acceptedRows` in `entry-check.ts`); die Daten bleiben beim letzten Stand.
 - **Unmögliche Kalenderdaten** (etwa `2026-02-30`) liegen in keinem Zeitraum: Der Filter prüft mit `isoDate`, die Lesekopie mit `date()`.
-- **Offen bis #37:** Tickerwechsel gelten ohne Datum. Wird ein Symbol nach einem Wechsel neu vergeben, bekäme ein späterer Trade die Kurse des neuen Symbols. Mit echten `symbol-change`-Daten prüfen, ob das vorkommt.
+- **Tickerwechsel ohne Datum:** gelöst mit #53 (siehe dort); Tickerwechsel gelten nur vor ihrem Datum.
 
 
 ## #34 Ausschuss, Sektor und Rendite in Tabelle, Trade-Seite und Profil
@@ -227,3 +227,17 @@ Ausgangscommit `54a7ca5`, Branch `fix/trades-laden`.
 - **`personName`** liegt jetzt in `src/shared/fmp.ts`, weil auch der Server Namen ohne Profil bildet.
 - **Tests:** Servertests mit einem erfundenen Bestand in echter Größe (18.000 Trades) prüfen, dass die Antworten nicht mit dem Bestand wachsen; Seiten und Gruppen über Seitengrenzen direkt an `tradeListPage`; E2E blättert auf einem eigenen Dashboard (Port 4186) mit 250 zusätzlichen erfundenen Trades (`E2E_MENGE`).
 - **Nicht in diesem Fix:** Ausschuss- und Profilseiten laden ihre Trades weiter vollständig (echt bis 4.385 Trades und 2,3 MB, komprimiert ein Zehntel, rund 1–2 s). Sie laden, wachsen aber mit dem Bestand; Folge-Issue #46.
+
+## #53 Tickerwechsel mit Datum und vollständiger Historie
+
+Ausgangscommit `1227520`, Branch `fix/tickerwechsel-datum`.
+
+- **Wechsel gelten nur vor ihrem Datum** (`symbolChanges` in `src/shared/symbol-changes.ts`, von Job und Lesekopie genutzt): Ein Symbol an einem Tag folgt dem ersten Wechsel nach diesem Tag, das neue Symbol dem ersten eigenen Wechsel nach dem Tag dieses Wechsels usw. Ein Trade mit altem Symbol am oder nach dem Wechsel behält sein Symbol (neu vergeben: richtige Firma; veralteter Ticker: meist „keine Kurse“ statt still falscher Rendite). Weil die Daten einer Kette streng steigen, gibt es keine Zyklen. Ohne gültiges Handelsdatum gilt das Symbol vor allen Wechseln wie bisher. Keine eigene Meldung, keine Prüfung über `ipoDate`.
+- **Gespeichert werden alle Wechsel** je altem Symbol und Tag (eine spätere Lieferung desselben Wechsels gilt), nicht mehr nur der jüngste je altem Symbol. `date` ist jetzt Pflicht in der Eintrittsprüfung; ein Wechsel ohne Datum gilt nicht und wird zur fehlerhaften Zeile.
+- **Einmal mit `limit=2000`:** Ohne Parameter liefert `symbol-change` nur die letzten 100 Wechsel (etwa ab 2026-09-10). Der Tagesjob ruft mit `limit=2000` ab, bis in den Rohdaten ein erfolgreicher Abruf mit `limit` und mindestens einer Zeile liegt, danach wie bisher ohne Parameter. Die Liste reicht damit am 2026-12-07 bis 2021-02-17.
+- **Abzurufende Symbole:** Trade-Symbole nach Wechsel am Handelsdatum; je abgerufene Symbole und `^GSPC` ohne Datum (wie vor allen Wechseln), damit ein Symbol, das erst nach seinem Wechsel bekannt wurde, nicht weiter abgerufen wird. Ein neu vergebenes Symbol kommt über seine Trades hinzu.
+- **Lesekopie Schemaversion 8:** `tickerwechsel (alt, datum, neu)`. Die Lesekopie lädt die Wechsel beim Öffnen und löst sie mit derselben Funktion auf (`resolveSymbol`); `prices` und `classification` nehmen das abgerufene Symbol. Der Server löst je Trade am Handelsdatum auf (Trade-Seite, Kontext der Tabelle, Profil).
+- **Klassifikation:** Der Verlauf eines abgerufenen Symbols setzt sich aus seinen Abschnitten zusammen (`spans`): von einem alten Symbol nur Stände vor dem Tag seines Wechsels, von einem neu vergebenen Symbol nur Stände ab dem Wechsel des vorigen Inhabers. Sonst bekäme der neue Inhaber den Verlauf des alten.
+- **Wertpapier-Seite:** Links bleiben `/wertpapiere/<Symbol>` ohne Datum. Der Server löst das Symbol am jüngsten Handelsdatum der Trades mit genau diesem Symbol auf (ohne solche Trades vor allen Wechseln) und zeigt alle Trades, deren Symbol am Handelsdatum dorthin führt. Bei einem neu vergebenen Symbol mit Trades beider Inhaber führt der Link also zum jüngeren; die Trades des älteren stehen auf der Seite des neuen Symbols.
+- **Echte Daten am 2026-12-07** (Lesekopie vom Tagesjob, 15.269 Trades mit Symbol, 1.998 Wechsel): bisher umgeleitet 12 Trades (3 Symbole); neu umgeleitet 87 Trades (14 Symbole), davon 75 (11 Symbole) bisher ohne Wechsel, weil die Liste nur 100 Einträge hatte; 257 Trades (28 Symbole) handeln ein altes Symbol am oder nach seinem Wechsel und behalten es, statt mit der vollen Liste umgeleitet zu werden. Kein bisher umgeleiteter Trade ändert sein Ziel.
+- **Kurse eines neu vergebenen Symbols** liest die Lesekopie erst ab dem Wechsel des vorigen Inhabers. Wurde das Symbol vor dem Wechsel abgerufen, stehen dessen Kurse noch in der Reihe (der Tagesabruf schreibt fort, ohne dass sich die Tage überlappen); sonst wäre der letzte Kurs des alten Inhabers Startkurs eines Trades nach dem Wechsel.

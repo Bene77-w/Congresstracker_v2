@@ -9,6 +9,7 @@ import {
   TRADES_SINCE,
 } from "../../shared/fmp.ts";
 import { INDEX_SYMBOL, type PricePoint } from "../../shared/prices.ts";
+import { type SymbolChange, symbolChanges } from "../../shared/symbol-changes.ts";
 import type { PriceData } from "../../storage/read-copy.ts";
 import type { FmpClient } from "../fmp/client.ts";
 import { acceptedRows, checkRow, createProblemLog } from "../fmp/entry-check.ts";
@@ -19,6 +20,11 @@ import { listRuns, type RunDir, rawFileOf } from "../fmp/runs.ts";
 const PRICES_SINCE = TRADES_SINCE;
 /** Der Tagesabruf überlappt die gespeicherte Reihe um so viele Tage. */
 const OVERLAP_DAYS = 7;
+/**
+ * Ohne Parameter liefert `symbol-change` nur die letzten 100 Wechsel. Einmal so viele, dass die Liste
+ * bis vor 2025-01-01 reicht; danach genügen die letzten 100 je Tag.
+ */
+const SYMBOL_CHANGE_BACKFILL = "2000";
 
 const PRICE_KNOWN = new Set<string>(PRICE_FIELDS);
 const CHANGE_KNOWN = new Set<string>(SYMBOL_CHANGE_FIELDS);
@@ -32,23 +38,18 @@ const CHANGE_KNOWN = new Set<string>(SYMBOL_CHANGE_FIELDS);
  */
 export function replayPrices(fmpRaw: string) {
   const series = new Map<string, PricePoint[]>();
-  const changes = new Map<string, string>();
+  /** Tickerwechsel je altem Symbol und Tag; eine spätere Lieferung desselben Wechsels gilt. */
+  const changes = new Map<string, SymbolChange>();
   /** Jedes je abgerufene Symbol: Keines fällt wieder heraus. */
   const requested = new Set<string>();
+  /** Liegt schon ein erfolgreicher Abruf mit `limit` vor (siehe `SYMBOL_CHANGE_BACKFILL`)? */
+  let backfilled = false;
   const log = createProblemLog();
 
-  const resolve = (symbol: string) => {
-    const seen = new Set<string>();
-    let current = symbol;
-    while (changes.has(current) && !seen.has(current)) {
-      seen.add(current);
-      current = changes.get(current) as string;
-    }
-    return current;
-  };
-
   function applySymbolChanges(record: RawRecord) {
-    for (const row of acceptedRows(record, SYMBOL_CHANGE_ENDPOINT, log)) {
+    const rows = acceptedRows(record, SYMBOL_CHANGE_ENDPOINT, log);
+    if (rows.length > 0 && new URL(record.url).searchParams.has("limit")) backfilled = true;
+    for (const row of rows) {
       const change = checkRow(row, {
         endpoint: SYMBOL_CHANGE_ENDPOINT,
         fields: CHANGE_KNOWN,
@@ -56,7 +57,12 @@ export function replayPrices(fmpRaw: string) {
         abrufzeit: record.abrufzeit,
         log,
       });
-      if (change && change.oldSymbol !== change.newSymbol) changes.set(change.oldSymbol, change.newSymbol);
+      if (change && change.oldSymbol !== change.newSymbol)
+        changes.set(`${change.oldSymbol} ${change.date}`, {
+          alt: change.oldSymbol,
+          neu: change.newSymbol,
+          datum: change.date,
+        });
     }
   }
 
@@ -102,28 +108,32 @@ export function replayPrices(fmpRaw: string) {
   }
 
   /**
-   * Abzurufende Symbole: die der Trades, alle je abgerufenen und `^GSPC`, jeweils nach Tickerwechsel,
-   * sortiert. So fällt kein Symbol wieder heraus.
+   * Abzurufende Symbole, sortiert: die der Trades nach Tickerwechsel am Handelsdatum, dazu `^GSPC` und
+   * alle je abgerufenen nach Tickerwechsel ohne Datum (wie ein Trade vor allen Wechseln). So fällt kein
+   * Symbol wieder heraus, und ein Symbol, das erst nach seinem Wechsel bekannt wurde, wird nicht
+   * weiter abgerufen; ein neu vergebenes kommt über seine Trades hinzu.
    */
-  function symbols(tradeSymbols: readonly (string | null)[]): string[] {
-    const all = new Set([INDEX_SYMBOL, ...requested]);
-    for (const symbol of tradeSymbols) if (symbol?.trim()) all.add(symbol);
-    return [...new Set([...all].map(resolve))].sort();
+  function symbols(trades: readonly TradeSymbol[]): string[] {
+    const { resolve } = symbolChanges([...changes.values()]);
+    const all = new Set([INDEX_SYMBOL, ...requested].map((symbol) => resolve(symbol)));
+    for (const { symbol, transactionDate } of trades)
+      if (symbol?.trim()) all.add(resolve(symbol, transactionDate));
+    return [...all].sort();
   }
 
   return {
     symbols,
 
     /**
-     * Tagesabruf der Kurse: erst die Tickerwechsel, dann je Symbol (siehe `symbols`) ab dem letzten
-     * Kurstag minus 7 Tage, ohne Reihe ab 2025-01-01. Weicht der Tagesabruf ab, lädt derselbe Lauf
-     * die ganze Reihe neu.
+     * Tagesabruf der Kurse: erst die Tickerwechsel (bis ein Abruf mit `limit` gelungen ist, mit
+     * `limit`), dann je Symbol (siehe `symbols`) ab dem letzten Kurstag minus 7 Tage, ohne Reihe ab
+     * 2025-01-01. Weicht der Tagesabruf ab, lädt derselbe Lauf die ganze Reihe neu.
      */
-    async fetch(client: FmpClient, run: RunDir, tradeSymbols: readonly (string | null)[]): Promise<void> {
+    async fetch(client: FmpClient, run: RunDir, trades: readonly TradeSymbol[]): Promise<void> {
       applySymbolChanges(
         await client.fetchPage({
           endpoint: SYMBOL_CHANGE_ENDPOINT,
-          params: {},
+          params: backfilled ? {} : { limit: SYMBOL_CHANGE_BACKFILL },
           rawFile: rawFileOf(run, SYMBOL_CHANGE_ENDPOINT),
         }),
       );
@@ -131,7 +141,7 @@ export function replayPrices(fmpRaw: string) {
       const fetchFrom = async (symbol: string, from: string) =>
         applyPrices(await client.fetchPage({ endpoint: PRICE_ENDPOINT, params: { symbol, from }, rawFile }));
 
-      for (const symbol of symbols(tradeSymbols)) {
+      for (const symbol of symbols(trades)) {
         const last = series.get(symbol)?.at(-1)?.date;
         // Reicht die Überlappung vor 2025-01-01, ist der Abruf ein Vollabruf.
         const from = last ? addDays(last, -OVERLAP_DAYS) : PRICES_SINCE;
@@ -145,12 +155,15 @@ export function replayPrices(fmpRaw: string) {
     result(): PriceData & { problems: Problem[] } {
       return {
         series,
-        changes: new Map([...changes.keys()].map((old) => [old, resolve(old)])),
+        changes: [...changes.values()],
         problems: log.list(),
       };
     },
   };
 }
+
+/** Symbol und Handelsdatum eines Trades, nach denen sich der Tickerwechsel richtet. */
+type TradeSymbol = { symbol?: string | null; transactionDate?: string | null };
 
 const byDate = (a: PricePoint, b: PricePoint) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 
