@@ -1,0 +1,10 @@
+# 05: Quellen sichtbar machen und Wochenjob bei Wechsel
+
+Status: offen
+Blockiert durch: 02, 03, 04
+
+**Was gebaut wird:** Die Lesekopie speichert die Quelle je Teil, die Statusleiste zeigt sie. „Letzter vollständiger Abruf“ und die Überfälligkeit beziehen sich auf die Trade-Quelle der angezeigten Lesekopie. Texte und Meldungen nennen die tatsächliche Quelle statt „FMP“ (Hinweise zu fehlenden Kursen und fehlender Klassifikation, Meldungstexte der Adapter). Der Wochenjob ist zusätzlich fällig, wenn Kongress- oder Sektor-Quelle von der des letzten erfolgreichen Wochenlaufs abweicht.
+
+- [ ] Servertest: letzter vollständiger Abruf nur aus Läufen der Trade-Quelle der Lesekopie; alte Job-Status-Einträge zählen als FMP.
+- [ ] Job-Test: Wochenjob nach Wechsel der Kongress- oder Sektor-Quelle fällig.
+- [ ] E2E: Statusleiste mit den Quellen je Teil; Hinweise nennen die Quelle.
