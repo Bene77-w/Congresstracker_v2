@@ -68,7 +68,9 @@ describe("Übersetzung der FMP-Werte", () => {
     ["$10,000,001 - $25,000,000", { von: 10_000_001, bis: 25_000_000 }],
     ["Over $50,000,000", { von: 50_000_001, bis: null }],
     ["$823.45", { von: 823.45, bis: 823.45 }],
-    ["Spouse/DC Over $1,000,000", null],
+    ["Spouse/DC Over $1,000,000", { von: 1_000_001, bis: null }],
+    ["$15,000 - $1,001", null],
+    ["unbekannt", null],
     ["", null],
     [null, null],
   ])("Betrag %j → %j", (amount, expected) => {

@@ -1,7 +1,6 @@
 import type { z } from "zod";
 import type { Problem } from "../shared/api.ts";
 import { hash16 } from "../shared/trade-id.ts";
-import type { RawRecord } from "./adapters/fmp/raw-data.ts";
 
 /** Eine Antwort mit Zeilen ist ein JSON-Array von Objekten; sonst `null` (unerwartetes Format). */
 export function parseRows(body: string): Record<string, unknown>[] | null {
@@ -32,7 +31,7 @@ export type ProblemLog = ReturnType<typeof createProblemLog>;
  * Klassifikation. Ein anderes Format meldet sie je Endpunkt einmal; die Daten bleiben beim letzten Stand.
  */
 export function acceptedRows(
-  record: RawRecord,
+  record: { status: number; body: string; abrufzeit: string },
   endpoint: string,
   log: ProblemLog,
 ): Record<string, unknown>[] {

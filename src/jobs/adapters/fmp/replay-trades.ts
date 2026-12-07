@@ -12,11 +12,13 @@ import { translateTrade } from "./translate.ts";
  * gültige Zeilen mit laufender Nummer vor Datumsfilter und Übersetzung. Fehlerhafte Zeilen und
  * unbekannte Felder werden zu Problemen, die gültigen Zeilen zählen trotzdem.
  *
+ * Liefert die Abrufe nacheinander, damit beim Neubau nur die Trades eines Abrufs im Speicher sind.
+ *
  * Endet ein vollständiger Abruf mit „ende der daten“, deckt er nur Meldedaten nach dem ältesten
  * gelieferten ab: Auf der leeren Seite können weitere Trades vom selben Tag gestanden haben (#54).
  */
-export function replayTrades(fmpRaw: string, log: ProblemLog): TradeFetch[] {
-  return readProtocols(fmpRaw).map(({ run, protocol }) => {
+export function* replayTrades(fmpRaw: string, log: ProblemLog): Generator<TradeFetch> {
+  for (const { run, protocol } of readProtocols(fmpRaw)) {
     const { endpunkt, kammer: chamber } = protocol;
     const base = {
       chamber,
@@ -25,14 +27,16 @@ export function replayTrades(fmpRaw: string, log: ProblemLog): TradeFetch[] {
       ende: protocol.ende,
       vollstaendig: protocol.vollstaendig,
     };
-    if (protocol.angenommenerVersuch === null)
-      return {
+    if (protocol.angenommenerVersuch === null) {
+      yield {
         ...base,
         angenommen: false,
         abgedecktAb: null,
         trades: [],
         fehlerhaft: { links: new Set<string>(), ohneLink: false },
       };
+      continue;
+    }
     const links = new Set<string>();
     let ohneLink = false;
     const known = new Set<string>(["link", ...TRADE_FIELDS[chamber]]);
@@ -89,8 +93,8 @@ export function replayTrades(fmpRaw: string, log: ProblemLog): TradeFetch[] {
           ? null
           : max(protocol.zeitgrenze, addDays(oldest, 1))
         : protocol.zeitgrenze;
-    return { ...base, angenommen: true, abgedecktAb, trades, fehlerhaft: { links, ohneLink } };
-  });
+    yield { ...base, angenommen: true, abgedecktAb, trades, fehlerhaft: { links, ohneLink } };
+  }
 }
 
 const max = (a: string, b: string) => (a > b ? a : b);

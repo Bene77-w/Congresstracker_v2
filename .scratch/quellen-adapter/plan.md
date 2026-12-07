@@ -20,3 +20,7 @@ Reviewer sind native Subagents (Opus, Effort high) mit Skill `agent-review`, Rol
 - **Review 1 nach 02:** Ausgangscommit bis Stand nach 02. Schwerpunkt: Schnitt zwischen Kern und Adapter, Kompatibilität mit Bestandsdaten (Trade-IDs, PTR-IDs, Meldungsschlüssel, gespeicherte Filter), einheitliche Werte.
 - **Review 2 nach 04:** Stand nach 02 bis Stand nach 04. Schwerpunkt: Kurse, Sektor und Kongress, Cursor je Quelle, Anschluss an gespeicherte Profile.
 - **Final Review nach 06:** Gesamtdiff vom Ausgangscommit bis zum Endstand, gegen Spec, Tickets und `Decision.md`; vorher `pnpm check` und `pnpm e2e` grün.
+
+## Ergebnisse
+
+- **Review 1** (2026-12-08, über `cf95324..d4b2112`): 6 Befunde, keiner blockierend. Übernommen: Neubau hält nicht mehr alle Trades aller Abrufe im Speicher (Abrufe als Generator), Kern-Hilfe `acceptedRows` ohne FMP-Typ, „Spouse/DC Over $1,000,000“ als offene Klasse, überflüssiges `String.raw`. Nach 05 verschoben: Test und Nutzung von `sourcesOf`, FMP-Texte der Eintrittsprüfung. Nicht übernommen: „–“ statt „ohne Angabe“ beim Besitzer in kompakten Tabellen (dort steht „–“ für jede leere Zelle).

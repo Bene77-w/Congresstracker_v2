@@ -4,7 +4,7 @@ import { CONGRESS_119_START } from "../../shared/legislators.ts";
 import { hash16, ptrId } from "../../shared/trade-id.ts";
 import { amountLabel, TRADE_TYPE_LABELS } from "../../shared/trade-values.ts";
 import { createProblemLog } from "../entry-check.ts";
-import type { TradesPort } from "../sources.ts";
+import type { TradeFetch, TradesPort } from "../sources.ts";
 
 /**
  * Berechnet Trade-Bestand und Probleme aus den Abrufen der aktiven Trade-Quelle (Kern, Spec #49).
@@ -35,11 +35,13 @@ export function rebuildTrades(
   const holderOfHouseSeat = createHouseSeatLookup(members);
   const current = new Map<string, { trade: Trade; lastSeen: number; firstSeen: string }>();
   const log = createProblemLog();
-  const fetches = trades.replay(log);
+  // Je Abruf nur, was „nicht mehr geliefert“ braucht; die Trades hält allein `current`.
+  const fetches: Omit<TradeFetch, "trades">[] = [];
 
-  for (const [index, fetched] of fetches.entries()) {
+  for (const { trades: deliveries, ...fetched } of trades.replay(log)) {
+    const index = fetches.push(fetched) - 1;
     if (!fetched.angenommen) continue;
-    for (const { trade: delivered, abrufzeit } of fetched.trades) {
+    for (const { trade: delivered, abrufzeit } of deliveries) {
       if (delivered.disclosureDate < TRADES_SINCE) continue;
       const bioguide = delivered.politicianId
         ? (memberOf.get(delivered.politicianId) ?? null)

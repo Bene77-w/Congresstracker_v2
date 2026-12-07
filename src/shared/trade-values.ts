@@ -70,13 +70,14 @@ export function ownerFromPtr(text: string | null | undefined): Owner | null {
 
 const DOLLARS = String.raw`\$\s*([\d,]+(?:\.\d+)?)`;
 const RANGE = new RegExp(String.raw`^${DOLLARS}\s*-\s*${DOLLARS}$`);
-const OVER = new RegExp(String.raw`^over\s+${DOLLARS}$`, "i");
-const EXACT = new RegExp(String.raw`^${DOLLARS}$`);
+// Das House-Formular kennt zusätzlich „Spouse/DC Over $1,000,000“ (Ehepartner oder Kind).
+const OVER = new RegExp(String.raw`^(?:spouse/dc\s+)?over\s+${DOLLARS}$`, "i");
+const EXACT = new RegExp(`^${DOLLARS}$`);
 const dollars = (text: string) => Number(text.replaceAll(",", ""));
 
 /**
  * Betrag in der Schreibweise der PTR-Formulare: Spanne („$1,001 - $15,000“), offene obere Klasse
- * („Over $50,000,000“, ab dem nächsten Dollar) oder exakter Betrag („$823.45“). Nicht lesbar: `null`.
+ * („Over $50,000,000“, auch „Spouse/DC Over $1,000,000“, ab dem nächsten Dollar) oder exakter Betrag („$823.45“). Nicht lesbar: `null`.
  */
 export function amountFromPtr(text: string | null | undefined): Amount | null {
   const value = text?.trim() ?? "";

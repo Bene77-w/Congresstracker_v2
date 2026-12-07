@@ -9,3 +9,8 @@ Blockiert durch: 02, 03, 04
 - [ ] Job-Test: Wochenjob nach Wechsel der Kongress- oder Sektor-Quelle fällig.
 - [ ] dependency-cruiser verhindert, dass der Kern einen Adapter importiert; Adapter nutzen nur `shared` und Hilfen des Kerns, keine anderen Adapter (aus 01 hierher verschoben, weil erst nach 02 bis 04 alle Teile sauber getrennt sind).
 - [ ] E2E: Statusleiste mit den Quellen je Teil; Hinweise nennen die Quelle.
+
+Aus Review 1 übernommen:
+
+- [ ] `sourcesOf` (alte Job-Status-Einträge ohne `quellen`) mit Test nutzen, wenn „letzter vollständiger Abruf“ nach Trade-Quelle filtert; den doppelten Standard in `SOURCES_BEFORE_SELECTION` begründen oder auflösen.
+- [ ] Meldungstexte der Eintrittsprüfung (`entry-check.ts`) nennen die Quelle statt fest „FMP“.

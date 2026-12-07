@@ -292,3 +292,4 @@ Umsetzung der [Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/49) m
 - **Rendite-Regel** prüft nur `assetType` (`anleihe`, `option`); der Hinweis nennt nicht mehr den Originaltext.
 - **Testdaten:** `src/shared/testing.ts` baut erfundene neutrale Trades für Filter-, Lesekopie- und API-Tests (statt dreier Kopien); dependency-cruiser hält ihn wie `src/jobs/testing.ts` aus dem Produktionscode.
 - **Noch FMP-Texte:** Meldungen der Eintrittsprüfung und Hinweise auf Wertpapier- und Trade-Seite nennen weiter „FMP“; das Nennen der jeweiligen Quelle folgt mit 05.
+- **Nach Review 1:** `replay` liefert die Abrufe als `Iterable` (FMP: Generator); der Kern behält je Abruf nur die Angaben für „nicht mehr geliefert“, die Trades nur einmal je Trade-ID. Sonst wüchse der Speicher beim Neubau mit jedem Lauf. „Spouse/DC Over $1,000,000“ (House-Formular) ist eine offene obere Klasse ab 1.000.001 $.

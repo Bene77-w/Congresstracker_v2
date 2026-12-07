@@ -62,10 +62,11 @@ export interface TradesPort {
   /** Alle bisherigen Abrufe dieser Quelle in Laufreihenfolge, für den Erstabruf. */
   fetches(): { chamber: Chamber; vollstaendig: boolean; zeitgrenze: string }[];
   /**
-   * Alle Abrufe in Laufreihenfolge aus den Rohdaten; Probleme der Eintrittsprüfung und Hinweise zu
-   * den Abrufen meldet der Adapter in `log`.
+   * Alle Abrufe in Laufreihenfolge aus den Rohdaten, einer nach dem anderen (der Kern behält von einem
+   * Abruf nur die Trades, die er braucht); Probleme der Eintrittsprüfung und Hinweise zu den Abrufen
+   * meldet der Adapter in `log`.
    */
-  replay(log: ProblemLog): TradeFetch[];
+  replay(log: ProblemLog): Iterable<TradeFetch>;
 }
 
 /** Kurse und Tickerwechsel einer Quelle, aus ihren Rohdaten abgespielt. */
