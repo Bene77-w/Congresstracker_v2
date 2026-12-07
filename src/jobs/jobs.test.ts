@@ -791,6 +791,68 @@ describe("Kurse", () => {
     ]);
   });
 
+  test("nach einem Inhaberwechsel lädt der Tagesjob das alte Symbol ganz neu, ohne Kurse fallen die alten weg", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-05-28T06:00:00Z");
+    const before = [
+      fakeTrade({ symbol: "FREI", transactionDate: "2026-05-04" }),
+      fakeTrade({ symbol: "WIEDER", transactionDate: "2026-05-04" }),
+    ];
+    await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp({
+        "house-latest": [[...before, OLD]],
+        "senate-latest": [[OLD_SENATE]],
+        [PRICES]: pricesUntil("2026-05-27", () => 7),
+      }),
+      clock,
+    });
+    expect(closes(root, "WIEDER")["2026-05-27"]).toBe(7);
+
+    // FREI wird zu FREI2 und bleibt frei, WIEDER wird zu WIEDER2 und am 2026-06-03 neu vergeben.
+    // Mitglieder melden beide alten Symbole nach dem Wechsel weiter.
+    clock.set("2026-06-10T06:00:00Z");
+    const after = createFakeFmp({
+      "house-latest": [
+        [
+          ...before,
+          fakeTrade({ symbol: "FREI", transactionDate: "2026-06-05" }),
+          fakeTrade({ symbol: "WIEDER", transactionDate: "2026-06-05" }),
+          OLD,
+        ],
+      ],
+      "senate-latest": [[OLD_SENATE]],
+      "symbol-change": [
+        [
+          { date: "2026-06-01", companyName: "Frei Inc", oldSymbol: "FREI", newSymbol: "FREI2" },
+          { date: "2026-06-01", companyName: "Wieder Inc", oldSymbol: "WIEDER", newSymbol: "WIEDER2" },
+        ],
+      ],
+      [PRICES]: (params) =>
+        params.symbol === "FREI"
+          ? []
+          : params.symbol === "WIEDER"
+            ? fakePriceRows("WIEDER", "2026-06-03", "2026-06-09", () => 20)
+            : pricesUntil("2026-06-09")(params),
+    });
+    await runDailyJob({ dataRoot: root, legislators, transport: after, clock });
+
+    expect(priceCalls(after)).toEqual(expect.arrayContaining(["FREI ab 2025-01-01", "WIEDER ab 2025-01-01"]));
+    expect(closes(root, "FREI")).toEqual({});
+    expect(new Set(Object.values(closes(root, "WIEDER")))).toEqual(new Set([20]));
+
+    // Nach dem Vollabruf schreibt der Tagesjob wieder fort.
+    clock.set("2026-06-11T06:00:00Z");
+    const next = createFakeFmp({
+      "house-latest": [[OLD]],
+      "senate-latest": [[OLD_SENATE]],
+      [PRICES]: pricesUntil("2026-06-10", () => 20),
+    });
+    await runDailyJob({ dataRoot: root, legislators, transport: next, clock });
+    expect(priceCalls(next)).toContain("WIEDER ab 2026-06-02");
+  });
+
   test("fehlt einem Tickerwechsel das Datum, gilt er nicht und erscheint auf „Meldungen“", async () => {
     const root = newRoot();
     await runDailyJob({

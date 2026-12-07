@@ -641,11 +641,10 @@ describe("Trade- und Wertpapier-Seite", () => {
       prices: {
         series: new Map([
           ["NEWCO", points([100, 110, 120, 150])],
-          // Kurse des alten Inhabers bis vor den Wechsel, danach die des neuen.
+          // Kurse des neuen Inhabers von OLDCO.
           [
             "OLDCO",
             [
-              { date: "2026-05-29", close: 7 },
               { date: "2026-08-03", close: 20 },
               { date: "2026-08-04", close: 30 },
             ],
@@ -689,7 +688,6 @@ describe("Trade- und Wertpapier-Seite", () => {
 
   test("ein Trade am oder nach dem Tickerwechsel behält sein Symbol", async () => {
     const { prices, classification } = await detail(reused.tradeId);
-    // Ohne die Kurse des alten Inhabers: Start am Handelstag mit 20, nicht mit dessen letztem Kurs.
     expect(prices?.symbol).toBe("OLDCO");
     expect(prices?.stock.map((p) => p.date)).toEqual(["2026-08-03", "2026-08-04"]);
     expect(prices?.returns?.untilLatest).toMatchObject({ endDate: "2026-08-04", stock: 0.5 });

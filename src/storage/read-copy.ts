@@ -198,10 +198,7 @@ export interface ReadCopy {
    */
   resolveSymbol(symbol: string, day?: string | null): string;
   /**
-   * Kursreihe eines abgerufenen Symbols (nach `resolveSymbol`), aufsteigend. Bei einem neu vergebenen
-   * Symbol, zu dem kein Wechsel führt (Neulistung), erst ab dem Wechsel des vorigen Inhabers, dessen
-   * Kurse noch in der Reihe stehen können.
-   */
+   * Kursreihe eines abgerufenen Symbols (nach `resolveSymbol`), aufsteigend. */
   prices(symbol: string): PricePoint[];
   /**
    * Verlauf der Klassifikation eines abgerufenen Symbols, aufsteigend: die Stände seiner Abschnitte
@@ -310,7 +307,7 @@ function readCopy(db: Database): ReadCopy {
     db.prepare("SELECT alt, neu, datum FROM tickerwechsel").all() as unknown as SymbolChange[],
   );
   const series = db.prepare(
-    "SELECT datum AS date, schluss AS close FROM kurse WHERE symbol = ? AND datum >= ? ORDER BY datum",
+    "SELECT datum AS date, schluss AS close FROM kurse WHERE symbol = ? ORDER BY datum",
   );
   const classificationRows = db.prepare(
     "SELECT seit, wert FROM klassifikation WHERE symbol = ? ORDER BY seit",
@@ -382,13 +379,7 @@ function readCopy(db: Database): ReadCopy {
       return { trade, otherTrades: others.map(toTrade) };
     },
     resolveSymbol: changes.resolve,
-    prices(symbol) {
-      // Führt ein Wechsel zum Symbol, liefert FMP die ganze Reihe des umbenannten Wertpapiers; der
-      // Tagesabruf erkennt Kurse des vorigen Inhabers an der Abweichung und lädt neu.
-      const spans = changes.spans(symbol);
-      const von = spans.length === 1 ? (spans[0]?.von ?? "") : "";
-      return series.all(symbol, von) as unknown as PricePoint[];
-    },
+    prices: (symbol) => series.all(symbol) as unknown as PricePoint[],
     classification(symbol) {
       const rows = (from: string) => classificationRows.all(from) as { seit: string; wert: string }[];
       // Je Stand einmal, auch wenn ein Symbol mehrmals vergeben wurde.
