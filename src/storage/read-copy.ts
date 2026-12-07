@@ -199,7 +199,8 @@ export interface ReadCopy {
   resolveSymbol(symbol: string, day?: string | null): string;
   /**
    * Kursreihe eines abgerufenen Symbols (nach `resolveSymbol`), aufsteigend. Bei einem neu vergebenen
-   * Symbol erst ab dem Wechsel des vorigen Inhabers, dessen Kurse noch in der Reihe stehen können.
+   * Symbol, zu dem kein Wechsel führt (Neulistung), erst ab dem Wechsel des vorigen Inhabers, dessen
+   * Kurse noch in der Reihe stehen können.
    */
   prices(symbol: string): PricePoint[];
   /**
@@ -382,7 +383,10 @@ function readCopy(db: Database): ReadCopy {
     },
     resolveSymbol: changes.resolve,
     prices(symbol) {
-      const von = changes.spans(symbol)[0]?.von ?? "";
+      // Führt ein Wechsel zum Symbol, liefert FMP die ganze Reihe des umbenannten Wertpapiers; der
+      // Tagesabruf erkennt Kurse des vorigen Inhabers an der Abweichung und lädt neu.
+      const spans = changes.spans(symbol);
+      const von = spans.length === 1 ? (spans[0]?.von ?? "") : "";
       return series.all(symbol, von) as unknown as PricePoint[];
     },
     classification(symbol) {

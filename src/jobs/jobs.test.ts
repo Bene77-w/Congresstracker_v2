@@ -758,7 +758,10 @@ describe("Kurse", () => {
     // Der erste Abruf mit limit scheitert: Der nächste Lauf versucht es wieder mit limit.
     const failed = deliver(() => ({ status: 500, body: "Internal Server Error" }));
     await runDailyJob({ dataRoot: root, legislators, transport: failed, clock });
-    expect(new Set(symbolChangeCalls(failed))).toEqual(new Set(["symbol-change?limit=2000"]));
+    // Derselbe Lauf holt danach wie üblich ohne Parameter (hier scheitert auch das).
+    expect(new Set(symbolChangeCalls(failed))).toEqual(
+      new Set(["symbol-change?limit=2000", "symbol-change?"]),
+    );
 
     clock.set("2026-12-05T06:00:00Z");
     const first = deliver(() => changes);

@@ -92,4 +92,37 @@ describe("Lesekopie", () => {
       expected: READ_COPY_SCHEMA_VERSION,
     });
   });
+
+  test("Kurse eines neu vergebenen Symbols: Neulistung ab dem Wechsel, Umbenennung mit ganzer Reihe", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    const day = (date: string) => ({ date, close: 1 });
+    publishReadCopy(dir, "lauf-1", {
+      builtAt: "2026-12-04T06:05:00Z",
+      trades: [],
+      members: [],
+      committees: [],
+      memberships: [],
+      problems: [],
+      prices: {
+        series: new Map([
+          // NEU: vor dem 2025-03-01 Kurse des vorigen Inhabers, danach die der Neulistung.
+          ["NEU", [day("2025-02-27"), day("2025-03-03")]],
+          // XYZ: FMP führt die ganze Reihe des umbenannten ABC unter XYZ.
+          ["XYZ", [day("2025-01-15"), day("2025-08-01")]],
+        ]),
+        changes: [
+          { alt: "NEU", neu: "ALT", datum: "2025-03-01" },
+          { alt: "XYZ", neu: "OTH", datum: "2025-03-01" },
+          { alt: "ABC", neu: "XYZ", datum: "2025-07-01" },
+        ],
+      },
+      classifications: new Map(),
+    });
+    const lookup = createReadCopySource(dir).current();
+    if (lookup.state !== "ok") throw new Error(lookup.state);
+    const { readCopy } = lookup;
+    expect(readCopy.prices("NEU").map((p) => p.date)).toEqual(["2025-03-03"]);
+    expect(readCopy.resolveSymbol("ABC", "2025-01-15")).toBe("XYZ");
+    expect(readCopy.prices("XYZ").map((p) => p.date)).toEqual(["2025-01-15", "2025-08-01"]);
+  });
 });

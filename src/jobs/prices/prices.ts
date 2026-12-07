@@ -125,18 +125,23 @@ export function replayPrices(fmpRaw: string) {
     symbols,
 
     /**
-     * Tagesabruf der Kurse: erst die Tickerwechsel (bis ein Abruf mit `limit` gelungen ist, mit
+     * Tagesabruf der Kurse: erst die Tickerwechsel (bis ein Abruf mit `limit` gelungen ist, zuerst mit
      * `limit`), dann je Symbol (siehe `symbols`) ab dem letzten Kurstag minus 7 Tage, ohne Reihe ab
      * 2025-01-01. Weicht der Tagesabruf ab, lädt derselbe Lauf die ganze Reihe neu.
      */
     async fetch(client: FmpClient, run: RunDir, trades: readonly TradeSymbol[]): Promise<void> {
-      applySymbolChanges(
-        await client.fetchPage({
-          endpoint: SYMBOL_CHANGE_ENDPOINT,
-          params: backfilled ? {} : { limit: SYMBOL_CHANGE_BACKFILL },
-          rawFile: rawFileOf(run, SYMBOL_CHANGE_ENDPOINT),
-        }),
-      );
+      const fetchChanges = async (params: Record<string, string>) =>
+        applySymbolChanges(
+          await client.fetchPage({
+            endpoint: SYMBOL_CHANGE_ENDPOINT,
+            params,
+            rawFile: rawFileOf(run, SYMBOL_CHANGE_ENDPOINT),
+          }),
+        );
+      const pending = !backfilled;
+      if (pending) await fetchChanges({ limit: SYMBOL_CHANGE_BACKFILL });
+      // Ohne `limit` wie üblich, auch wenn der Abruf mit `limit` scheitert (dann die letzten 100).
+      if (!pending || !backfilled) await fetchChanges({});
       const rawFile = rawFileOf(run, PRICE_ENDPOINT);
       const fetchFrom = async (symbol: string, from: string) =>
         applyPrices(await client.fetchPage({ endpoint: PRICE_ENDPOINT, params: { symbol, from }, rawFile }));
