@@ -1,4 +1,4 @@
-import { isoDate } from "./fmp.ts";
+import { addDays, isoDate } from "./fmp.ts";
 
 /** Vergleichsindex für die Rendite (ADR zu Kursen). */
 export const INDEX_SYMBOL = "^GSPC";
@@ -57,9 +57,6 @@ export function closeOnOrBefore(series: readonly PricePoint[], day: string): Pri
   }
   return found;
 }
-
-const addDays = (day: string, days: number) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Rendite eines Trades für Aktie und `^GSPC` (Spec #20, Kurse). Start ist der Schlusskurs am

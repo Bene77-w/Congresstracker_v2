@@ -124,7 +124,9 @@ export async function fetchTrades({
       if (seite === 0) firstPage = response.body;
       if (rows.length === 0) {
         reason = "ende der daten";
-        reached = seite > 0; // eine leere Seite 0 belegt nicht, dass es keine Trades gibt
+        // Eine leere Seite 0 belegt nicht, dass es keine Trades gibt. Bis wohin ein früh endender Abruf
+        // abdeckt, bestimmt der Rebuild aus den gelieferten Meldedaten (#54).
+        reached = seite > 0;
         break;
       }
       if (rows.some((row) => (isoDate.safeParse(row.disclosureDate).data ?? cutoff) < cutoff)) {

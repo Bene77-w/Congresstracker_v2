@@ -16,6 +16,10 @@ export const personName = (p: { firstName: string | null; lastName: string | nul
 
 /** Gültiges Kalenderdatum JJJJ-MM-TT. */
 export const isoDate = z.iso.date();
+
+/** Kalenderdatum JJJJ-MM-TT um `days` Tage verschoben (UTC). */
+export const addDays = (day: string, days: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const text = z.string().nullable().optional();
 
 /**

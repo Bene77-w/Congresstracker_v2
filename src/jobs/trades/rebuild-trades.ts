@@ -1,5 +1,5 @@
 import type { Member, Problem, Trade } from "../../shared/api.ts";
-import { isoDate, TRADES_SINCE, tradeRowSchema, type ValidTradeRow } from "../../shared/fmp.ts";
+import { addDays, isoDate, TRADES_SINCE, tradeRowSchema, type ValidTradeRow } from "../../shared/fmp.ts";
 import { CONGRESS_119_START } from "../../shared/legislators.ts";
 import { type Chamber, hash16, numberTrades, ptrId, TRADE_FIELDS } from "../../shared/trade-id.ts";
 import { checkRow, createProblemLog, parseRows } from "../fmp/entry-check.ts";
@@ -15,7 +15,9 @@ import { rawFileOf, readProtocols } from "../fmp/runs.ts";
  *
  * „Nicht mehr geliefert“ (Glossar): Fehlt ein Trade in einem vollständigen Wochenabruf seiner Kammer
  * nach seiner letzten Lieferung, obwohl sein Meldedatum in dessen Zeitraum liegt, bleibt er draußen
- * und wird zum Problem, auch wenn spätere Wochenabrufe sein Meldedatum nicht mehr abdecken.
+ * und wird zum Problem, auch wenn spätere Wochenabrufe sein Meldedatum nicht mehr abdecken. Endet der
+ * Abruf mit „ende der daten“, deckt er nur Meldedaten nach dem ältesten gelieferten ab; steigt das
+ * Meldedatum innerhalb des Abrufs, deckt er nichts ab. Beides wird gemeldet.
  * Fehlerhafte Zeilen in diesem Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren `link` alle.
  *
  * Zuordnung: Die BioGuide-ID steht im ID-Feld `senateID`, auch frühere IDs eines Profils
@@ -55,8 +57,11 @@ export function rebuildTrades(
       pages.set(record.seite, record); // bei Wiederholung zählt die letzte Antwort der Seite
     }
     const rows: { row: ValidTradeRow; abrufzeit: string }[] = [];
+    const dates: string[] = []; // lesbare Meldedaten in Lieferreihenfolge, auch aus fehlerhaften Zeilen
     for (const [, { body, abrufzeit }] of [...pages].sort(([a], [b]) => a - b)) {
       for (const row of parseRows(body) ?? []) {
+        const day = isoDate.safeParse(row.disclosureDate);
+        if (day.success) dates.push(day.data);
         const valid = checkRow(row, {
           endpoint: endpunkt,
           fields: known,
@@ -91,8 +96,29 @@ export function rebuildTrades(
       const firstSeen = trades.get(tradeId)?.firstSeen ?? rows[i]?.abrufzeit ?? "";
       trades.set(tradeId, { trade, lastSeen: index, firstSeen });
     }
-    if (protocol.art === "woechentlich" && protocol.vollstaendig) {
-      weekly.push({ chamber, index, from: protocol.zeitgrenze, at: protocol.ende, bad });
+    const rising = firstRise(dates);
+    const oldest = dates.reduce<string | undefined>((a, b) => (a === undefined || b < a ? b : a), undefined);
+    const where = `${endpunkt} im Lauf ${run.laufId}`;
+    if (rising)
+      log.report({
+        schluessel: `meldedatum-steigt:${run.laufId}:${endpunkt}`,
+        zeitpunkt: protocol.ende,
+        titel: `Abruf von ${endpunkt} nicht nach Meldedatum sortiert`,
+        text: `Das Meldedatum stieg innerhalb des Abrufs von ${where} von ${rising.from} auf ${rising.to}. Der Abruf setzt voraus, dass FMP nach Meldedatum absteigend liefert; er hat die Zeitgrenze ${protocol.zeitgrenze} deshalb vielleicht nicht wirklich erreicht. Aus diesem Abruf gilt kein Trade als „nicht mehr geliefert“.`,
+      });
+    const endedEarly = protocol.vollstaendig && protocol.grund === "ende der daten";
+    if (endedEarly)
+      log.report({
+        schluessel: `abruf-frueh-beendet:${run.laufId}:${endpunkt}`,
+        zeitpunkt: protocol.ende,
+        titel: `Abruf von ${endpunkt} endete vor der Zeitgrenze`,
+        text: `FMP lieferte im Abruf von ${where} ab Seite ${Math.max(...pages.keys())} keine Trades mehr, bevor die Zeitgrenze ${protocol.zeitgrenze} erreicht war. Ältestes geliefertes Meldedatum ${oldest ?? "keines"}. Fehlen Trades bis einschließlich dieses Tages, gelten sie deshalb nicht als „nicht mehr geliefert“; der nächste vollständige Wochenabruf prüft sie wieder, soweit ihr Meldedatum in seinem Zeitraum liegt.`,
+      });
+    if (protocol.art === "woechentlich" && protocol.vollstaendig && !rising) {
+      // Ende der Daten deckt nur Meldedaten nach dem ältesten gelieferten ab: Auf der leeren Seite
+      // können weitere Trades vom selben Tag gestanden haben.
+      const from = endedEarly ? oldest && max(protocol.zeitgrenze, addDays(oldest, 1)) : protocol.zeitgrenze;
+      if (from) weekly.push({ chamber, index, from, at: protocol.ende, bad });
     }
   }
 
@@ -137,12 +163,27 @@ export function rebuildTrades(
   return { trades: delivered, problems: log.list() };
 }
 
+const max = (a: string, b: string) => (a > b ? a : b);
+
+/**
+ * Erster Anstieg der Meldedaten in Lieferreihenfolge. FMP liefert nach Meldedatum absteigend (#54: in
+ * den Rohdaten der Inbetriebnahme ohne Ausnahme); steigt es doch, belegt der Abruf seine Zeitgrenze nicht.
+ */
+function firstRise(dates: readonly string[]): { from: string; to: string } | undefined {
+  let previous: string | undefined;
+  for (const day of dates) {
+    if (previous !== undefined && day > previous) return { from: previous, to: day };
+    previous = day;
+  }
+  return undefined;
+}
+
 /** Ein vollständiger Wochenabruf, gegen den „nicht mehr geliefert“ geprüft wird. */
 interface WeeklyFetch {
   chamber: Chamber;
   /** Position in der Laufreihenfolge. */
   index: number;
-  /** Zeitgrenze: Trades mit älterem Meldedatum deckt der Abruf nicht ab. */
+  /** Ältestes abgedecktes Meldedatum: die Zeitgrenze, bei Ende der Daten der Tag nach dem ältesten gelieferten. */
   from: string;
   at: string;
   bad: { links: Set<string>; withoutLink: boolean };
