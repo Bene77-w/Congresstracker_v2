@@ -53,7 +53,7 @@ const incompleteFetch = (laufId: string, p: Omit<FetchProtocol, "art">): Problem
 const unsortedText = (laufId: string, p: Omit<FetchProtocol, "art">, s: SortError) =>
   `${INCOMPLETE_REASON.unsortiert} Auf Seite ${s.seite}, Zeile ${s.zeile} steht das Meldedatum ${s.meldedatum}, davor auf Seite ${s.vorigeSeite}, Zeile ${s.vorigeZeile} der ${s.vorigesMeldedatum} (Seiten und Zeilen ab 0 gezählt, Zeilen ohne gültiges Meldedatum übersprungen).
 
-Aus diesem Abruf wurde nichts übernommen, auch nicht die Seiten davor, und nichts gilt als „nicht mehr geliefert“; bestehende Trades bleiben. Aus dieser Kammer kommen keine neuen Trades, bis die Ursache behoben ist.
+Aus diesem Abruf wurde nichts übernommen, auch nicht die Seiten davor, und nichts gilt als „nicht mehr geliefert“; bestehende Trades bleiben. Sortiert FMP nicht mehr nach Meldedatum, kommen aus dieser Kammer keine neuen Trades, bis die Ursache behoben ist. Hat FMP nur zwischen zwei Seitenabrufen Zeilen nach Seite 0 eingeschoben, wiederholen sich Zeilen am Seitenanfang; dann ist der nächste Lauf wieder vollständig.
 
 Rohdaten: Lauf ${laufId}, Versuch ${p.versuche.at(-1)?.nummer}, Seite ${s.seite} in ${p.endpunkt}.jsonl.gz. Der Abruf hört an der Zeitgrenze (${p.zeitgrenze}) auf und setzt dafür voraus, dass FMP absteigend nach Meldedatum liefert. Hat FMP die Sortierung geändert, muss die Abbruchregel in src/jobs/trades/fetch-trades.ts angepasst werden.`;
 
