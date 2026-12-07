@@ -428,6 +428,74 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     expect(symbolsIn(root)).toEqual(["AAA", "BBB"]);
   });
 
+  describe("Abdeckung des Wochenabrufs", () => {
+    // Absteigend nach Meldedatum wie bei FMP; zwei Trades teilen sich den Grenztag 2026-10-01.
+    const sameDay = fakeTrade({ symbol: "TAG", disclosureDate: "2026-10-01" });
+    const sameDayMissing = fakeTrade({ symbol: "TAG2", disclosureDate: "2026-10-01" });
+    const older = fakeTrade({ symbol: "ALT", disclosureDate: "2026-06-01" });
+
+    async function weeklyAfter(houseLatest: FakeDeliveries[string]) {
+      const root = newRoot();
+      const clock = createTestClock("2026-12-04T06:00:00Z");
+      await runDailyJob({
+        dataRoot: root,
+        legislators,
+        transport: deliver(a, b, sameDay, sameDayMissing, older),
+        clock,
+      });
+      clock.set("2026-12-06T06:00:00Z");
+      const transport = createFakeFmp({ "house-latest": houseLatest, "senate-latest": [[OLD_SENATE]] });
+      const weekly = await runWeeklyJob({ dataRoot: root, legislators, transport, clock });
+      const problems = readCopyIn(root)
+        .listProblems()
+        .map((p) => p.titel)
+        .sort();
+      return { weekly, symbols: symbolsIn(root), problems };
+    }
+
+    test("endet er vor der Zeitgrenze mit leerer Seite, entfernt er nur Trades nach dem ältesten gelieferten Meldedatum", async () => {
+      const { weekly, symbols, problems } = await weeklyAfter([[a, sameDay]]); // Seite 1 ist leer
+      expect(weekly.abrufe.house).toMatchObject({ vollstaendig: true, grund: "ende der daten" });
+      expect(symbols).toEqual(["AAA", "ALT", "TAG", "TAG2"]); // nur BBB (2026-11-20) fehlt
+      expect(problems).toEqual([
+        "Abruf von house-latest endete vor der Zeitgrenze",
+        "Nicht mehr geliefert: BBB von Erika Muster",
+      ]);
+    });
+
+    test("fehlerhafte Zeilen mit lesbarem Meldedatum zählen für das älteste gelieferte", async () => {
+      const bad = fakeTrade({ symbol: "KAPUTT", disclosureDate: "2026-09-01", amount: 5 });
+      const { symbols, problems } = await weeklyAfter([[a, sameDay, bad]]);
+      expect(symbols).toEqual(["AAA", "ALT", "TAG"]); // TAG2 (2026-10-01) liegt jetzt im abgedeckten Zeitraum
+      expect(problems).toEqual([
+        "Abruf von house-latest endete vor der Zeitgrenze",
+        "Fehlerhafte Zeile von house-latest",
+        "Nicht mehr geliefert: BBB von Erika Muster",
+        "Nicht mehr geliefert: TAG2 von Erika Muster",
+      ]);
+    });
+
+    test("erreicht er die Zeitgrenze, entfernt er jeden fehlenden Trade bis zu ihr", async () => {
+      const { weekly, symbols, problems } = await weeklyAfter([[a, sameDay, OLD]]);
+      expect(weekly.abrufe.house).toMatchObject({ grund: "zeitgrenze erreicht" });
+      expect(symbols).toEqual(["AAA", "TAG"]);
+      expect(problems).toEqual([
+        "Nicht mehr geliefert: ALT von Erika Muster",
+        "Nicht mehr geliefert: BBB von Erika Muster",
+        "Nicht mehr geliefert: TAG2 von Erika Muster",
+      ]);
+    });
+
+    test("steigt das Meldedatum innerhalb des Abrufs, entfernt er nichts und meldet es", async () => {
+      const { symbols, problems } = await weeklyAfter([
+        [a, sameDay],
+        [older, b, OLD],
+      ]);
+      expect(symbols).toEqual(["AAA", "ALT", "BBB", "TAG", "TAG2"]);
+      expect(problems).toEqual(["Abruf von house-latest nicht nach Meldedatum sortiert"]);
+    });
+  });
+
   test("fehlerhafte Zeilen im Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren link alle", async () => {
     const { root, clock } = await afterDailyRun();
     const badSamePtr = { ...b, symbol: "BBB", disclosureDate: "kaputt" };

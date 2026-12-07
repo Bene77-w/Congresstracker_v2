@@ -1,5 +1,6 @@
 import type { Problem } from "../../shared/api.ts";
 import {
+  addDays,
   PRICE_ENDPOINT,
   PRICE_FIELDS,
   priceRowSchema,
@@ -198,6 +199,3 @@ export function replayPrices(fmpRaw: string) {
 type TradeSymbol = { symbol?: string | null; transactionDate?: string | null };
 
 const byDate = (a: PricePoint, b: PricePoint) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-
-const addDays = (day: string, days: number) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);

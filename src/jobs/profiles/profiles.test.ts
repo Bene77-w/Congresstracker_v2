@@ -235,7 +235,15 @@ describe("Profil-Update im Wochenjob", () => {
       dataRoot: root,
       legislators: repo.url,
       transport: createFakeFmp({
-        "house-latest": [[...houseCases.map(([t]) => t), OLD]],
+        // wie FMP nach Meldedatum absteigend
+        "house-latest": [
+          [
+            ...houseCases
+              .map(([t]) => t)
+              .sort((x, y) => String(y.disclosureDate).localeCompare(String(x.disclosureDate))),
+            OLD,
+          ],
+        ],
         "senate-latest": [[...senateCases.map(([t]) => t), OLD_SENATE]],
       }),
       clock: createTestClock("2026-11-22T06:00:00Z"),

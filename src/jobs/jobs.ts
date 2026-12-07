@@ -1,6 +1,6 @@
 import type { Problem } from "../shared/api.ts";
 import { latestCommittee } from "../shared/committees.ts";
-import { TRADE_ENDPOINTS, TRADES_SINCE } from "../shared/fmp.ts";
+import { addDays, TRADE_ENDPOINTS, TRADES_SINCE } from "../shared/fmp.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL } from "../shared/prices.ts";
 import type { Chamber } from "../shared/trade-id.ts";
@@ -79,7 +79,7 @@ export const runDailyJob = (context: JobContext) =>
  */
 export const runWeeklyJob = (context: JobContext) =>
   runTradesJob(context, "woechentlich", (_chamber, _previous, today) => {
-    const yearBack = isoDay(new Date(Date.parse(today) - 365 * DAY_MS));
+    const yearBack = addDays(today, -365);
     return yearBack < TRADES_SINCE ? TRADES_SINCE : yearBack;
   });
 
