@@ -177,15 +177,10 @@ async function runTradesJob(
     const members = profiles.map(({ bioguide, profile }) => ({ bioguide, profile }));
     const { trades, problems } = rebuildTrades(layout.fmpRaw, members);
     const prices = replayPrices(layout.fmpRaw);
-    if (art === "taeglich")
-      await prices.fetch(
-        client,
-        run,
-        trades.map((t) => t.symbol),
-      );
+    if (art === "taeglich") await prices.fetch(client, run, trades);
     const classifications = replayClassifications(layout.fmpRaw);
     if (art === "woechentlich") {
-      const symbols = prices.symbols(trades.map((t) => t.symbol)).filter((s) => s !== INDEX_SYMBOL);
+      const symbols = prices.symbols(trades).filter((s) => s !== INDEX_SYMBOL);
       await classifications.fetch(client, run, symbols);
     }
     const { problems: priceProblems, ...priceData } = prices.result();

@@ -62,7 +62,9 @@ export const PRICE_FIELDS = [
 export const priceRowSchema = z.looseObject({ date: isoDate, close: z.number().positive() });
 
 export const SYMBOL_CHANGE_FIELDS = ["date", "companyName", "oldSymbol", "newSymbol"] as const;
+/** Eintrittsprüfung eines Tickerwechsels: Pflicht sind Tag, altes und neues Symbol. */
 export const symbolChangeSchema = z.looseObject({
+  date: isoDate,
   oldSymbol: z.string().min(1),
   newSymbol: z.string().min(1),
 });
