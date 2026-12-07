@@ -3,6 +3,8 @@
 // Der Kern kennt keine Quelle beim Namen, er nutzt nur die Schnittstellen der Teile.
 import type { Problem, SourceTrade } from "../shared/api.ts";
 import type { Classification } from "../shared/classification.ts";
+import type { CommitteeValue, Seat } from "../shared/committees.ts";
+import type { ProfileValue } from "../shared/legislators.ts";
 import type { PricePoint } from "../shared/prices.ts";
 import { PART_LABELS, PARTS, type Part, type SourceSelection } from "../shared/sources.ts";
 import type { SymbolChange } from "../shared/symbol-changes.ts";
@@ -10,7 +12,6 @@ import type { Chamber } from "../shared/trade-id.ts";
 import type { JobKind } from "../storage/job-status.ts";
 import type { Clock } from "./clock.ts";
 import type { ProblemLog } from "./entry-check.ts";
-import type { ProfileUpdateResult } from "./profiles/update-profiles.ts";
 
 /** Was ein Adapter beim Öffnen bekommt: die Datenwurzel (Rohdaten je Quelle) und die Uhr. */
 export interface SourceContext {
@@ -127,9 +128,49 @@ export interface SectorPort {
   };
 }
 
-/** Teil Kongress. */
+/** Einträge eines Bereichs; `geschuetzt` sind Schlüssel fehlerhafter Einträge, deren Stand bleibt. */
+export interface CongressArea<T> {
+  werte: Map<string, T>;
+  geschuetzt: Set<string>;
+}
+
+/**
+ * Momentaufnahme der Kongress-Quelle (Quellstand, Glossar). Ausschüsse und Sitze haben Codes
+ * `<Kongress>:<thomas_id>` im Kongress von `datum`; ein Bereich ist `null`, wenn er in diesem Stand
+ * nicht neu gelesen wurde (unverändert) oder fehlt bzw. unlesbar ist: Dann bleibt sein letzter Stand.
+ */
+export interface CongressSnapshot {
+  /** ID des Stands in der Quelle (congress-legislators: Commit). */
+  stand: string;
+  zeitpunkt: string;
+  /** Tag des Stands (JJJJ-MM-TT); ab ihm gelten seine Änderungen. */
+  datum: string;
+  /** Hash über die Eingabe: gleicher Hash, gleiche Eingabe. */
+  hash: string;
+  /** Profilwerte aller lesbaren Personen mit Amtszeit ab dem 119. Kongress. */
+  personen: ReadonlyMap<string, ProfileValue>;
+  ausschuesse: CongressArea<CommitteeValue> | null;
+  sitze: ReadonlyMap<string, CongressArea<Seat>> | null;
+}
+
+/** Teil Kongress: Momentaufnahmen der Quelle; Wechsel, Korrekturen und Rollen erledigt der Kern. */
 export interface CongressPort {
-  update(profilesDir: string, run: { now: Date; laufId: string }): ProfileUpdateResult;
+  /** Gilt die Aufbauphase für erste Eintritte (verzögerte Nachträge zu Kongressbeginn)? */
+  aufbauphase: boolean;
+  /**
+   * Holt die Quelle und liefert ihre Momentaufnahmen nach dem Stand `nach` in Reihenfolge (ohne
+   * `nach` alle seit Beginn des Bestands), bei `nurAktuell` nur den aktuellen Stand mit allen
+   * Bereichen. Probleme beim Lesen meldet der Adapter über `report`.
+   */
+  snapshots(
+    request: { nach: string | null; nurAktuell: boolean },
+    report: (problem: Problem) => void,
+  ): Iterable<CongressSnapshot>;
+  /**
+   * Letzte Änderung des Bereichs, an dem sich zeigt, ob die Quelle stillsteht; `was` benennt ihn
+   * für die Meldung. `null`, wenn es keine gibt.
+   */
+  letzteAenderung(): { stand: string; zeitpunkt: string; was: string } | null;
 }
 
 /** Ein geöffneter Adapter: je bedientem Teil seine Schnittstelle. */

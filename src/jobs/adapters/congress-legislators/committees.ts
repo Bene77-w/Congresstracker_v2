@@ -1,26 +1,47 @@
 // Lesen von `committees-current.yaml` und `committee-membership-current.yaml` eines Quellstands.
 import { CORE_SCHEMA, load } from "js-yaml";
+import { z } from "zod";
 import type { Problem } from "../../../shared/api.ts";
-import {
-  COMMITTEES_FILE,
-  type CommitteeValue,
-  committeeSchema,
-  KNOWN_COMMITTEE_FIELDS,
-  MEMBERSHIP_FILE,
-  roleOf,
-  type Seat,
-  seatSchema,
-} from "../../../shared/committees.ts";
+import type { CommitteeValue, Seat } from "../../../shared/committees.ts";
 import { hash16 } from "../../../shared/trade-id.ts";
-import type { SourceState } from "./source.ts";
+import type { CongressArea } from "../../sources.ts";
+import { COMMITTEES_FILE, MEMBERSHIP_FILE, type SourceState } from "./source.ts";
 
 type Report = (p: Problem) => void;
 
-/** Gelesene Einträge einer Datei; `geschuetzt` sind Schlüssel fehlerhafter Einträge, deren Stand bleibt. */
-export interface ReadResult<T> {
-  werte: Map<string, T>;
-  geschuetzt: Set<string>;
-}
+const text = z.string().min(1);
+const bioguideId = z.string().regex(/^[A-Z]\d{6}$/);
+
+/** Ein Ausschuss aus `committees-current.yaml` mit seinen Unterausschüssen. */
+export const committeeSchema = z.looseObject({
+  type: z.enum(["house", "senate", "joint"]),
+  name: text,
+  thomas_id: z.string().regex(/^[A-Z]{4}$/),
+  subcommittees: z.array(z.looseObject({ name: text, thomas_id: z.string().regex(/^\d{2}$/) })).optional(),
+});
+
+/** Ein Sitz aus `committee-membership-current.yaml`. `chamber` (Joint) wird nicht gespeichert. */
+export const seatSchema = z.looseObject({
+  name: text.optional(),
+  party: z.enum(["majority", "minority"]),
+  rank: z.number().int().min(1).optional(),
+  title: text.optional(),
+  bioguide: bioguideId,
+  chamber: z.enum(["house", "senate"]).optional(),
+});
+
+/** Bekannte Felder, Stand der Quelle seit 2025; ein anderes Feld wird als neu gemeldet. */
+export const KNOWN_COMMITTEE_FIELDS = {
+  committee: [
+    ...["type", "name", "thomas_id", "subcommittees", "url", "minority_url", "house_committee_id"],
+    ...["senate_committee_id", "address", "phone", "rss_url", "minority_rss_url", "jurisdiction"],
+    ...["jurisdiction_source", "youtube_id", "wikipedia"],
+  ],
+  subcommittee: ["name", "thomas_id", "address", "phone", "wikipedia"],
+  seat: ["name", "party", "rank", "title", "bioguide", "chamber"],
+} as const;
+
+type ReadResult<T> = CongressArea<T>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -139,14 +160,6 @@ export function readMembership(
         continue;
       }
       const { party: side, rank, title, bioguide } = checked.data;
-      if (roleOf(title) === null) {
-        report({
-          schluessel: `profil-unbekannter-titel:${title}`,
-          zeitpunkt: state.zeitpunkt,
-          titel: `Unbekannter Rollentitel „${title}“`,
-          text: `Der Titel wird gespeichert und angezeigt, aber keiner Rolle zugeordnet. Zuerst gesehen in ${thomasId} im Quellstand ${state.commit.slice(0, 7)} vom ${state.datum}.`,
-        });
-      }
       seats.werte.set(bioguide, {
         side,
         ...(rank !== undefined && { rank }),

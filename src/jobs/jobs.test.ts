@@ -7,6 +7,7 @@ import { dataLayout } from "../shared/paths.ts";
 import { readJobStatus } from "../storage/job-status.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
+import { congressLegislatorsPort } from "./adapters/congress-legislators/snapshots.ts";
 import { createSourceRepo } from "./adapters/congress-legislators/source.ts";
 import { readRawRecords } from "./adapters/fmp/raw-data.ts";
 import { readProtocols } from "./adapters/fmp/runs.ts";
@@ -55,10 +56,12 @@ const { url: legislators } = createLegislatorsRepo([
 function newRoot() {
   const root = mkdtempSync(join(tmpdir(), "ct-job-"));
   const layout = dataLayout(root);
-  updateProfiles(createSourceRepo(layout.legislators, legislators), layout.profiles, {
-    now: new Date("2026-12-01T00:00:00Z"),
-    laufId: "vorbereitung",
-  });
+  updateProfiles(
+    congressLegislatorsPort(createSourceRepo(layout.legislators, legislators)),
+    { name: "congress-legislators", label: "congress-legislators" },
+    layout.profiles,
+    { now: new Date("2026-12-01T00:00:00Z"), laufId: "vorbereitung" },
+  );
   return root;
 }
 

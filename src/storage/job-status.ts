@@ -47,7 +47,7 @@ export interface ContainerRunEntry {
 export type JobStatusEntry = JobRunEntry | ContainerRunEntry;
 
 /** Quellen der Läufe, bevor die Quelle je Teil wählbar wurde. */
-const SOURCES_BEFORE_SELECTION: SourceSelection = {
+export const SOURCES_BEFORE_SELECTION: SourceSelection = {
   trades: "fmp",
   kurse: "fmp",
   sektor: "fmp",

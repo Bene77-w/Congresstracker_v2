@@ -10,7 +10,7 @@ import {
 } from "../../shared/committees.ts";
 import type { ProfileFile } from "../../shared/legislators.ts";
 import { hash16 } from "../../shared/trade-id.ts";
-import { type ProcessedState, profileLayout } from "./update-profiles.ts";
+import { profileLayout, readProcessedStates, stateOf } from "./update-profiles.ts";
 
 /**
  * Liest die Korrekturdatei. Fehlerhafte Einträge werden gemeldet und ignoriert, eine unlesbare
@@ -63,10 +63,9 @@ export function correctedMemberships(
 ): { memberships: MembershipRow[]; problems: Problem[] } {
   const layout = profileLayout(profilesDir);
   const { corrections, problems } = readCorrections(layout.corrections, zeitpunkt);
-  const states: ProcessedState[] = existsSync(layout.states)
-    ? JSON.parse(readFileSync(layout.states, "utf8"))
-    : [];
-  const days = new Map(states.map((s) => [s.commit, s.zeitpunkt.slice(0, 10)]));
+  const days = new Map(
+    readProcessedStates(profilesDir).map((s) => [stateOf(s).ref, s.zeitpunkt.slice(0, 10)]),
+  );
   const commitDay = (quellstand: string) => days.get(quellstand) ?? "";
   const byPerson = Map.groupBy(corrections, (c) => c.bioguide);
 

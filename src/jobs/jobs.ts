@@ -18,7 +18,7 @@ import { type Clock, isoDay, oneMonthBefore } from "./clock.ts";
 import { createDataRepo, type DataRepoRemote } from "./data-repo.ts";
 import { replayPrices } from "./prices/prices.ts";
 import { correctedMemberships } from "./profiles/corrections.ts";
-import { readCommitteeDirectory, readProfiles } from "./profiles/update-profiles.ts";
+import { readCommitteeDirectory, readProfiles, updateProfiles } from "./profiles/update-profiles.ts";
 import { replayClassifications } from "./securities/classifications.ts";
 import {
   type OpenedSources,
@@ -181,7 +181,12 @@ async function runTradesJob(
     meldungen,
   };
   if (art === "woechentlich") {
-    const { fehler, ...result } = sources.kongress.update(layout.profiles, { now: clock.now(), laufId });
+    const { fehler, ...result } = updateProfiles(
+      sources.kongress,
+      { name: sources.auswahl.kongress, label: sources.labels.kongress },
+      layout.profiles,
+      { now: clock.now(), laufId },
+    );
     entry.profile = { quellstaende: result.quellstaende, ...(fehler && { fehler }) };
     meldungen.push(...result.meldungen);
   }
