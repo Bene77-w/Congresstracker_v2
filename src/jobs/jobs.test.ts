@@ -812,30 +812,50 @@ describe("Kurse", () => {
 
     // FREI wird zu FREI2 und bleibt frei, WIEDER wird zu WIEDER2 und am 2026-06-03 neu vergeben.
     // Mitglieder melden beide alten Symbole nach dem Wechsel weiter.
+    const afterChange = (prices: (params: Readonly<Record<string, string>>) => FakePage) =>
+      createFakeFmp({
+        "house-latest": [
+          [
+            ...before,
+            fakeTrade({ symbol: "FREI", transactionDate: "2026-06-05" }),
+            fakeTrade({ symbol: "WIEDER", transactionDate: "2026-06-05" }),
+            OLD,
+          ],
+        ],
+        "senate-latest": [[OLD_SENATE]],
+        "symbol-change": [
+          [
+            { date: "2026-06-01", companyName: "Frei Inc", oldSymbol: "FREI", newSymbol: "FREI2" },
+            { date: "2026-06-01", companyName: "Wieder Inc", oldSymbol: "WIEDER", newSymbol: "WIEDER2" },
+          ],
+        ],
+        [PRICES]: prices,
+      });
+
+    // Scheitert das Neuladen (Fehler, unerwartetes Format), bleibt alles; der nächste Lauf lädt neu.
+    clock.set("2026-06-09T06:00:00Z");
+    const failed = afterChange((params) =>
+      params.symbol === "FREI"
+        ? { status: 500, body: "Internal Server Error" }
+        : params.symbol === "WIEDER"
+          ? { status: 200, body: "{}" }
+          : pricesUntil("2026-06-08")(params),
+    );
+    await runDailyJob({ dataRoot: root, legislators, transport: failed, clock });
+    expect(priceCalls(failed)).toEqual(
+      expect.arrayContaining(["FREI ab 2025-01-01", "WIEDER ab 2025-01-01"]),
+    );
+    expect(closes(root, "FREI")["2026-05-27"]).toBe(7);
+    expect(closes(root, "WIEDER")["2026-05-27"]).toBe(7);
+
     clock.set("2026-06-10T06:00:00Z");
-    const after = createFakeFmp({
-      "house-latest": [
-        [
-          ...before,
-          fakeTrade({ symbol: "FREI", transactionDate: "2026-06-05" }),
-          fakeTrade({ symbol: "WIEDER", transactionDate: "2026-06-05" }),
-          OLD,
-        ],
-      ],
-      "senate-latest": [[OLD_SENATE]],
-      "symbol-change": [
-        [
-          { date: "2026-06-01", companyName: "Frei Inc", oldSymbol: "FREI", newSymbol: "FREI2" },
-          { date: "2026-06-01", companyName: "Wieder Inc", oldSymbol: "WIEDER", newSymbol: "WIEDER2" },
-        ],
-      ],
-      [PRICES]: (params) =>
-        params.symbol === "FREI"
-          ? []
-          : params.symbol === "WIEDER"
-            ? fakePriceRows("WIEDER", "2026-06-03", "2026-06-09", () => 20)
-            : pricesUntil("2026-06-09")(params),
-    });
+    const after = afterChange((params) =>
+      params.symbol === "FREI"
+        ? []
+        : params.symbol === "WIEDER"
+          ? fakePriceRows("WIEDER", "2026-06-03", "2026-06-09", () => 20)
+          : pricesUntil("2026-06-09")(params),
+    );
     await runDailyJob({ dataRoot: root, legislators, transport: after, clock });
 
     expect(priceCalls(after)).toEqual(expect.arrayContaining(["FREI ab 2025-01-01", "WIEDER ab 2025-01-01"]));
@@ -844,13 +864,28 @@ describe("Kurse", () => {
 
     // Nach dem Vollabruf schreibt der Tagesjob wieder fort.
     clock.set("2026-06-11T06:00:00Z");
-    const next = createFakeFmp({
-      "house-latest": [[OLD]],
-      "senate-latest": [[OLD_SENATE]],
-      [PRICES]: pricesUntil("2026-06-10", () => 20),
-    });
+    const next = afterChange(pricesUntil("2026-06-10", () => 20));
     await runDailyJob({ dataRoot: root, legislators, transport: next, clock });
     expect(priceCalls(next)).toContain("WIEDER ab 2026-06-02");
+
+    // Ein späterer leerer Vollabruf des neuen Inhabers ersetzt nichts (Regel aus #30).
+    clock.set("2026-06-12T06:00:00Z");
+    const deviating = afterChange((params) =>
+      params.symbol === "WIEDER"
+        ? params.from === "2025-01-01"
+          ? []
+          : fakePriceRows("WIEDER", String(params.from), "2026-06-11", () => 99)
+        : pricesUntil("2026-06-11")(params),
+    );
+    await runDailyJob({ dataRoot: root, legislators, transport: deviating, clock });
+    expect(priceCalls(deviating)).toContain("WIEDER ab 2025-01-01");
+    const daily = { frei: closes(root, "FREI"), wieder: closes(root, "WIEDER") };
+    expect(daily.wieder["2026-06-10"]).toBe(20);
+
+    // Der Neubau aus den Rohdaten (Wochenjob ruft keine Kurse ab) ergibt dieselben Reihen.
+    clock.set("2026-06-14T06:00:00Z");
+    await runWeeklyJob({ dataRoot: root, legislators, transport: afterChange(() => []), clock });
+    expect({ frei: closes(root, "FREI"), wieder: closes(root, "WIEDER") }).toEqual(daily);
   });
 
   test("fehlt einem Tickerwechsel das Datum, gilt er nicht und erscheint auf „Meldungen“", async () => {

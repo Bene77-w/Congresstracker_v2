@@ -33,9 +33,10 @@ const CHANGE_KNOWN = new Set<string>(SYMBOL_CHANGE_FIELDS);
  * Kurse aus den Rohdaten (ADR zu Kursen): Je Symbol gilt der jüngste erfolgreiche Vollabruf,
  * fortgeschrieben mit späteren Tagesabrufen, die im Überlappungsfenster mit ihm übereinstimmen. Ein
  * abweichender Tagesabruf zählt nie; erst ein späterer Vollabruf ersetzt die Reihe. Ein Vollabruf
- * ohne Kurse (delistet, unbekannt) ersetzt nichts, außer das Symbol hat vor dem Abruf den Inhaber
- * gewechselt: Dann gehören die Kurse dem vorigen Inhaber und fallen weg. Der Tagesjob wendet seine Antworten in derselben
- * Reihenfolge an, wie sie in den Rohdaten stehen; so ist das Ergebnis dasselbe wie beim Neubau.
+ * ohne Kurse (delistet, unbekannt) ersetzt nichts, außer das Symbol hat seit dem letzten Vollabruf
+ * den Inhaber gewechselt: Dann gehören die Kurse dem vorigen Inhaber und fallen weg. Der Tagesjob
+ * wendet seine Antworten in derselben Reihenfolge an, wie sie in den Rohdaten stehen; so ist das
+ * Ergebnis dasselbe wie beim Neubau.
  */
 export function replayPrices(fmpRaw: string) {
   const series = new Map<string, PricePoint[]>();
@@ -47,12 +48,14 @@ export function replayPrices(fmpRaw: string) {
   const requested = new Set<string>();
   /** Tag des letzten erfolgreichen Vollabrufs je Symbol, auch ohne Kurse. */
   const fullFetchDay = new Map<string, string>();
-  /** Letzter Wechsel von `symbol` vor `day`. */
-  const changedBefore = (symbol: string, day: string) =>
-    [...(ownChanges.get(symbol) ?? [])]
+  /** Hat `symbol` vor `day`, aber nach seinem letzten Vollabruf den Inhaber gewechselt? */
+  const changedSinceFullFetch = (symbol: string, day: string) => {
+    const changed = [...(ownChanges.get(symbol) ?? [])]
       .filter((d) => d < day)
       .sort()
       .at(-1);
+    return changed !== undefined && (fullFetchDay.get(symbol) ?? "") <= changed;
+  };
   /** Liegt schon ein erfolgreicher Abruf mit `limit` vor (siehe `SYMBOL_CHANGE_BACKFILL`)? */
   let backfilled = false;
   const log = createProblemLog();
@@ -99,9 +102,9 @@ export function replayPrices(fmpRaw: string) {
     const full = (params.get("from") ?? PRICES_SINCE) <= PRICES_SINCE;
     const day = record.abrufzeit.slice(0, 10);
     if (full && record.status === 200 && parseRows(record.body)) {
-      fullFetchDay.set(symbol, day);
       // Neu vergeben oder frei: Die gespeicherten Kurse gehören dem vorigen Inhaber.
-      if (byDay.size === 0 && changedBefore(symbol, day)) series.delete(symbol);
+      if (byDay.size === 0 && changedSinceFullFetch(symbol, day)) series.delete(symbol);
+      fullFetchDay.set(symbol, day);
     }
     if (byDay.size === 0) return "ohne kurse";
     const points = [...byDay].map(([date, close]) => ({ date, close })).sort(byDate);
@@ -171,8 +174,7 @@ export function replayPrices(fmpRaw: string) {
 
       for (const symbol of symbols(trades)) {
         const last = series.get(symbol)?.at(-1)?.date;
-        const changed = changedBefore(symbol, today);
-        const stale = changed !== undefined && (fullFetchDay.get(symbol) ?? "") <= changed;
+        const stale = changedSinceFullFetch(symbol, today);
         // Reicht die Überlappung vor 2025-01-01, ist der Abruf ein Vollabruf.
         const from = last && !stale ? addDays(last, -OVERLAP_DAYS) : PRICES_SINCE;
         if ((await fetchFrom(symbol, from)) === "abweichend") {
