@@ -10,4 +10,9 @@ Blockiert durch: 05
 - [ ] Trades, Kurse und Sektor von verschiedenen Quellen gleichzeitig.
 - [ ] Kongress A → B → A mit Anschluss an gespeicherte Profile, ohne Nachspielen der Commits aus der Zeit von B, Wechselmeldung mit Zahl der Personen und Sitze, abgebrochener Lauf nach Wechsel.
 - [ ] Ungültige Auswahl bricht vor dem Abruf ab (aus 01) und Wochenjob nach Wechsel fällig (aus 05) auch mit dem erfundenen Adapter.
+Aus Review 2 übernommen:
+
+- [ ] Rückwechsel zu einem Stand, der älter ist als die letzte gespeicherte Änderung der anderen Quelle: Unterschiede gelten ab dieser Änderung, der Verlauf der anderen Quelle bleibt im Zeitstrahl.
+- [ ] Rückwechsel zu einem schon verarbeiteten Stand (A(X) → B → A(X), zweimal): je Wechsel eigener Verweis und eigene Meldung; ein Abbruch nach dem Schreiben der Profile wird beim nächsten Lauf verworfen und neu abgespielt.
+
 - [ ] Danach **Final Review** über den Gesamtdiff (siehe Übersicht).

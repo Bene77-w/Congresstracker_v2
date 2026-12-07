@@ -30,13 +30,22 @@ export type ProcessedState = {
   zeitpunkt: string;
   /** Hash über die Eingabe: gleicher Hash, gleiche Eingabe. */
   hash: string;
-} & ({ quelle: string; stand: string } | { commit: string });
+} & (
+  | {
+      quelle: string;
+      stand: string;
+      /** Lauf, in dem die Quelle gewechselt wurde: Derselbe Stand kann so mehrmals eingetragen sein. */
+      wechsel?: string;
+    }
+  | { commit: string }
+);
 
 /** Quelle, Stand und Verweis (`quellstand` der Änderungen) eines verarbeiteten Quellstands. */
 export function stateOf(state: ProcessedState): { quelle: string; stand: string; ref: string } {
   if ("commit" in state)
     return { quelle: SOURCES_BEFORE_SELECTION.kongress, stand: state.commit, ref: state.commit };
-  return { quelle: state.quelle, stand: state.stand, ref: `${state.quelle}:${state.stand}` };
+  const ref = `${state.quelle}:${state.stand}${state.wechsel ? `@${state.wechsel}` : ""}`;
+  return { quelle: state.quelle, stand: state.stand, ref };
 }
 
 /** Die Liste der verarbeiteten Quellstände. */
@@ -87,7 +96,7 @@ export function updateProfiles(
   };
   try {
     return {
-      quellstaende: replayStates(port, source, profilesDir, now, report),
+      quellstaende: replayStates(port, source, profilesDir, { now, laufId }, report),
       meldungen: [...meldungen.values()],
     };
   } catch (error) {
@@ -108,7 +117,7 @@ function replayStates(
   port: CongressPort,
   source: { name: string; label: string },
   profilesDir: string,
-  now: Date,
+  { now, laufId }: { now: Date; laufId: string },
   report: (p: Problem) => void,
 ): number {
   const layout = profileLayout(profilesDir);
@@ -159,23 +168,44 @@ function replayStates(
     }
   }
 
+  // Nach einem Wechsel gelten Unterschiede frühestens ab der letzten gespeicherten Änderung. Sonst
+  // stünde eine Änderung vor dem Verlauf der vorigen Quelle (die Listen sind nach Datum geordnet), etwa
+  // beim Rückwechsel zu einer Quelle, deren aktueller Stand älter ist als der letzte der anderen.
+  const floor = switched
+    ? [
+        ...[...profiles.values()].flatMap((p) => [p.profil, ...Object.values(p.mitgliedschaften)]),
+        ...Object.values(directory),
+      ]
+        .map((changes) => changes.at(-1)?.datum ?? "")
+        .sort()
+        .at(-1)
+    : undefined;
+
   let count = 0;
   const switchedPersons = new Set<string>();
   let switchedSeats = 0;
-  let switchState: CongressSnapshot | undefined;
+  let switchState: (CongressSnapshot & { tag: string }) | undefined;
   for (const state of port.snapshots({ nach: after, nurAktuell: switched }, report)) {
     count++;
-    const ref = `${source.name}:${state.stand}`;
+    const entry: ProcessedState = {
+      quelle: source.name,
+      stand: state.stand,
+      ...(switched ? { wechsel: laufId } : {}),
+      zeitpunkt: state.zeitpunkt,
+      hash: state.hash,
+    };
+    const { ref } = stateOf(entry);
+    const day = floor && floor > state.datum ? floor : state.datum;
     for (const [id, wert] of state.personen) {
       const profile = profileOf(id);
       if (isDeepStrictEqual(profile.profil.at(-1)?.wert, wert)) continue;
-      profile.profil.push({ quellstand: ref, datum: state.datum, wert });
+      profile.profil.push({ quellstand: ref, datum: day, wert });
       changed.add(id);
       if (switched) switchedPersons.add(id);
     }
 
     const congress = congressOn(state.datum);
-    const change = <T>(wert: T | null, datum = state.datum): Change<T> => ({ quellstand: ref, datum, wert });
+    const change = <T>(wert: T | null, datum = day): Change<T> => ({ quellstand: ref, datum, wert });
 
     const committees = state.ausschuesse;
     if (committees) {
@@ -214,12 +244,12 @@ function replayStates(
         const changes = profile.mitgliedschaften[code] ?? [];
         // Titelvarianten derselben Rolle sind kein neuer Sitz; der gespeicherte Titel bleibt.
         if (seatEquals(changes.at(-1)?.wert ?? null, seat)) continue;
-        const entry = change(
+        const added = change(
           seat,
-          changes.length === 0 && port.aufbauphase ? entryDay(profile, congress, state.datum) : state.datum,
+          changes.length === 0 && port.aufbauphase ? entryDay(profile, congress, day) : day,
         );
-        profile.mitgliedschaften[code] = [...changes, entry];
-        before.set(id, entry);
+        profile.mitgliedschaften[code] = [...changes, added];
+        before.set(id, added);
         changed.add(id);
         if (switched) switchedSeats++;
       }
@@ -233,8 +263,8 @@ function replayStates(
       seated.set(code, before);
     }
 
-    processed.push({ quelle: source.name, stand: state.stand, zeitpunkt: state.zeitpunkt, hash: state.hash });
-    switchState = state;
+    processed.push(entry);
+    switchState = { ...state, tag: day };
   }
 
   mkdirSync(layout.persons, { recursive: true });
@@ -245,10 +275,10 @@ function replayStates(
   if (switched && switchState && last) {
     const previous = stateOf(last).quelle;
     report({
-      schluessel: `kongress-quelle-gewechselt:${source.name}:${switchState.stand}`,
+      schluessel: `kongress-quelle-gewechselt:${source.name}:${laufId}`,
       zeitpunkt: switchState.zeitpunkt,
       titel: `Kongress-Quelle gewechselt: ${source.label}`,
-      text: `Statt ${previous} ist ${source.label} die Kongress-Quelle. Ihr aktueller Stand ${switchState.stand} vom ${switchState.datum} weicht bei ${switchedPersons.size} Personen und ${switchedSeats} Sitzen vom gespeicherten Stand ab; diese Änderungen gelten ab dem ${switchState.datum}. Frühere Stände dieser Quelle werden nicht nachgespielt.`,
+      text: `Statt ${previous} ist ${source.label} die Kongress-Quelle. Ihr aktueller Stand ${switchState.stand} vom ${switchState.datum} weicht bei ${switchedPersons.size} Personen und ${switchedSeats} Sitzen vom gespeicherten Stand ab; diese Änderungen gelten ab dem ${switchState.tag}. Frühere Stände dieser Quelle werden nicht nachgespielt.`,
     });
   }
 
