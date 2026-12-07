@@ -8,6 +8,7 @@ import { tradeId } from "../shared/trade-id.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
 import { readRawRecords } from "./fmp/raw-data.ts";
+import { readProtocols } from "./fmp/runs.ts";
 import { fmpUrl } from "./fmp/transport.ts";
 import { runDailyJob, runScheduledJobs, runWeeklyJob } from "./jobs.ts";
 import { createSourceRepo } from "./profiles/source.ts";
@@ -356,6 +357,126 @@ describe("Prüfung der Lieferungen", () => {
     expect(entry.meldungen[0]?.text).toContain("Seite 100");
   });
 
+  describe("Sortierung nach Meldedatum", () => {
+    /** Protokoll des letzten Abrufs eines Endpunkts. */
+    const lastProtocol = (root: string, endpunkt: string) =>
+      readProtocols(dataLayout(root).fmpRaw)
+        .filter((p) => p.protocol.endpunkt === endpunkt)
+        .at(-1);
+    const pagesFetched = (calls: readonly string[], endpoint: string) =>
+      calls
+        .filter((c) => c.startsWith(`${endpoint}?`))
+        .map((c) => new URLSearchParams(c.split("?")[1]).get("page"));
+
+    const existing = fakeTrade({ symbol: "ALT" });
+    const [x, newer] = [
+      fakeTrade({ symbol: "X" }),
+      fakeTrade({ symbol: "NEU", disclosureDate: "2026-12-02" }),
+    ];
+    const senateTrade = fakeTrade({ symbol: "SEN", senateID: "Y000002" });
+
+    test.each([
+      {
+        fall: "innerhalb einer Seite",
+        pages: [[x, newer], [OLD]],
+        stelle: { seite: 0, zeile: 1, vorigeSeite: 0, vorigeZeile: 0 },
+        geholt: ["0", "0"],
+      },
+      {
+        fall: "über eine Seitengrenze",
+        pages: [[x], [newer], [OLD]],
+        stelle: { seite: 1, zeile: 0, vorigeSeite: 0, vorigeZeile: 0 },
+        geholt: ["0", "1", "0"],
+      },
+    ])(
+      "Bruch $fall: nichts aus diesem Abruf übernommen, der übrige Lauf normal",
+      async ({ pages, stelle, geholt }) => {
+        const root = newRoot();
+        const c = clock();
+        await runDailyJob({
+          dataRoot: root,
+          legislators,
+          transport: createFakeFmp({ "house-latest": [[existing, OLD]], "senate-latest": [[OLD_SENATE]] }),
+          clock: c,
+        });
+        c.set("2026-12-05T06:00:00Z");
+        const fmp = createFakeFmp({ "house-latest": pages, "senate-latest": [[senateTrade, OLD_SENATE]] });
+        const entry = await runDailyJob({ dataRoot: root, legislators, transport: fmp, clock: c });
+
+        expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "unsortiert" });
+        expect(entry.abrufe.senate).toMatchObject({ vollstaendig: true });
+        expect(entry.lesekopie).toBe("neu gebaut");
+        const sortierfehler = { ...stelle, meldedatum: "2026-12-02", vorigesMeldedatum: "2026-11-20" };
+        expect(lastProtocol(root, "house-latest")?.protocol).toMatchObject({
+          angenommenerVersuch: null,
+          vollstaendig: false,
+          sortierfehler,
+        });
+        // Nach dem Bruch nur noch der Prüfabruf von Seite 0.
+        expect(pagesFetched(fmp.calls, "house-latest")).toEqual(geholt);
+        const symbols = filingsIn(root).flatMap((f) => f.trades.map((t) => t.symbol));
+        expect(symbols.sort()).toEqual(["ALT", "SEN"]);
+
+        const laufId = lastProtocol(root, "house-latest")?.run.laufId;
+        expect(entry.meldungen.map((m) => m.schluessel)).toEqual([
+          `abruf-unvollstaendig:${laufId}:house-latest`,
+        ]);
+        const text = entry.meldungen[0]?.text ?? "";
+        for (const part of [
+          `Seite ${stelle.seite}, Zeile ${stelle.zeile} steht das Meldedatum 2026-12-02`,
+          `Seite ${stelle.vorigeSeite}, Zeile ${stelle.vorigeZeile} der 2026-11-20`,
+          `Lauf ${laufId}, Versuch 1, Seite ${stelle.seite}`,
+          "nichts übernommen",
+          "keine neuen Trades, bis die Ursache behoben ist",
+          "src/jobs/trades/fetch-trades.ts",
+        ])
+          expect(text).toContain(part);
+      },
+    );
+
+    test("gleiche und ungültige Meldedaten sind kein Bruch", async () => {
+      const root = newRoot();
+      const rows = [
+        fakeTrade({ disclosureDate: "2026-11-20" }),
+        fakeTrade({ disclosureDate: "unbekannt" }), // als Text größer als jedes Datum
+        fakeTrade({ disclosureDate: "2026-11-20" }),
+        fakeTrade({ disclosureDate: "" }),
+        fakeTrade({ disclosureDate: "2026-11-10" }),
+      ];
+      const entry = await runDailyJob({
+        dataRoot: root,
+        legislators,
+        transport: createFakeFmp({ "house-latest": [rows, [OLD]], "senate-latest": [[OLD_SENATE]] }),
+        clock: clock(),
+      });
+      expect(entry.abrufe.house).toMatchObject({ vollstaendig: true, grund: "zeitgrenze erreicht" });
+      expect(lastProtocol(root, "house-latest")?.protocol.sortierfehler).toBeUndefined();
+    });
+
+    test("Bruch mit verschobener Seite 0, danach ein sauberer Versuch: vollständig ohne Sortierfehler", async () => {
+      const root = newRoot();
+      const before = [[x], [newer], [OLD]];
+      const after = [[newer, x], [OLD]];
+      const entry = await runDailyJob({
+        dataRoot: root,
+        legislators,
+        transport: createFakeFmp({
+          // Aufrufe 0 und 1 sind die Seiten des ersten Versuchs, danach ist Seite 0 verschoben.
+          "house-latest": (params, call) => (call < 2 ? before : after)[Number(params.page)] ?? [],
+          "senate-latest": [[OLD_SENATE]],
+        }),
+        clock: clock(),
+      });
+      expect(entry.abrufe.house).toMatchObject({ vollstaendig: true, grund: "zeitgrenze erreicht" });
+      expect(entry.meldungen).toEqual([]);
+      const protocol = lastProtocol(root, "house-latest")?.protocol;
+      expect(protocol?.angenommenerVersuch).toBe(2);
+      expect(protocol).not.toHaveProperty("sortierfehler");
+      const symbols = filingsIn(root).flatMap((f) => f.trades.map((t) => t.symbol));
+      expect(symbols.sort()).toEqual(["NEU", "X"]);
+    });
+  });
+
   test("gescheiterter Neubau: die alte Lesekopie bleibt aktiv, mit Meldung", async () => {
     const root = newRoot();
     const c = clock();
@@ -486,13 +607,14 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       ]);
     });
 
-    test("steigt das Meldedatum innerhalb des Abrufs, entfernt er nichts und meldet es", async () => {
-      const { symbols, problems } = await weeklyAfter([
+    test("ist er nicht nach Meldedatum sortiert, übernimmt und entfernt er nichts", async () => {
+      const { weekly, symbols, problems } = await weeklyAfter([
         [a, sameDay],
         [older, b, OLD],
       ]);
+      expect(weekly.abrufe.house).toMatchObject({ vollstaendig: false, grund: "unsortiert" });
       expect(symbols).toEqual(["AAA", "ALT", "BBB", "TAG", "TAG2"]);
-      expect(problems).toEqual(["Abruf von house-latest nicht nach Meldedatum sortiert"]);
+      expect(problems).toEqual([]);
     });
   });
 
@@ -1137,10 +1259,11 @@ describe("Klassifikation", () => {
       "2026-06-07T06:00:00Z",
       createFakeFmp({
         ...trades,
+        // Vor den älteren Meldungen, wie FMP nach Meldedatum absteigend liefert.
         "house-latest": [
           [
-            ...(trades["house-latest"][0] ?? []),
             fakeTrade({ symbol: "OLDCO", transactionDate: "2026-06-02" }),
+            ...(trades["house-latest"][0] ?? []),
           ],
         ],
         profile: ({ symbol = "" }) => [fakeProfileRow(symbol, { sector: sectors[symbol] ?? "" })],

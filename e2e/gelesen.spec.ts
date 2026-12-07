@@ -13,7 +13,12 @@ test("„gelesen“ lässt sich per Tastatur setzen und übersteht einen Neustar
   try {
     await page.goto(`${dashboard.url}/posteingang/neu`);
     await neu.getByRole("link", { name: /Max Beispiel/ }).press("Enter");
+    // Die Anzeige wechselt optimistisch; vor dem Neustart muss der Server gespeichert haben.
+    const saved = page.waitForResponse(
+      (r) => r.url().includes("/api/gelesen/") && r.request().method() === "POST",
+    );
     await page.getByRole("button", { name: "Als gelesen markieren", exact: true }).press("Enter");
+    expect((await saved).ok()).toBe(true);
     await expect(page.getByRole("button", { name: "Als ungelesen markieren" })).toBeVisible();
     await expect(neu.getByRole("link", { name: /Max Beispiel/ })).toHaveCount(0);
 
