@@ -15,6 +15,7 @@ import {
   type Problem,
   type PtrFiling,
   type PtrFilingSummary,
+  personName,
   READ_SCOPES,
   type ReadScope,
   type SecurityDetail,
@@ -22,7 +23,6 @@ import {
   type TradeDetail,
 } from "../shared/api.ts";
 import { classificationOn } from "../shared/classification.ts";
-import { personName } from "../shared/fmp.ts";
 import { latestTerm, memberName, servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL, noPriceReason, type PricePoint, tradeReturns } from "../shared/prices.ts";
@@ -129,7 +129,7 @@ const ptrFilings = perReadCopy((readCopy) => {
     tradeCount: trades.length,
     preview: trades
       .slice(0, FILING_PREVIEW_TRADES)
-      .map(({ tradeId, type, symbol, assetDescription }) => ({ tradeId, type, symbol, assetDescription })),
+      .map(({ tradeId, type, symbol, description }) => ({ tradeId, type, symbol, description })),
   }));
   return { byId: new Map(filings.map((f): [string, PtrFiling] => [f.ptrId, f])), filings, summaries };
 });

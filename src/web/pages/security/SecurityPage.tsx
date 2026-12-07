@@ -5,6 +5,7 @@ import {
   type Classification,
   type ClassificationChange,
 } from "../../../shared/classification.ts";
+import { ASSET_TYPE_LABELS } from "../../../shared/trade-values.ts";
 import {
   CLASSIFICATION_LABELS,
   ClassificationList,
@@ -40,8 +41,8 @@ const DIRECTION_LABELS = { buy: "Kauf", sell: "Verkauf", other: "Sonstiger Trade
 
 function SecurityView({ detail }: { detail: SecurityDetail }) {
   const { symbol, fetchedSymbol, classification, trades } = detail;
-  const description = trades.find((t) => t.assetDescription)?.assetDescription;
-  const assetTypes = [...new Set(trades.map((t) => t.assetType).filter(Boolean))].join(", ") || "–";
+  const description = trades.find((t) => t.description)?.description;
+  const assetTypes = [...new Set(trades.map((t) => ASSET_TYPE_LABELS[t.assetType]))].join(", ") || "–";
   const current = classification.at(-1);
   return (
     <Page title={description ? `${symbol} · ${description}` : symbol}>
@@ -63,7 +64,7 @@ function SecurityView({ detail }: { detail: SecurityDetail }) {
                 extra={
                   <>
                     <dt className="pt-2 text-ink-muted sm:py-2">
-                      Asset-Typ <span className="text-ink-subtle text-xs">laut Trades</span>
+                      Wertpapierart <span className="text-ink-subtle text-xs">laut Trades</span>
                     </dt>
                     <dd className="pb-2 sm:py-2">{assetTypes}</dd>
                   </>
@@ -72,7 +73,7 @@ function SecurityView({ detail }: { detail: SecurityDetail }) {
             </>
           ) : (
             <p className="mt-2 text-ink-muted">
-              FMP liefert für {fetchedSymbol} keine Klassifikation. Asset-Typ laut Trades: {assetTypes}.
+              FMP liefert für {fetchedSymbol} keine Klassifikation. Wertpapierart laut Trades: {assetTypes}.
             </p>
           )}
         </section>

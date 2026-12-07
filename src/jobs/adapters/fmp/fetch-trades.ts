@@ -1,9 +1,10 @@
-import { isoDate, TRADE_ENDPOINTS } from "../../../shared/fmp.ts";
+import { isoDate } from "../../../shared/dates.ts";
 import type { Chamber } from "../../../shared/trade-id.ts";
 import type { JobKind } from "../../../storage/job-status.ts";
 import type { Clock } from "../../clock.ts";
 import { parseRows } from "../../entry-check.ts";
 import type { FmpClient } from "./client.ts";
+import { TRADE_ENDPOINTS } from "./trade-id.ts";
 
 /** FMP liefert höchstens Seite 100 („Page maxed at 100“). */
 export const MAX_PAGE = 100;

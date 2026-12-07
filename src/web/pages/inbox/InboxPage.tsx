@@ -1,6 +1,6 @@
 import { Link, Outlet, useParams } from "@tanstack/react-router";
-import type { PtrFilingSummary } from "../../../shared/api.ts";
-import { personName } from "../../../shared/fmp.ts";
+import { type PtrFilingSummary, personName } from "../../../shared/api.ts";
+import { TRADE_TYPE_LABELS, type TradeType } from "../../../shared/trade-values.ts";
 import { MasterDetail } from "../../components/MasterDetail.tsx";
 import { QueryState } from "../../components/Page.tsx";
 import { ListSummary, ReadMarker } from "../../components/ReadToggle.tsx";
@@ -145,11 +145,7 @@ function FilingCard({
       </span>
       <span className="mt-2 flex flex-wrap gap-1.5">
         {filing.preview.map((trade) => (
-          <TradeChip
-            key={trade.tradeId}
-            type={trade.type}
-            label={trade.symbol || trade.assetDescription || "?"}
-          />
+          <TradeChip key={trade.tradeId} type={trade.type} label={trade.symbol || trade.description || "?"} />
         ))}
         {filing.tradeCount > filing.preview.length && (
           <span className="text-ink-subtle text-sm">+{filing.tradeCount - filing.preview.length}</span>
@@ -159,7 +155,7 @@ function FilingCard({
   );
 }
 
-export function TradeChip({ type, label }: { type: string | null; label: string }) {
+export function TradeChip({ type, label = TRADE_TYPE_LABELS[type] }: { type: TradeType; label?: string }) {
   const direction = tradeDirection(type);
   return (
     <span

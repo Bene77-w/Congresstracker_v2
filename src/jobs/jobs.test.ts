@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { dataLayout } from "../shared/paths.ts";
-import { tradeId } from "../shared/trade-id.ts";
 import { readJobStatus } from "../storage/job-status.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
 import { createSourceRepo } from "./adapters/congress-legislators/source.ts";
 import { readRawRecords } from "./adapters/fmp/raw-data.ts";
 import { readProtocols } from "./adapters/fmp/runs.ts";
+import { tradeId } from "./adapters/fmp/trade-id.ts";
 import { fmpUrl } from "./adapters/fmp/transport.ts";
 import { createSourceRegistry } from "./adapters/index.ts";
 import * as jobs from "./jobs.ts";
@@ -75,7 +75,7 @@ const OLD = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org
 const OLD_SENATE = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/senate/alt/" });
 
 describe("Tagesjob", () => {
-  test("übernimmt jede Trade-Zeile mit allen Feldern unverändert in die Lesekopie", async () => {
+  test("übersetzt jede Trade-Zeile in den neutralen Trade mit Originaltexten", async () => {
     const root = newRoot();
     const trade = fakeTrade({ comment: "Teilverkauf", capitalGainsOver200USD: "True", symbol: "" });
     await runDailyJob({
@@ -88,11 +88,25 @@ describe("Tagesjob", () => {
     const filing = filingsIn(root).find((f) => f.link === trade.link);
     expect(filing?.chamber).toBe("house");
     expect(filing?.trades[0]).toEqual({
-      ...trade,
-      chamber: "house",
-      bioguide: "X000001",
-      ptrId: filing?.ptrId,
       tradeId: expect.any(String),
+      ptrId: filing?.ptrId,
+      chamber: "house",
+      link: trade.link,
+      bioguide: "X000001",
+      politicianId: "X000001",
+      district: "XX01",
+      name: "Erika Muster",
+      disclosureDate: "2026-11-20",
+      transactionDate: "2026-11-02",
+      symbol: null,
+      description: "Acme Corp",
+      assetType: "aktie",
+      type: "kauf",
+      amount: { von: 1001, bis: 15000 },
+      owner: null,
+      comment: "Teilverkauf",
+      capitalGainsOver200: true,
+      original: { type: "Purchase", amount: "$1,001 - $15,000", assetType: "Stock", owner: null },
     });
     expect(filingsIn(root).map((f) => f.link)).not.toContain(OLD.link); // vor 2025 gemeldet
   });
@@ -659,7 +673,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, fixed), clock });
 
     const trades = filingsIn(root).flatMap((f) => f.trades);
-    expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
+    expect(trades.map((t) => [t.symbol, t.original.amount]).sort()).toEqual([
       ["AAA", "$1,001 - $15,000"],
       ["ALT", "$1,001 - $15,000"],
       ["KOR", "$15,001 - $50,000"],
@@ -674,7 +688,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, changed), clock });
 
     const trades = filingsIn(root).flatMap((f) => f.trades);
-    expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
+    expect(trades.map((t) => [t.symbol, t.original.amount]).sort()).toEqual([
       ["AAA", "$1,001 - $15,000"],
       ["BBB", "$15,001 - $50,000"],
     ]);

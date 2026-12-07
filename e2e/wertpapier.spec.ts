@@ -46,7 +46,7 @@ test("vom Trade auf die Wertpapier-Seite: Klassifikation, Kurschart mit allen Tr
     "0000000001",
     "000000001",
     "US0000000ACM",
-    "Stock",
+    "Aktie", // Wertpapierart laut Trades, einheitlich
   ]);
   await expect(page.getByRole("region", { name: "Änderungen der Klassifikation" })).toContainText(
     "Erster Abruf",

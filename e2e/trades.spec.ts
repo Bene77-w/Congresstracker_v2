@@ -1,6 +1,8 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { dataLayout } from "../src/shared/paths.ts";
+import { openUserData } from "../src/storage/user-data.ts";
 import { startDashboard } from "./dashboard.ts";
 import { expect, expectNoA11yViolations, test } from "./fixtures.ts";
 
@@ -24,15 +26,25 @@ test("Facetten filtern mit Zählern, der Zustand steht in der URL und Zurück st
   await expect(filters(page).getByRole("checkbox", { name: "Republican 0 Trades" })).toBeVisible();
   await expect(kammer.getByRole("checkbox", { name: "Senate 1 Trades" })).toBeVisible();
 
+  // Typ und Betrag zeigen die einheitlichen Werte, nicht die Schreibweise der Quelle.
+  await expect(filters(page).getByRole("group", { name: "Typ" }).locator("label")).toHaveText([
+    "Kauf 3 Trades",
+    "Verkauf 1 Trades",
+  ]);
+  await expect(filters(page).getByRole("group", { name: "Betrag" }).locator("label")).toHaveText([
+    /^1\.001\s\$ – 15\.000\s\$ 3 Trades$/,
+    /^15\.001\s\$ – 50\.000\s\$ 1 Trades$/,
+    /^50\.001\s\$ – 100\.000\s\$ 0 Trades$/,
+  ]);
   await filters(page)
-    .getByRole("checkbox", { name: /^Sale \(Full\)/ })
+    .getByRole("checkbox", { name: /^Verkauf/ })
     .check();
   await expect(count(page)).toHaveText("1 Trade");
   await expect(page.getByRole("table", { name: "Trades" }).getByRole("link", { name: "GLBX" })).toBeVisible();
 
   await page.goBack();
   await expect(count(page)).toHaveText("4 Trades");
-  await expect(filters(page).getByRole("checkbox", { name: /^Sale \(Full\)/ })).not.toBeChecked();
+  await expect(filters(page).getByRole("checkbox", { name: /^Verkauf/ })).not.toBeChecked();
   await page.goBack();
   await expect(count(page)).toHaveText("5 Trades");
   await expect(kammer.getByRole("checkbox", { name: /^House/ })).not.toBeChecked();
@@ -160,6 +172,39 @@ test("die Tabelle blättert seitenweise, die Seite steht in der URL, ein neuer F
       .check();
     await expect(count(page)).toHaveText("1 Trade");
     await expect(pager).toHaveCount(0);
+  } finally {
+    await dashboard.stop();
+  }
+});
+
+test("ein gespeicherter Filter mit altem Wert trifft die Trades mit dem einheitlichen Wert", async ({
+  page,
+}) => {
+  const dataRoot = mkdtempSync(join(tmpdir(), "ct-e2e-altfilter-"));
+  // Gespeichert vor den einheitlichen Werten: FMP-Schreibweise für Typ und Betrag.
+  openUserData(dataLayout(dataRoot).userData).write(
+    "e2e",
+    "filter",
+    ["00000000000000aa"],
+    JSON.stringify({
+      name: "Alte Verkäufe",
+      filter: { typ: ["Sale (Full)"], betrag: ["$15,001 - $50,000"] },
+    }),
+  );
+  const dashboard = await startDashboard(dataRoot, 4187);
+  try {
+    await page.goto(`${dashboard.url}/trades`);
+    await page
+      .getByRole("navigation", { name: "Hauptnavigation" })
+      .getByRole("link", { name: "Alte Verkäufe" })
+      .click();
+    await expect(count(page)).toHaveText("1 Trade");
+    await expect(filters(page).getByRole("checkbox", { name: /^Verkauf/ })).toBeChecked();
+    await expect(filters(page).getByRole("checkbox", { name: /^15\.001/ })).toBeChecked();
+    await expect(
+      page.getByRole("table", { name: "Trades" }).getByRole("link", { name: "GLBX" }),
+    ).toBeVisible();
+    await expectNoA11yViolations(page);
   } finally {
     await dashboard.stop();
   }

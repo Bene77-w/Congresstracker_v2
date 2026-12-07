@@ -1,4 +1,4 @@
-import { isoDate } from "./fmp.ts";
+import { isoDate } from "./dates.ts";
 
 /** Tickerwechsel laut FMP `symbol-change`: `alt` heißt ab `datum` `neu`. */
 export interface SymbolChange {

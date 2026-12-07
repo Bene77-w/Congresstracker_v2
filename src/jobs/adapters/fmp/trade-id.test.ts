@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { numberTrades, ptrId, tradeId } from "./trade-id.ts";
+import { ptrId } from "../../../shared/trade-id.ts";
+import { numberTrades, tradeId } from "./trade-id.ts";
 
 // Erwartete Hashes unabhängig mit `printf '%s' '<kanonisches Array>' | sha256sum` berechnet.
 const row = {

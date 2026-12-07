@@ -1,13 +1,12 @@
 import type { Problem } from "../../shared/api.ts";
+import { addDays, TRADES_SINCE } from "../../shared/dates.ts";
 import {
-  addDays,
   PRICE_ENDPOINT,
   PRICE_FIELDS,
   priceRowSchema,
   SYMBOL_CHANGE_ENDPOINT,
   SYMBOL_CHANGE_FIELDS,
   symbolChangeSchema,
-  TRADES_SINCE,
 } from "../../shared/fmp.ts";
 import { INDEX_SYMBOL, type PricePoint } from "../../shared/prices.ts";
 import { type SymbolChange, symbolChanges } from "../../shared/symbol-changes.ts";

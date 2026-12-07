@@ -1,4 +1,4 @@
-import { isoDate } from "./fmp.ts";
+import { isoDate } from "./dates.ts";
 
 /**
  * Klassifikation eines Wertpapiers: aus `profile` Sektor, Industry, Kennzeichen und Kennungen, aus

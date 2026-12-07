@@ -1,45 +1,7 @@
 import { z } from "zod";
-import { type Chamber, TRADE_FIELDS, type TradeField } from "./trade-id.ts";
+import { isoDate } from "./dates.ts";
 
-/** Trade-Endpunkte von FMP je Kammer. */
-export const TRADE_ENDPOINTS = { house: "house-latest", senate: "senate-latest" } as const satisfies Record<
-  Chamber,
-  string
->;
-
-/** Beginn des Bestands (119. Kongress): ältere Trades gehören nicht dazu. */
-export const TRADES_SINCE = "2025-01-01";
-
-/** Name einer Person aus den FMP-Feldern. */
-export const personName = (p: { firstName: string | null; lastName: string | null; office: string | null }) =>
-  [p.firstName, p.lastName].filter(Boolean).join(" ") || p.office || "Unbekannt";
-
-/** Gültiges Kalenderdatum JJJJ-MM-TT. */
-export const isoDate = z.iso.date();
-
-/** Kalenderdatum JJJJ-MM-TT um `days` Tage verschoben (UTC). */
-export const addDays = (day: string, days: number) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const text = z.string().nullable().optional();
-
-/**
- * Eintrittsprüfung einer Trade-Zeile von `house-latest`/`senate-latest`. Pflicht sind `link`
- * (Schlüssel der PTR-Meldung) und `disclosureDate` (Zeitgrenze des Abrufs); die übrigen Felder der
- * festen Feldliste sind Text oder fehlen. Unbekannte Felder bleiben erhalten und werden gemeldet.
- */
-export const tradeRowSchema = z.looseObject({
-  link: z.string().min(1),
-  disclosureDate: isoDate,
-  ...Object.fromEntries(
-    [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])]
-      .filter((field) => field !== "disclosureDate")
-      .map((field) => [field, text]),
-  ),
-});
-
-export type TradeRowFields = { [K in TradeField]?: string | null };
-export type ValidTradeRow = { link: string; disclosureDate: string } & TradeRowFields &
-  Record<string, unknown>;
 
 /** Kursreihe (splitbereinigt, ohne Dividenden) und Tickerwechsel (ADR zu Kursen). */
 export const PRICE_ENDPOINT = "historical-price-eod/full";

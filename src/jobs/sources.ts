@@ -1,12 +1,13 @@
 // Quellen-Verzeichnis (Glossar: Quelle, Teil, Adapter): Adapter tragen sich mit Name, Anzeigename,
 // bedienten Teilen und Zugängen ein; der Job wählt je Teil eine Quelle und öffnet nur die gewählten.
 // Der Kern kennt keine Quelle beim Namen, er nutzt nur die Schnittstellen der Teile.
-import type { Member, Problem, Trade } from "../shared/api.ts";
+import type { Problem, SourceTrade, Trade } from "../shared/api.ts";
 import type { ClassificationChange } from "../shared/classification.ts";
 import { PART_LABELS, PARTS, type Part, type SourceSelection } from "../shared/sources.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 import type { JobKind } from "../storage/job-status.ts";
 import type { Clock } from "./clock.ts";
+import type { ProblemLog } from "./entry-check.ts";
 import type { ProfileUpdateResult } from "./profiles/update-profiles.ts";
 
 /** Was ein Adapter beim Öffnen bekommt: die Datenwurzel (Rohdaten je Quelle) und die Uhr. */
@@ -27,6 +28,29 @@ export interface TradeFetchResult {
   text: string;
 }
 
+/**
+ * Ein Abruf einer Kammer, wie ihn die Trade-Quelle beim Neubau aus ihren Rohdaten abspielt (Spec #49,
+ * Teil Trades). Nur ein angenommener Abruf liefert Trades; nur ein vollständiger deckt Meldedaten ab.
+ */
+export interface TradeFetch {
+  chamber: Chamber;
+  art: JobKind;
+  laufId: string;
+  /** Zeitpunkt des Abrufs (Ende), für „nicht mehr geliefert“. */
+  ende: string;
+  angenommen: boolean;
+  vollstaendig: boolean;
+  /**
+   * Ältestes Meldedatum, das ein vollständiger Abruf abdeckt: die Zeitgrenze oder, wenn die Quelle
+   * früher endete, ein späterer Tag; `null`, wenn er nichts sicher abdeckt.
+   */
+  abgedecktAb: string | null;
+  /** Gültige Trades in Lieferreihenfolge, mit dem Zeitpunkt ihrer Lieferung. */
+  trades: { trade: SourceTrade; abrufzeit: string }[];
+  /** PTR-Meldungen mit fehlerhaften Zeilen; `ohneLink`: fehlerhafte Zeilen ohne lesbaren Link. */
+  fehlerhaft: { links: ReadonlySet<string>; ohneLink: boolean };
+}
+
 /** Teil Trades. */
 export interface TradesPort {
   fetch(request: {
@@ -37,7 +61,11 @@ export interface TradesPort {
   }): Promise<TradeFetchResult>;
   /** Alle bisherigen Abrufe dieser Quelle in Laufreihenfolge, für den Erstabruf. */
   fetches(): { chamber: Chamber; vollstaendig: boolean; zeitgrenze: string }[];
-  rebuild(members: readonly Member[]): { trades: Trade[]; problems: Problem[] };
+  /**
+   * Alle Abrufe in Laufreihenfolge aus den Rohdaten; Probleme der Eintrittsprüfung und Hinweise zu
+   * den Abrufen meldet der Adapter in `log`.
+   */
+  replay(log: ProblemLog): TradeFetch[];
 }
 
 /** Kurse und Tickerwechsel einer Quelle, aus ihren Rohdaten abgespielt. */

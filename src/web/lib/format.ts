@@ -1,4 +1,5 @@
 import { type Seat as CommitteeSeat, type Role, roleOf } from "../../shared/committees.ts";
+import type { TradeType } from "../../shared/trade-values.ts";
 
 const dateFormat = new Intl.DateTimeFormat("de-DE", {
   day: "2-digit",
@@ -15,7 +16,7 @@ const dateTimeFormat = new Intl.DateTimeFormat("de-DE", {
   timeZone: "Europe/Berlin",
 });
 
-/** Kalenderdatum JJJJ-MM-TT als TT.MM.JJJJ; anderen Text (FMP liefert ihn ungeprüft) unverändert. */
+/** Kalenderdatum JJJJ-MM-TT als TT.MM.JJJJ; anderen Text (die Quelle liefert ihn ungeprüft) unverändert. */
 export function formatDay(day: string | null): string {
   if (!day) return "–";
   const date = new Date(`${day}T00:00:00Z`);
@@ -55,10 +56,9 @@ export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(is
 export const chamberLabel = { house: "House", senate: "Senate" } as const;
 
 /** Kauf, Verkauf oder ein anderer Typ, wie FMP ihn liefert. */
-export function tradeDirection(type: string | null): "buy" | "sell" | "other" {
-  if (!type) return "other";
-  if (/purchase/i.test(type)) return "buy";
-  if (/sale/i.test(type)) return "sell";
+export function tradeDirection(type: TradeType): "buy" | "sell" | "other" {
+  if (type === "kauf") return "buy";
+  if (type === "verkauf" || type === "teilverkauf") return "sell";
   return "other";
 }
 

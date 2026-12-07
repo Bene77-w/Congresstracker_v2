@@ -2,7 +2,7 @@
 // gespeicherte Profilwert und Lesefunktionen dafür. Läuft auch im Browser.
 import { z } from "zod";
 import type { Memberships } from "./committees.ts";
-import { isoDate } from "./fmp.ts";
+import { isoDate } from "./dates.ts";
 
 /** Beginn des 119. Kongresses. Amtszeiten, die an diesem Tag oder früher enden, gehören nicht dazu. */
 export const CONGRESS_119_START = "2025-01-03";

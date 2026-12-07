@@ -1,4 +1,5 @@
-import { addDays, isoDate } from "./fmp.ts";
+import { addDays, isoDate } from "./dates.ts";
+import type { AssetType } from "./trade-values.ts";
 
 /** Vergleichsindex für die Rendite (ADR zu Kursen). */
 export const INDEX_SYMBOL = "^GSPC";
@@ -13,12 +14,11 @@ export interface PricePoint {
  * Warum ein Trade keinen Kurschart und keine Rendite hat: ohne Symbol, bei Anleihen und bei Optionen
  * (der Kurs des Basiswerts wäre nicht die Rendite des Trades). `null`: Kurse sind sinnvoll.
  */
-export function noPriceReason(trade: { symbol: string | null; assetType: string | null }): string | null {
+export function noPriceReason(trade: { symbol: string | null; assetType: AssetType }): string | null {
   if (!trade.symbol?.trim()) return "Trade ohne Symbol: Es gibt keine Kurse.";
-  if (/bond|municipal|treasur/i.test(trade.assetType ?? ""))
-    return `Anleihe (${trade.assetType}): Kurse und Rendite werden nicht gezeigt.`;
-  if (/option/i.test(trade.assetType ?? ""))
-    return `Option (${trade.assetType}): Der Kurs des Basiswerts ist nicht die Rendite des Trades.`;
+  if (trade.assetType === "anleihe") return "Anleihe: Kurse und Rendite werden nicht gezeigt.";
+  if (trade.assetType === "option")
+    return "Option: Der Kurs des Basiswerts ist nicht die Rendite des Trades.";
   return null;
 }
 

@@ -39,7 +39,9 @@ test("eine PTR-Meldung öffnet sich im Lesebereich, Links darin mit Zurück", as
   await trades.getByRole("link", { name: "GLBX" }).click();
   await expect(page).toHaveURL(/\/trades\/[0-9a-f]{16}$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("GLBX · Globex Inc");
-  await expect(page.getByText("Sale (Full)")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Alle Felder" })).toContainText(
+    "TypVerkauflaut Quelle: Sale (Full)",
+  );
 
   await page.goBack();
   await expect(pane.getByRole("heading", { level: 2 })).toHaveText("Erika Muster");

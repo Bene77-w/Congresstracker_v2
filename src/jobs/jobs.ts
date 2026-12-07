@@ -1,6 +1,6 @@
 import type { Problem } from "../shared/api.ts";
 import { latestCommittee } from "../shared/committees.ts";
-import { addDays, TRADES_SINCE } from "../shared/fmp.ts";
+import { addDays, TRADES_SINCE } from "../shared/dates.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL } from "../shared/prices.ts";
 import type { Part } from "../shared/sources.ts";
@@ -25,6 +25,7 @@ import {
   selectSources,
   type TradesPort,
 } from "./sources.ts";
+import { rebuildTrades } from "./trades/rebuild-trades.ts";
 
 const CHAMBERS: readonly Chamber[] = ["house", "senate"];
 
@@ -189,7 +190,7 @@ async function runTradesJob(
       return latest ? [{ ...p, profile: latest.wert }] : [];
     });
     const members = profiles.map(({ bioguide, profile }) => ({ bioguide, profile }));
-    const { trades, problems } = sources.trades.rebuild(members);
+    const { trades, problems } = rebuildTrades(sources.trades, sources.labels.trades, members);
     const prices = sources.kurse.replay();
     if (art === "taeglich") await prices.fetch(laufId, trades);
     const classifications = sources.sektor.replay();

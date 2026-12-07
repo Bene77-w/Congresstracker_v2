@@ -1,7 +1,6 @@
 import { Link, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import type { PtrFiling } from "../../../shared/api.ts";
-import { personName } from "../../../shared/fmp.ts";
+import { type PtrFiling, personName } from "../../../shared/api.ts";
 import { EmptyPane, PaneHeading } from "../../components/MasterDetail.tsx";
 import { ErrorState, Loading } from "../../components/Page.tsx";
 import { ReadToggle } from "../../components/ReadToggle.tsx";

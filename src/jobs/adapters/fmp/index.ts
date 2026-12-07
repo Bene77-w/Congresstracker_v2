@@ -1,15 +1,15 @@
 // Adapter FMP (Financial Modeling Prep): bedient Trades, Kurse und Sektor mit einem Zugang (Key).
 // Rohdaten liegen je Abruflauf unter `rohdaten/fmp/` (ADR: Antworten der Quellen werden unverändert
 // gespeichert).
-import { TRADE_ENDPOINTS } from "../../../shared/fmp.ts";
 import { dataLayout } from "../../../shared/paths.ts";
 import { replayPrices } from "../../prices/prices.ts";
 import { replayClassifications } from "../../securities/classifications.ts";
 import type { SourceDefinition } from "../../sources.ts";
-import { rebuildTrades } from "../../trades/rebuild-trades.ts";
 import { createFmpClient } from "./client.ts";
 import { fetchTrades, incompleteText } from "./fetch-trades.ts";
+import { replayTrades } from "./replay-trades.ts";
 import { rawFileOf, readProtocols, runDir, writeProtocol } from "./runs.ts";
+import { TRADE_ENDPOINTS } from "./trade-id.ts";
 import type { FmpTransport } from "./transport.ts";
 
 /** FMP im Quellen-Verzeichnis; `transport` initialisiert den Zugang erst beim Öffnen. */
@@ -49,7 +49,7 @@ export function fmpSource(transport: () => FmpTransport): SourceDefinition {
               vollstaendig: protocol.vollstaendig,
               zeitgrenze: protocol.zeitgrenze,
             })),
-          rebuild: (members) => rebuildTrades(raw, members),
+          replay: (log) => replayTrades(raw, log),
         },
         kurse: {
           replay() {

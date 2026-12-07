@@ -133,12 +133,11 @@ describe("Rendite eines Trades", () => {
 
 describe("Kurse eines Trades", () => {
   test("ohne Symbol, bei Anleihen und Optionen gibt es einen Hinweis statt Kursen", () => {
-    expect(noPriceReason({ symbol: "", assetType: "Stock" })).toMatch(/ohne Symbol/);
-    expect(noPriceReason({ symbol: null, assetType: null })).toMatch(/ohne Symbol/);
-    expect(noPriceReason({ symbol: "XYZ", assetType: "Corporate Bond" })).toMatch(/Anleihe/);
-    expect(noPriceReason({ symbol: "XYZ", assetType: "Municipal Security" })).toMatch(/Anleihe/);
-    expect(noPriceReason({ symbol: "ACME", assetType: "Stock Option" })).toMatch(/Option/);
-    expect(noPriceReason({ symbol: "ACME", assetType: "Stock" })).toBeNull();
-    expect(noPriceReason({ symbol: "ACME", assetType: null })).toBeNull();
+    expect(noPriceReason({ symbol: "", assetType: "aktie" })).toMatch(/ohne Symbol/);
+    expect(noPriceReason({ symbol: null, assetType: "sonstiges" })).toMatch(/ohne Symbol/);
+    expect(noPriceReason({ symbol: "XYZ", assetType: "anleihe" })).toMatch(/Anleihe/);
+    expect(noPriceReason({ symbol: "ACME", assetType: "option" })).toMatch(/Option/);
+    expect(noPriceReason({ symbol: "ACME", assetType: "aktie" })).toBeNull();
+    expect(noPriceReason({ symbol: "ACME", assetType: "sonstiges" })).toBeNull();
   });
 });

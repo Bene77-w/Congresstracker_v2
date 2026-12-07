@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Trade } from "../shared/api.ts";
+import { fakeNeutralTrade } from "../shared/testing.ts";
 import { createReadCopySource, publishReadCopy, READ_COPY_SCHEMA_VERSION } from "./read-copy.ts";
 import { openDatabase } from "./sqlite.ts";
 
@@ -20,14 +21,12 @@ const content = (builtAt: string) => ({
 });
 
 const trade = (tradeId: string, ptrId: string, disclosureDate: string): Trade =>
-  ({
-    tradeId,
+  fakeNeutralTrade(tradeId, {
     ptrId,
-    chamber: "house",
     link: `https://example.org/${ptrId}.pdf`,
     bioguide: null,
     disclosureDate,
-  }) as Trade;
+  });
 
 const V = READ_COPY_SCHEMA_VERSION;
 const builtAt = (dir: string, version = V) => {
@@ -64,6 +63,25 @@ describe("Lesekopie", () => {
       ["p2", 1],
       ["p1", 2],
     ]);
+  });
+
+  test("speichert den neutralen Trade mit Betrag, Kapitalertrag und Originaltexten unverändert", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    const trades = [
+      fakeNeutralTrade("a"),
+      fakeNeutralTrade("b", {
+        amount: { von: 50_000_001, bis: null },
+        capitalGainsOver200: null,
+        owner: "ehepartner",
+        type: "sonstiges",
+        original: { type: "receive", amount: "Over $50,000,000", assetType: null, owner: "Spouse" },
+      }),
+      fakeNeutralTrade("c", { amount: null, capitalGainsOver200: true, symbol: null, transactionDate: null }),
+    ];
+    publishReadCopy(dir, "lauf-1", { ...content("eins"), trades });
+    const lookup = createReadCopySource(dir).current();
+    if (lookup.state !== "ok") throw new Error(lookup.state);
+    for (const expected of trades) expect(lookup.readCopy.trade(expected.tradeId)?.trade).toEqual(expected);
   });
 
   test("öffnet nach dem Umschalten des Verweises die neue Lesekopie", () => {

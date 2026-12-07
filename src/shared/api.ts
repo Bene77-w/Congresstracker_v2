@@ -3,19 +3,51 @@ import type { Classification, ClassificationChange } from "./classification.ts";
 import type { CommitteeValue, CorrectionRef, Seat } from "./committees.ts";
 import type { ProfileValue } from "./legislators.ts";
 import type { PricePoint, TradeReturns } from "./prices.ts";
-import type { Chamber, TradeField } from "./trade-id.ts";
+import type { Chamber } from "./trade-id.ts";
+import type { Amount, AssetType, Owner, TradeType } from "./trade-values.ts";
 
 /**
- * Ein Trade der Lesekopie: IDs, Kammer und die Felder der festen Feldliste unverändert, dazu die
- * BioGuide-ID des Profils, dem er zugeordnet ist (`null`: „nicht zugeordnet“).
+ * Ein Trade der Lesekopie im neutralen Modell (Spec #49): Die Trade-Quelle liefert alle Felder außer
+ * PTR-ID und Profil, die Werte für Art, Betrag, Wertpapierart und Besitzer einheitlich und dazu deren
+ * Originaltexte. `bioguide` ist das Profil, dem der Kern ihn zuordnet (`null`: „nicht zugeordnet“).
  */
-export type Trade = {
+export interface Trade {
+  /** Trade-ID der Quelle; bei FMP der Hash über Meldung, feste Feldliste und laufende Nummer. */
   tradeId: string;
+  /** Hash der Meldungs-URL. */
   ptrId: string;
   chamber: Chamber;
+  /** Meldungs-URL in kanonischer Schreibweise. */
   link: string;
   bioguide: string | null;
-} & { [K in TradeField]: string | null };
+  /** Politiker-ID laut Quelle (BioGuide-ID), falls geliefert. */
+  politicianId: string | null;
+  /** House-Wahlkreis laut Quelle (`OH04`, at-large `00`), falls geliefert. */
+  district: string | null;
+  /** Name laut Quelle. */
+  name: string | null;
+  disclosureDate: string;
+  /** Handelsdatum, wie die Quelle es liefert (nicht immer ein gültiges Datum). */
+  transactionDate: string | null;
+  symbol: string | null;
+  /** Beschreibung des Wertpapiers. */
+  description: string | null;
+  assetType: AssetType;
+  type: TradeType;
+  amount: Amount | null;
+  owner: Owner | null;
+  comment: string | null;
+  /** Kapitalertrag über 200 $; `null` ohne Angabe. */
+  capitalGainsOver200: boolean | null;
+  /** Originaltexte der Quelle für die einheitlichen Werte (`null`: leer). */
+  original: Record<"type" | "amount" | "assetType" | "owner", string | null>;
+}
+
+/** Ein Trade, wie ihn die Trade-Quelle liefert: ohne PTR-ID und Profil, die der Kern setzt. */
+export type SourceTrade = Omit<Trade, "ptrId" | "bioguide">;
+
+/** Name einer Person laut Trade-Quelle zur Anzeige. */
+export const personName = (p: { name: string | null }) => p.name ?? "Unbekannt";
 
 /** Eine PTR-Meldung mit ihren Trades. */
 export interface PtrFiling {
@@ -26,10 +58,8 @@ export interface PtrFiling {
   bioguide: string | null;
   /** Meldetag (spätestes `disclosureDate` ihrer Trades). */
   disclosureDate: string;
-  senateID: string | null;
-  firstName: string | null;
-  lastName: string | null;
-  office: string | null;
+  politicianId: string | null;
+  name: string | null;
   district: string | null;
   trades: Trade[];
 }
@@ -38,7 +68,7 @@ export interface PtrFiling {
 export const FILING_PREVIEW_TRADES = 6;
 
 /** Ein Trade in der Vorschau einer PTR-Meldung. */
-export type TradePreview = Pick<Trade, "tradeId" | "type" | "symbol" | "assetDescription">;
+export type TradePreview = Pick<Trade, "tradeId" | "type" | "symbol" | "description">;
 
 /**
  * Eine PTR-Meldung in der Liste des Posteingangs: der Kopf, die Zahl ihrer Trades und die ersten
