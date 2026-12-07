@@ -4,7 +4,7 @@ import type { AssetType } from "./trade-values.ts";
 /** Vergleichsindex für die Rendite (ADR zu Kursen). */
 export const INDEX_SYMBOL = "^GSPC";
 
-/** Schlusskurs eines Kurstags aus der splitbereinigten Reihe `historical-price-eod/full`. */
+/** Schlusskurs eines Kurstags aus der splitbereinigten Reihe der Kurs-Quelle. */
 export interface PricePoint {
   date: string;
   close: number;

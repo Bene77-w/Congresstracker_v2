@@ -1,36 +1,17 @@
 import type { Problem } from "../../shared/api.ts";
 import { addDays, TRADES_SINCE } from "../../shared/dates.ts";
-import {
-  PRICE_ENDPOINT,
-  PRICE_FIELDS,
-  priceRowSchema,
-  SYMBOL_CHANGE_ENDPOINT,
-  SYMBOL_CHANGE_FIELDS,
-  symbolChangeSchema,
-} from "../../shared/fmp.ts";
 import { INDEX_SYMBOL, type PricePoint } from "../../shared/prices.ts";
 import { type SymbolChange, symbolChanges } from "../../shared/symbol-changes.ts";
 import type { PriceData } from "../../storage/read-copy.ts";
-import type { FmpClient } from "../adapters/fmp/client.ts";
-import { type RawRecord, readRawRecords } from "../adapters/fmp/raw-data.ts";
-import { listRuns, type RunDir, rawFileOf } from "../adapters/fmp/runs.ts";
-import { acceptedRows, checkRow, createProblemLog, parseRows } from "../entry-check.ts";
+import { createProblemLog } from "../entry-check.ts";
+import type { PriceSeries, PricesPort, SymbolChangeDelivery } from "../sources.ts";
 
 /** Erstes Nachladen ab hier; ein Abruf ab diesem Tag ist ein Vollabruf. */
 const PRICES_SINCE = TRADES_SINCE;
 /** Der Tagesabruf überlappt die gespeicherte Reihe um so viele Tage. */
 const OVERLAP_DAYS = 7;
 /**
- * Ohne Parameter liefert `symbol-change` nur die letzten 100 Wechsel. Einmal so viele, dass die Liste
- * bis vor 2025-01-01 reicht; danach genügen die letzten 100 je Tag.
- */
-const SYMBOL_CHANGE_BACKFILL = "2000";
-
-const PRICE_KNOWN = new Set<string>(PRICE_FIELDS);
-const CHANGE_KNOWN = new Set<string>(SYMBOL_CHANGE_FIELDS);
-
-/**
- * Kurse aus den Rohdaten (ADR zu Kursen): Je Symbol gilt der jüngste erfolgreiche Vollabruf,
+ * Kurse aus den Eingaben der Kurs-Quelle (ADR zu Kursen, gilt je Kursquelle): Je Symbol gilt der jüngste erfolgreiche Vollabruf,
  * fortgeschrieben mit späteren Tagesabrufen, die im Überlappungsfenster mit ihm übereinstimmen. Ein
  * abweichender Tagesabruf zählt nie; erst ein späterer Vollabruf ersetzt die Reihe. Ein Vollabruf
  * ohne Kurse (delistet, unbekannt) ersetzt nichts, außer das Symbol hat seit dem letzten Vollabruf
@@ -38,7 +19,7 @@ const CHANGE_KNOWN = new Set<string>(SYMBOL_CHANGE_FIELDS);
  * wendet seine Antworten in derselben Reihenfolge an, wie sie in den Rohdaten stehen; so ist das
  * Ergebnis dasselbe wie beim Neubau.
  */
-export function replayPrices(fmpRaw: string) {
+export function replayPrices(port: PricesPort) {
   const series = new Map<string, PricePoint[]>();
   /** Tickerwechsel je altem Symbol und Tag; eine spätere Lieferung desselben Wechsels gilt. */
   const changes = new Map<string, SymbolChange>();
@@ -56,52 +37,30 @@ export function replayPrices(fmpRaw: string) {
       .at(-1);
     return changed !== undefined && (fullFetchDay.get(symbol) ?? "") <= changed;
   };
-  /** Liegt schon ein erfolgreicher Abruf mit `limit` vor (siehe `SYMBOL_CHANGE_BACKFILL`)? */
-  let backfilled = false;
   const log = createProblemLog();
+  const source = port.replay(log);
 
-  function applySymbolChanges(record: RawRecord) {
-    const rows = acceptedRows(record, SYMBOL_CHANGE_ENDPOINT, log);
-    if (rows.length > 0 && new URL(record.url).searchParams.has("limit")) backfilled = true;
-    for (const row of rows) {
-      const change = checkRow(row, {
-        endpoint: SYMBOL_CHANGE_ENDPOINT,
-        fields: CHANGE_KNOWN,
-        schema: symbolChangeSchema,
-        abrufzeit: record.abrufzeit,
-        log,
-      });
-      if (change && change.oldSymbol !== change.newSymbol) {
-        changes.set(`${change.oldSymbol} ${change.date}`, {
-          alt: change.oldSymbol,
-          neu: change.newSymbol,
-          datum: change.date,
-        });
-        ownChanges.set(change.oldSymbol, (ownChanges.get(change.oldSymbol) ?? new Set()).add(change.date));
-      }
+  function applySymbolChanges({ wechsel }: SymbolChangeDelivery) {
+    for (const change of wechsel) {
+      if (change.alt === change.neu) continue;
+      changes.set(`${change.alt} ${change.datum}`, change);
+      ownChanges.set(change.alt, (ownChanges.get(change.alt) ?? new Set()).add(change.datum));
     }
   }
 
   /** Übernimmt eine Kursantwort; `abweichend` heißt: Der Tagesabruf weicht von der Reihe ab. */
-  function applyPrices(record: RawRecord): "uebernommen" | "abweichend" | "ohne kurse" {
-    const params = new URL(record.url).searchParams;
-    const symbol = params.get("symbol");
-    if (!symbol) return "ohne kurse";
+  function applyPrices({
+    symbol,
+    ab,
+    abrufzeit,
+    beantwortet,
+    kurse,
+  }: PriceSeries): "uebernommen" | "abweichend" | "ohne kurse" {
     requested.add(symbol);
-    const byDay = new Map<string, number>();
-    for (const row of acceptedRows(record, PRICE_ENDPOINT, log)) {
-      const point = checkRow(row, {
-        endpoint: PRICE_ENDPOINT,
-        fields: PRICE_KNOWN,
-        schema: priceRowSchema,
-        abrufzeit: record.abrufzeit,
-        log,
-      });
-      if (point) byDay.set(point.date, point.close);
-    }
-    const full = (params.get("from") ?? PRICES_SINCE) <= PRICES_SINCE;
-    const day = record.abrufzeit.slice(0, 10);
-    if (full && record.status === 200 && parseRows(record.body)) {
+    const byDay = new Map(kurse.map((p) => [p.date, p.close]));
+    const full = (ab ?? PRICES_SINCE) <= PRICES_SINCE;
+    const day = abrufzeit.slice(0, 10);
+    if (full && beantwortet) {
       // Neu vergeben oder frei: Die gespeicherten Kurse gehören dem vorigen Inhaber.
       if (byDay.size === 0 && changedSinceFullFetch(symbol, day)) series.delete(symbol);
       fullFetchDay.set(symbol, day);
@@ -125,9 +84,9 @@ export function replayPrices(fmpRaw: string) {
     return "uebernommen";
   }
 
-  for (const run of listRuns(fmpRaw)) {
-    for (const record of readRawRecords(rawFileOf(run, SYMBOL_CHANGE_ENDPOINT))) applySymbolChanges(record);
-    for (const record of readRawRecords(rawFileOf(run, PRICE_ENDPOINT))) applyPrices(record);
+  for (const event of source.events) {
+    if (event.art === "tickerwechsel") applySymbolChanges(event);
+    else applyPrices(event);
   }
 
   /**
@@ -148,29 +107,18 @@ export function replayPrices(fmpRaw: string) {
     symbols,
 
     /**
-     * Tagesabruf der Kurse: erst die Tickerwechsel (bis ein Abruf mit `limit` gelungen ist, zuerst mit
-     * `limit`), dann je Symbol (siehe `symbols`) ab dem letzten Kurstag minus 7 Tage, ohne Reihe ab
+     * Tagesabruf der Kurse: erst die Tickerwechsel, dann je Symbol (siehe `symbols`) ab dem letzten Kurstag minus 7 Tage, ohne Reihe ab
      * 2025-01-01. Weicht der Tagesabruf ab, lädt derselbe Lauf die ganze Reihe neu. Hat das Symbol
      * seit dem letzten Vollabruf den Inhaber gewechselt, lädt er sie gleich ganz neu.
      */
-    async fetch(client: FmpClient, run: RunDir, trades: readonly TradeSymbol[]): Promise<void> {
-      /** Holt Tickerwechsel und liefert den Tag des Abrufs. */
-      const fetchChanges = async (params: Record<string, string>) => {
-        const record = await client.fetchPage({
-          endpoint: SYMBOL_CHANGE_ENDPOINT,
-          params,
-          rawFile: rawFileOf(run, SYMBOL_CHANGE_ENDPOINT),
-        });
-        applySymbolChanges(record);
-        return record.abrufzeit.slice(0, 10);
-      };
-      const pending = !backfilled;
-      let today = pending ? await fetchChanges({ limit: SYMBOL_CHANGE_BACKFILL }) : "";
-      // Ohne `limit` wie üblich, auch wenn der Abruf mit `limit` scheitert (dann die letzten 100).
-      if (!pending || !backfilled) today = await fetchChanges({});
-      const rawFile = rawFileOf(run, PRICE_ENDPOINT);
+    async fetch(laufId: string, trades: readonly TradeSymbol[]): Promise<void> {
+      let today = "";
+      for (const delivery of await source.fetchChanges(laufId)) {
+        applySymbolChanges(delivery);
+        today = delivery.abrufzeit.slice(0, 10);
+      }
       const fetchFrom = async (symbol: string, from: string) =>
-        applyPrices(await client.fetchPage({ endpoint: PRICE_ENDPOINT, params: { symbol, from }, rawFile }));
+        applyPrices(await source.fetchSeries(laufId, symbol, from));
 
       for (const symbol of symbols(trades)) {
         const last = series.get(symbol)?.at(-1)?.date;

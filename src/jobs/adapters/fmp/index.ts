@@ -2,11 +2,11 @@
 // Rohdaten liegen je Abruflauf unter `rohdaten/fmp/` (ADR: Antworten der Quellen werden unverändert
 // gespeichert).
 import { dataLayout } from "../../../shared/paths.ts";
-import { replayPrices } from "../../prices/prices.ts";
-import { replayClassifications } from "../../securities/classifications.ts";
 import type { SourceDefinition } from "../../sources.ts";
+import { fmpSector } from "./classifications.ts";
 import { createFmpClient } from "./client.ts";
 import { fetchTrades, incompleteText } from "./fetch-trades.ts";
+import { fmpPrices } from "./prices.ts";
 import { replayTrades } from "./replay-trades.ts";
 import { rawFileOf, readProtocols, runDir, writeProtocol } from "./runs.ts";
 import { TRADE_ENDPOINTS } from "./trade-id.ts";
@@ -51,25 +51,8 @@ export function fmpSource(transport: () => FmpTransport): SourceDefinition {
             })),
           replay: (log) => replayTrades(raw, log),
         },
-        kurse: {
-          replay() {
-            const book = replayPrices(raw);
-            return {
-              symbols: book.symbols,
-              fetch: (laufId, trades) => book.fetch(client, runDir(raw, laufId), trades),
-              result: book.result,
-            };
-          },
-        },
-        sektor: {
-          replay() {
-            const book = replayClassifications(raw);
-            return {
-              fetch: (laufId, symbols) => book.fetch(client, runDir(raw, laufId), symbols),
-              result: book.result,
-            };
-          },
-        },
+        kurse: fmpPrices(client, raw),
+        sektor: fmpSector(client, raw),
       };
     },
   };

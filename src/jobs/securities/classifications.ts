@@ -1,21 +1,7 @@
-import type { z } from "zod";
 import type { Problem } from "../../shared/api.ts";
 import type { Classification, ClassificationChange } from "../../shared/classification.ts";
-import {
-  PROFILE_ENDPOINT,
-  PROFILE_FIELDS,
-  profileRowSchema,
-  SEC_PROFILE_ENDPOINT,
-  SEC_PROFILE_FIELDS,
-  secProfileRowSchema,
-} from "../../shared/fmp.ts";
-import type { FmpClient } from "../adapters/fmp/client.ts";
-import { type RawRecord, readRawRecords } from "../adapters/fmp/raw-data.ts";
-import { listRuns, type RunDir, rawFileOf } from "../adapters/fmp/runs.ts";
-import { acceptedRows, checkRow, createProblemLog } from "../entry-check.ts";
-
-const PROFILE_KNOWN = new Set<string>(PROFILE_FIELDS);
-const SEC_PROFILE_KNOWN = new Set<string>(SEC_PROFILE_FIELDS);
+import { createProblemLog } from "../entry-check.ts";
+import type { ClassificationUpdate, SectorPort } from "../sources.ts";
 
 /** Vollständige Klassifikation in fester Feldreihenfolge, damit gleicher Stand gleich serialisiert wird. */
 const complete = (v: Partial<Classification>): Classification => ({
@@ -33,61 +19,27 @@ const complete = (v: Partial<Classification>): Classification => ({
 });
 
 /**
- * Klassifikation der Wertpapiere aus den Rohdaten (Spec #20, Wertpapiere): Je Lauf ergeben `profile`
- * und `sec-profile` eines Symbols zusammen einen Stand; der Verlauf erhält nur dann einen Eintrag,
- * wenn sich der Stand gegenüber dem letzten ändert. Liefert ein Endpunkt nichts Gültiges (Fehler,
- * leere Antwort), bleiben dessen Felder beim letzten Stand. Der Wochenjob wendet seine Antworten mit
- * derselben Funktion an wie der Neubau, so ist das Ergebnis dasselbe.
+ * Klassifikation der Wertpapiere aus den Eingaben der Sektor-Quelle (Spec #20, Wertpapiere; #49):
+ * Je Lauf ergeben die Feldgruppen eines Symbols zusammen einen Stand; der Verlauf erhält nur dann
+ * einen Eintrag, wenn sich der Stand gegenüber dem letzten ändert. Fehlt eine Feldgruppe (nicht
+ * abgerufen, ausgefallen), bleiben ihre Felder beim letzten Stand. Der Wochenjob wendet seine
+ * Ergebnisse mit derselben Funktion an wie der Neubau, so ist das Ergebnis dasselbe.
  */
-export function replayClassifications(fmpRaw: string) {
+export function replayClassifications(port: SectorPort) {
   const history = new Map<string, ClassificationChange[]>();
   const log = createProblemLog();
+  const source = port.replay(log);
 
-  /** Die erste gültige Zeile einer Antwort; alle Zeilen laufen durch die Eintrittsprüfung. */
-  function validRow<T>(
-    record: RawRecord,
-    endpoint: string,
-    fields: ReadonlySet<string>,
-    schema: z.ZodType<T>,
-  ) {
-    const checked = acceptedRows(record, endpoint, log).map((row) =>
-      checkRow(row, { endpoint, fields, schema, abrufzeit: record.abrufzeit, log }),
-    );
-    return checked.find((row) => row !== null) ?? null;
-  }
-
-  function applyRun(profiles: readonly RawRecord[], secProfiles: readonly RawRecord[]) {
-    const updates = new Map<string, { at: string; fields: Partial<Classification> }>();
-    const update = (record: RawRecord, fields: Partial<Classification>) => {
-      const symbol = new URL(record.url).searchParams.get("symbol");
-      if (!symbol) return;
-      const current = updates.get(symbol);
-      updates.set(symbol, {
-        at: current && current.at > record.abrufzeit ? current.at : record.abrufzeit,
-        fields: { ...current?.fields, ...fields },
+  function applyRun(updates: readonly ClassificationUpdate[]) {
+    const bySymbol = new Map<string, { at: string; fields: Partial<Classification> }>();
+    for (const { symbol, abrufzeit, felder } of updates) {
+      const current = bySymbol.get(symbol);
+      bySymbol.set(symbol, {
+        at: current && current.at > abrufzeit ? current.at : abrufzeit,
+        fields: { ...current?.fields, ...felder },
       });
-    };
-    for (const record of profiles) {
-      const row = validRow(record, PROFILE_ENDPOINT, PROFILE_KNOWN, profileRowSchema);
-      if (row)
-        update(record, {
-          sector: row.sector ?? null,
-          industry: row.industry ?? null,
-          isEtf: row.isEtf ?? null,
-          isFund: row.isFund ?? null,
-          isAdr: row.isAdr ?? null,
-          isActivelyTrading: row.isActivelyTrading ?? null,
-          cik: row.cik ?? null,
-          cusip: row.cusip ?? null,
-          isin: row.isin ?? null,
-        });
     }
-    for (const record of secProfiles) {
-      const row = validRow(record, SEC_PROFILE_ENDPOINT, SEC_PROFILE_KNOWN, secProfileRowSchema);
-      if (row) update(record, { sicCode: row.sicCode ?? null, sicDescription: row.sicDescription ?? null });
-    }
-
-    for (const [symbol, { at, fields }] of updates) {
+    for (const [symbol, { at, fields }] of bySymbol) {
       const changes = history.get(symbol) ?? [];
       const last = changes.at(-1)?.wert;
       const wert = complete({ ...last, ...fields });
@@ -97,25 +49,12 @@ export function replayClassifications(fmpRaw: string) {
     }
   }
 
-  for (const run of listRuns(fmpRaw)) {
-    applyRun(
-      readRawRecords(rawFileOf(run, PROFILE_ENDPOINT)),
-      readRawRecords(rawFileOf(run, SEC_PROFILE_ENDPOINT)),
-    );
-  }
+  for (const run of source.runs) applyRun(run);
 
   return {
-    /** Wochenabruf: `profile` und `sec-profile` für jedes Symbol, je ein Abruf. */
-    async fetch(client: FmpClient, run: RunDir, symbols: readonly string[]): Promise<void> {
-      const fetchAll = async (endpoint: string) => {
-        const records: RawRecord[] = [];
-        for (const symbol of symbols)
-          records.push(
-            await client.fetchPage({ endpoint, params: { symbol }, rawFile: rawFileOf(run, endpoint) }),
-          );
-        return records;
-      };
-      applyRun(await fetchAll(PROFILE_ENDPOINT), await fetchAll(SEC_PROFILE_ENDPOINT));
+    /** Wochenabruf der Klassifikation aller Symbole. */
+    async fetch(laufId: string, symbols: readonly string[]): Promise<void> {
+      applyRun(await source.fetch(laufId, symbols));
     },
 
     /** Verlauf je Symbol (aufsteigend) für die Lesekopie und Probleme der Eintrittsprüfung. */

@@ -16,8 +16,10 @@ import { publishReadCopy } from "../storage/read-copy.ts";
 import { backupUserData } from "../storage/user-data.ts";
 import { type Clock, isoDay, oneMonthBefore } from "./clock.ts";
 import { createDataRepo, type DataRepoRemote } from "./data-repo.ts";
+import { replayPrices } from "./prices/prices.ts";
 import { correctedMemberships } from "./profiles/corrections.ts";
 import { readCommitteeDirectory, readProfiles } from "./profiles/update-profiles.ts";
+import { replayClassifications } from "./securities/classifications.ts";
 import {
   type OpenedSources,
   openSources,
@@ -56,7 +58,7 @@ export const runDailyJob = (context: JobContext) =>
 
 /**
  * Wochenjob: holt die Trades 365 Tage zurück (nicht vor 2025-01-01), führt das Profil-Update aus und
- * ruft die Klassifikation (`profile`, `sec-profile`) jedes Symbols ab.
+ * ruft die Klassifikation jedes Symbols bei der Sektor-Quelle ab.
  * Nur ein vollständiger Wochenabruf entfernt Trades als „nicht mehr geliefert“ (beim Neubau aus den
  * Rohdaten).
  */
@@ -191,9 +193,9 @@ async function runTradesJob(
     });
     const members = profiles.map(({ bioguide, profile }) => ({ bioguide, profile }));
     const { trades, problems } = rebuildTrades(sources.trades, sources.labels.trades, members);
-    const prices = sources.kurse.replay();
+    const prices = replayPrices(sources.kurse);
     if (art === "taeglich") await prices.fetch(laufId, trades);
-    const classifications = sources.sektor.replay();
+    const classifications = replayClassifications(sources.sektor);
     if (art === "woechentlich") {
       const symbols = prices.symbols(trades).filter((s) => s !== INDEX_SYMBOL);
       await classifications.fetch(laufId, symbols);

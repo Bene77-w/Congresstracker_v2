@@ -1,9 +1,11 @@
 // Quellen-Verzeichnis (Glossar: Quelle, Teil, Adapter): Adapter tragen sich mit Name, Anzeigename,
 // bedienten Teilen und Zugängen ein; der Job wählt je Teil eine Quelle und öffnet nur die gewählten.
 // Der Kern kennt keine Quelle beim Namen, er nutzt nur die Schnittstellen der Teile.
-import type { Problem, SourceTrade, Trade } from "../shared/api.ts";
-import type { ClassificationChange } from "../shared/classification.ts";
+import type { Problem, SourceTrade } from "../shared/api.ts";
+import type { Classification } from "../shared/classification.ts";
+import type { PricePoint } from "../shared/prices.ts";
 import { PART_LABELS, PARTS, type Part, type SourceSelection } from "../shared/sources.ts";
+import type { SymbolChange } from "../shared/symbol-changes.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 import type { JobKind } from "../storage/job-status.ts";
 import type { Clock } from "./clock.ts";
@@ -69,30 +71,59 @@ export interface TradesPort {
   replay(log: ProblemLog): Iterable<TradeFetch>;
 }
 
-/** Kurse und Tickerwechsel einer Quelle, aus ihren Rohdaten abgespielt. */
-export interface PriceBook {
-  symbols(trades: readonly { symbol?: string | null; transactionDate?: string | null }[]): string[];
-  fetch(laufId: string, trades: readonly Trade[]): Promise<void>;
-  result(): {
-    series: ReadonlyMap<string, readonly { date: string; close: number }[]>;
-    changes: readonly { alt: string; neu: string; datum: string }[];
-    problems: Problem[];
+/**
+ * Antwort einer Kurs-Quelle für ein Symbol: die splitbereinigte Reihe ab `ab` (`null`: ohne
+ * Angabe, also vollständig). `beantwortet` heißt, die Quelle hat eine lesbare Antwort geliefert, auch
+ * eine leere; bei Fehler oder unlesbarer Antwort ist es `false`.
+ */
+export interface PriceSeries {
+  symbol: string;
+  ab: string | null;
+  abrufzeit: string;
+  beantwortet: boolean;
+  kurse: PricePoint[];
+}
+
+/** Eine Lieferung von Tickerwechseln. */
+export interface SymbolChangeDelivery {
+  abrufzeit: string;
+  wechsel: SymbolChange[];
+}
+
+/** Eingabe der Kurs-Quelle in der Reihenfolge ihrer Rohdaten. */
+export type PriceEvent = ({ art: "kurse" } & PriceSeries) | ({ art: "tickerwechsel" } & SymbolChangeDelivery);
+
+/**
+ * Teil Kurse (Spec #49): Die Quelle liefert Reihen und Tickerwechsel in neutralem Format (`^GSPC` und
+ * das heutige Tickerformat); Vergleich im Überlappungsfenster, Ersetzen einer Reihe und die Auswahl
+ * der Symbole erledigt der Kern. Probleme der Eintrittsprüfung meldet der Adapter in `log`.
+ */
+export interface PricesPort {
+  replay(log: ProblemLog): {
+    /** Alle gespeicherten Antworten in Laufreihenfolge. Erst danach darf abgerufen werden. */
+    events: Iterable<PriceEvent>;
+    /** Holt die aktuellen Tickerwechsel; eine Quelle mit Nachlade-Bedarf holt ihn hier mit nach. */
+    fetchChanges(laufId: string): Promise<SymbolChangeDelivery[]>;
+    fetchSeries(laufId: string, symbol: string, ab: string): Promise<PriceSeries>;
   };
 }
 
-/** Teil Kurse. */
-export interface PricesPort {
-  replay(): PriceBook;
+/**
+ * Felder der Klassifikation, die ein Abruf eines Symbols ergab. Ein Feld fehlt, wenn seine Feldgruppe
+ * nicht abgerufen oder ausgefallen ist (letzter Stand bleibt); `null` heißt abgerufen und leer.
+ */
+export interface ClassificationUpdate {
+  symbol: string;
+  abrufzeit: string;
+  felder: Partial<Classification>;
 }
 
-/** Teil Sektor. */
+/** Teil Sektor: Felder je Symbol und Abruflauf; den Verlauf nur bei Änderung führt der Kern. */
 export interface SectorPort {
-  replay(): {
-    fetch(laufId: string, symbols: readonly string[]): Promise<void>;
-    result(): {
-      history: ReadonlyMap<string, readonly ClassificationChange[]>;
-      problems: Problem[];
-    };
+  replay(log: ProblemLog): {
+    /** Je gespeichertem Lauf die Ergebnisse in Laufreihenfolge. Erst danach darf abgerufen werden. */
+    runs: Iterable<ClassificationUpdate[]>;
+    fetch(laufId: string, symbols: readonly string[]): Promise<ClassificationUpdate[]>;
   };
 }
 

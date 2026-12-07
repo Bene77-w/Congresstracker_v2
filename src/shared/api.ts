@@ -108,7 +108,7 @@ export interface SecurityDetail {
   symbol: string;
   /** Abgerufenes Symbol, nach Tickerwechsel das neue. */
   fetchedSymbol: string;
-  /** Verlauf nur als Änderungen, aufsteigend; leer, wenn FMP keine Klassifikation liefert. */
+  /** Verlauf nur als Änderungen, aufsteigend; leer, wenn die Sektor-Quelle keine Klassifikation liefert. */
   classification: ClassificationChange[];
   /** Trades mit diesem Symbol oder einem, das per Tickerwechsel dasselbe Wertpapier ist, neueste zuerst. */
   trades: Trade[];
