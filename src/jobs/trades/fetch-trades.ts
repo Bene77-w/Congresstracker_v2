@@ -15,7 +15,21 @@ export type FetchReason =
   | "seitengrenze"
   | "seite fehlgeschlagen"
   | "unerwartetes format"
-  | "seite 0 nicht stabil";
+  | "seite 0 nicht stabil"
+  | "unsortiert";
+
+/**
+ * Erste Stelle, an der das Meldedatum gegenüber der vorigen Zeile mit gültigem Meldedatum steigt.
+ * Seiten und Zeilen zählen ab 0 (Zeile = Index im JSON-Array der Seite).
+ */
+export interface SortError {
+  seite: number;
+  zeile: number;
+  meldedatum: string;
+  vorigesMeldedatum: string;
+  vorigeSeite: number;
+  vorigeZeile: number;
+}
 
 /**
  * Protokoll eines Trade-Abrufs (je Abruflauf und Endpunkt, nie geändert). Der Rebuild zählt nur
@@ -34,6 +48,8 @@ export interface FetchProtocol {
   angenommenerVersuch: number | null;
   vollstaendig: boolean;
   grund: FetchReason;
+  /** Nur bei Grund „unsortiert“: wo die Sortierung im letzten Versuch brach. */
+  sortierfehler?: SortError;
 }
 
 interface FetchTradesOptions {
@@ -53,8 +69,11 @@ type Check = FetchProtocol["versuche"][number]["pruefabruf"];
 
 /**
  * Ruft einen Trade-Endpunkt seitenweise ab, bis die Zeitgrenze erreicht ist, die Daten enden oder
- * eine Seite scheitert. Am Ende wird Seite 0 erneut geholt (Prüfabruf): Nur wenn sie unverändert
- * ist, wird der Versuch angenommen. Hat sie sich verschoben, folgt nach einer wachsenden Pause ein
+ * eine Seite scheitert. Die Abbruchregel an der Zeitgrenze setzt voraus, dass FMP absteigend nach
+ * Meldedatum liefert; jede Zeile mit gültigem Meldedatum wird deshalb mit der vorigen verglichen,
+ * auch über Seitengrenzen. Steigt es, endet der Versuch („unsortiert“) und wird nicht angenommen,
+ * auch nicht die Seiten davor (#57). Am Ende wird Seite 0 erneut geholt (Prüfabruf): Nur wenn sie
+ * unverändert ist, wird der Versuch angenommen. Hat sie sich verschoben, folgt nach einer wachsenden Pause ein
  * neuer Versuch, bis Seite 0 stabil bleibt; nach 6 Stunden bricht der Abruf ohne angenommenen
  * Versuch ab.
  */
@@ -75,7 +94,7 @@ export async function fetchTrades({
     const pause = shiftPause(versuch);
     const giveUp = clock.now().getTime() + pause - start.getTime() > MAX_SHIFT_RETRY_MS;
     if (attempt.check !== "verschoben" || giveUp) {
-      const accepted = attempt.check === "stabil";
+      const accepted = attempt.check === "stabil" && attempt.reason !== "unsortiert";
       let grund: FetchReason = attempt.reason;
       if (attempt.check === "verschoben") grund = "seite 0 nicht stabil";
       else if (!accepted && attempt.reached) grund = "seite fehlgeschlagen"; // Prüfabruf scheiterte
@@ -89,6 +108,7 @@ export async function fetchTrades({
         angenommenerVersuch: accepted ? versuch : null,
         vollstaendig: accepted && attempt.reached,
         grund,
+        ...(grund === "unsortiert" && attempt.sortError && { sortierfehler: attempt.sortError }),
       };
     }
     await clock.sleep(pause);
@@ -109,6 +129,8 @@ export async function fetchTrades({
     let reason: FetchReason = "seitengrenze";
     let reached = false;
     let pages = 0;
+    let previous: { meldedatum: string; seite: number; zeile: number } | undefined;
+    let sortError: SortError | undefined;
     for (let seite = 0; seite <= MAX_PAGE; seite++) {
       const response = await page(seite, "seite");
       pages++;
@@ -129,7 +151,28 @@ export async function fetchTrades({
         reached = seite > 0;
         break;
       }
-      if (rows.some((row) => (isoDate.safeParse(row.disclosureDate).data ?? cutoff) < cutoff)) {
+      for (const [zeile, row] of rows.entries()) {
+        const meldedatum = isoDate.safeParse(row.disclosureDate).data;
+        if (meldedatum === undefined) continue;
+        if (previous && meldedatum > previous.meldedatum) {
+          sortError = {
+            seite,
+            zeile,
+            meldedatum,
+            vorigesMeldedatum: previous.meldedatum,
+            vorigeSeite: previous.seite,
+            vorigeZeile: previous.zeile,
+          };
+          break;
+        }
+        previous = { meldedatum, seite, zeile };
+      }
+      if (sortError) {
+        reason = "unsortiert";
+        break;
+      }
+      // Absteigend sortiert: Das letzte gültige Meldedatum ist das älteste bisher.
+      if (previous && previous.meldedatum < cutoff) {
         reason = "zeitgrenze erreicht";
         reached = true;
         break;
@@ -141,6 +184,6 @@ export async function fetchTrades({
       const again = await page(0, "pruefabruf");
       if (again.status === 200) check = again.body === firstPage ? "stabil" : "verschoben";
     }
-    return { pages, reason, reached, check };
+    return { pages, reason, reached, check, sortError };
   }
 }

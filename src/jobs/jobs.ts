@@ -23,7 +23,7 @@ import { correctedMemberships } from "./profiles/corrections.ts";
 import { createSourceRepo } from "./profiles/source.ts";
 import { readCommitteeDirectory, readProfiles, updateProfiles } from "./profiles/update-profiles.ts";
 import { replayClassifications } from "./securities/classifications.ts";
-import { type FetchProtocol, type FetchReason, fetchTrades } from "./trades/fetch-trades.ts";
+import { type FetchProtocol, type FetchReason, fetchTrades, type SortError } from "./trades/fetch-trades.ts";
 import { rebuildTrades } from "./trades/rebuild-trades.ts";
 
 const CHAMBERS: readonly Chamber[] = ["house", "senate"];
@@ -37,14 +37,25 @@ const INCOMPLETE_REASON: Record<FetchReason, string> = {
   "unerwartetes format": "Eine Antwort war keine Liste von Trades.",
   "seite 0 nicht stabil":
     "Seite 0 änderte sich 6 Stunden lang in jedem Versuch; der nächste Lauf versucht es erneut.",
+  unsortiert: "FMP lieferte die Trades nicht absteigend nach Meldedatum.",
 };
 
 const incompleteFetch = (laufId: string, p: Omit<FetchProtocol, "art">): Problem => ({
   schluessel: `abruf-unvollstaendig:${laufId}:${p.endpunkt}`,
   zeitpunkt: p.ende,
   titel: `Abruf von ${p.endpunkt} unvollständig`,
-  text: `${INCOMPLETE_REASON[p.grund]}\n\nZeitgrenze ${p.zeitgrenze}, ${p.versuche.length} Versuch(e), Lauf ${laufId}. Bis zum nächsten vollständigen Abruf fehlen eventuell Trades.`,
+  text: p.sortierfehler
+    ? unsortedText(laufId, p, p.sortierfehler)
+    : `${INCOMPLETE_REASON[p.grund]}\n\nZeitgrenze ${p.zeitgrenze}, ${p.versuche.length} Versuch(e), Lauf ${laufId}. Bis zum nächsten vollständigen Abruf fehlen eventuell Trades.`,
 });
+
+/** Ein unsortierter Abruf sperrt die Kammer, bis jemand die Ursache behebt; die Meldung sagt, wo nachsehen. */
+const unsortedText = (laufId: string, p: Omit<FetchProtocol, "art">, s: SortError) =>
+  `${INCOMPLETE_REASON.unsortiert} Auf Seite ${s.seite}, Zeile ${s.zeile} steht das Meldedatum ${s.meldedatum}, davor auf Seite ${s.vorigeSeite}, Zeile ${s.vorigeZeile} der ${s.vorigesMeldedatum} (Seiten und Zeilen ab 0 gezählt, Zeilen ohne gültiges Meldedatum übersprungen).
+
+Aus diesem Abruf wurde nichts übernommen, auch nicht die Seiten davor, und nichts gilt als „nicht mehr geliefert“; bestehende Trades bleiben. Aus dieser Kammer kommen keine neuen Trades, bis die Ursache behoben ist.
+
+Rohdaten: Lauf ${laufId}, Versuch ${p.versuche.at(-1)?.nummer}, Seite ${s.seite} in ${p.endpunkt}.jsonl.gz. Der Abruf hört an der Zeitgrenze (${p.zeitgrenze}) auf und setzt dafür voraus, dass FMP absteigend nach Meldedatum liefert. Hat FMP die Sortierung geändert, muss die Abbruchregel in src/jobs/trades/fetch-trades.ts angepasst werden.`;
 
 export interface JobContext {
   dataRoot: string;
