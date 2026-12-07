@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -7,6 +7,17 @@ import { createReadCopySource, publishReadCopy, READ_COPY_SCHEMA_VERSION } from 
 import { openDatabase } from "./sqlite.ts";
 
 const NO_PRICES = { series: new Map(), changes: [] };
+
+const content = (builtAt: string) => ({
+  builtAt,
+  members: [],
+  committees: [],
+  memberships: [],
+  trades: [],
+  problems: [],
+  prices: NO_PRICES,
+  classifications: new Map(),
+});
 
 const trade = (tradeId: string, ptrId: string, disclosureDate: string): Trade =>
   ({
@@ -17,6 +28,12 @@ const trade = (tradeId: string, ptrId: string, disclosureDate: string): Trade =>
     bioguide: null,
     disclosureDate,
   }) as Trade;
+
+const V = READ_COPY_SCHEMA_VERSION;
+const builtAt = (dir: string, version = V) => {
+  const lookup = createReadCopySource(dir, version).current();
+  return lookup.state === "ok" ? lookup.readCopy.builtAt : lookup.state;
+};
 
 describe("Lesekopie", () => {
   test("ohne veröffentlichte Lesekopie meldet die Quelle ‚fehlt‘", () => {
@@ -52,44 +69,83 @@ describe("Lesekopie", () => {
   test("öffnet nach dem Umschalten des Verweises die neue Lesekopie", () => {
     const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
     const source = createReadCopySource(dir);
-    publishReadCopy(dir, "lauf-1", {
-      builtAt: "eins",
-      members: [],
-      committees: [],
-      memberships: [],
-      trades: [],
-      problems: [],
-      prices: NO_PRICES,
-      classifications: new Map(),
-    });
+    publishReadCopy(dir, "lauf-1", content("eins"));
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "eins" } });
 
     publishReadCopy(dir, "lauf-2", {
-      builtAt: "zwei",
+      ...content("zwei"),
       trades: [trade("a", "p1", "2026-11-01")],
-      members: [],
-      committees: [],
-      memberships: [],
-      problems: [],
-      prices: NO_PRICES,
-      classifications: new Map(),
     });
     expect(source.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "zwei" } });
   });
 
   test("öffnet keine Lesekopie mit anderer Schemaversion", () => {
     const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
-    const db = openDatabase(join(dir, "lesekopie-alt.sqlite"));
-    db.exec(
-      "CREATE TABLE meta (schluessel TEXT PRIMARY KEY, wert TEXT); INSERT INTO meta VALUES ('schema_version', '999')",
-    );
-    db.close();
-    writeFileSync(join(dir, "aktuell.json"), JSON.stringify({ datei: "lesekopie-alt.sqlite" }));
+    const other = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    publishReadCopy(dir, "lauf-1", content("eigene"));
+    publishReadCopy(other, "lauf-1", content("fremde"), 999);
+    copyFileSync(join(other, "lesekopie-lauf-1.sqlite"), join(dir, "lesekopie-lauf-1.sqlite"));
 
     expect(createReadCopySource(dir).current()).toEqual({
       state: "incompatible",
       found: 999,
-      expected: READ_COPY_SCHEMA_VERSION,
+      expected: V,
     });
+  });
+
+  test("Läufe mit neuerem Schema lassen das laufende Dashboard bei seiner Lesekopie (#48)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    const dashboard = createReadCopySource(dir);
+    publishReadCopy(dir, "gestern", content("gestern"));
+    expect(dashboard.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "gestern" } });
+
+    // Tagesjob und Wochenjob mit neuem Image; scheitert der Lauf, bleibt das Dashboard beim alten.
+    publishReadCopy(dir, "heute-taeglich", content("heute"), V + 1);
+    publishReadCopy(dir, "heute-woechentlich", content("heute"), V + 1);
+    expect(dashboard.current()).toMatchObject({ state: "ok", readCopy: { builtAt: "gestern" } });
+    expect(builtAt(dir, V + 1)).toBe("heute");
+
+    // Am nächsten Tag ein Image mit zwei weiteren Schemaänderungen.
+    publishReadCopy(dir, "morgen", content("morgen"), V + 3);
+    expect(builtAt(dir)).toBe("gestern");
+    expect(builtAt(dir, V + 3)).toBe("morgen");
+  });
+
+  test("Umstieg vom gemeinsamen Verweis aktuell.json (Version 8) auf Version 9", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    publishReadCopy(dir, "alt", content("alt"), 8);
+    publishReadCopy(dir, "neu", content("neu"), 9);
+
+    expect(builtAt(dir, 8)).toBe("alt");
+    expect(builtAt(dir, 9)).toBe("neu");
+  });
+
+  test("Rückkehr zu einem älteren Image lässt das neuere Dashboard bei seiner Lesekopie", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    publishReadCopy(dir, "neu", content("neu"), V + 1);
+    publishReadCopy(dir, "rueckkehr", content("rückkehr"));
+
+    expect(builtAt(dir, V + 1)).toBe("neu");
+    expect(builtAt(dir)).toBe("rückkehr");
+  });
+
+  test("Aufräumen entfernt verwaiste Lesekopien und Verweise, die 14 Tage nicht umgeschaltet wurden", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    publishReadCopy(dir, "andere", content("andere"), V + 1);
+    const old = new Date(Date.now() - 15 * 24 * 60 * 60_000);
+    for (const entry of readdirSync(dir)) utimesSync(join(dir, entry), old, old);
+    writeFileSync(join(dir, "lesekopie-verwaist.sqlite"), "");
+
+    publishReadCopy(dir, "lauf-1", content("eins"));
+    publishReadCopy(dir, "lauf-2", content("zwei"));
+    publishReadCopy(dir, "lauf-3", content("drei"));
+
+    expect(builtAt(dir, V + 1)).toBe("missing");
+    expect(
+      readdirSync(dir)
+        .filter((f) => f.startsWith("lesekopie-"))
+        .sort(),
+    ).toEqual(["lesekopie-lauf-2.sqlite", "lesekopie-lauf-3.sqlite"]);
+    expect(builtAt(dir)).toBe("drei");
   });
 });

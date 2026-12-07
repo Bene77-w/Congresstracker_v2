@@ -33,7 +33,22 @@ import { type Database, openDatabase } from "./sqlite.ts";
  */
 export const READ_COPY_SCHEMA_VERSION = 8;
 
-const POINTER = "aktuell.json";
+/**
+ * Jede Schemaversion hat einen eigenen Verweis auf ihre aktive Lesekopie. So liest ein Dashboard mit
+ * älterem Image weiter seine Lesekopie, während ein Job mit neuem Image eine im neuen Schema
+ * veröffentlicht (#48). Bis Version 8 hieß der Verweis für alle Versionen `aktuell.json`; der Name
+ * bleibt für diese Versionen, damit laufende Dashboards ihn beim Umstieg weiter finden.
+ */
+const pointerName = (version: number) => (version <= 8 ? "aktuell.json" : `aktuell-v${version}.json`);
+const isPointer = (name: string) => name === "aktuell.json" || /^aktuell-v\d+\.json$/.test(name);
+
+/**
+ * So lange bleibt der Verweis einer anderen Schemaversion samt Lesekopie erhalten, nachdem er zuletzt
+ * umgeschaltet wurde: Ihr Dashboard läuft weiter, bis ein Joblauf mit neuem Image gelingt, und nach
+ * einer Rückkehr zu einem älteren Image läuft das neuere Dashboard bis zu dessen erstem Erfolg.
+ */
+const FOREIGN_POINTER_RETENTION_MS = 14 * 24 * 60 * 60_000;
+
 const FIELDS: readonly TradeField[] = [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])];
 const quoted = (name: string) => `"${name}"`;
 
@@ -61,30 +76,52 @@ export interface PriceData {
 }
 
 /**
- * Baut eine Lesekopie unter eigenem Dateinamen und schaltet danach den Verweis um. Ältere Lesekopien
- * außer der bisher aktiven werden entfernt. Scheitert der Bau, bleibt die bisherige aktiv.
+ * Baut eine Lesekopie unter eigenem Dateinamen und schaltet danach den Verweis ihrer Schemaversion
+ * um. Scheitert der Bau, bleibt die bisherige aktiv. `version` weicht nur in Tests ab, die Läufe
+ * verschiedener Images nachstellen.
  */
-export function publishReadCopy(dir: string, name: string, content: ReadCopyContent): void {
+export function publishReadCopy(
+  dir: string,
+  name: string,
+  content: ReadCopyContent,
+  version = READ_COPY_SCHEMA_VERSION,
+): void {
   const file = `lesekopie-${name}.sqlite`;
+  const pointer = pointerName(version);
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `${file}.tmp`);
   rmSync(tmp, { force: true });
   const db = openDatabase(tmp);
   try {
     writeSchema(db);
-    writeContent(db, content);
+    writeContent(db, content, version);
   } finally {
     db.close();
   }
   renameSync(tmp, join(dir, file));
 
-  const previous = readPointer(dir);
-  writeFileSync(join(dir, `${POINTER}.tmp`), JSON.stringify({ datei: file }));
-  renameSync(join(dir, `${POINTER}.tmp`), join(dir, POINTER));
+  const previous = readPointer(dir, pointer);
+  writeFileSync(join(dir, `${pointer}.tmp`), JSON.stringify({ datei: file }));
+  renameSync(join(dir, `${pointer}.tmp`), join(dir, pointer));
+  prune(dir, pointer, [file, previous]);
+}
 
-  for (const old of readdirSync(dir)) {
-    if (old.startsWith("lesekopie-") && old !== file && old !== previous)
-      rmSync(join(dir, old), { force: true });
+/**
+ * Entfernt Verweise anderer Schemaversionen, die länger als die Aufbewahrungsfrist nicht umgeschaltet
+ * wurden, und danach jede Lesekopie, auf die kein Verweis mehr zeigt. `keep` enthält die neue und die
+ * bisher aktive Lesekopie der eigenen Version, die ein Leser womöglich noch offen hat.
+ */
+function prune(dir: string, pointer: string, keep: (string | null)[]) {
+  const kept = new Set(keep);
+  const entries = readdirSync(dir);
+  for (const entry of entries) {
+    if (!isPointer(entry) || entry === pointer) continue;
+    const path = join(dir, entry);
+    if (Date.now() - statSync(path).mtimeMs > FOREIGN_POINTER_RETENTION_MS) rmSync(path, { force: true });
+    else kept.add(readPointer(dir, entry));
+  }
+  for (const entry of entries) {
+    if (entry.startsWith("lesekopie-") && !kept.has(entry)) rmSync(join(dir, entry), { force: true });
   }
 }
 
@@ -114,14 +151,14 @@ function writeSchema(db: Database) {
   `);
 }
 
-function writeContent(db: Database, content: ReadCopyContent) {
+function writeContent(db: Database, content: ReadCopyContent, version: number) {
   const meta = db.prepare("INSERT INTO meta VALUES (?, ?)");
   const columns = ["trade_id", "ptr_id", "chamber", "link", "bioguide", ...FIELDS.map(quoted)];
   const insert = db.prepare(
     `INSERT INTO trades (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
   );
   db.exec("BEGIN");
-  meta.run("schema_version", String(READ_COPY_SCHEMA_VERSION));
+  meta.run("schema_version", String(version));
   meta.run("gebaut_am", content.builtAt);
   for (const t of content.trades) {
     insert.run(t.tradeId, t.ptrId, t.chamber, t.link, t.bioguide, ...FIELDS.map((field) => t[field]));
@@ -156,9 +193,9 @@ function writeContent(db: Database, content: ReadCopyContent) {
   db.exec("COMMIT");
 }
 
-function readPointer(dir: string): string | null {
+function readPointer(dir: string, pointer: string): string | null {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(join(dir, POINTER), "utf8"));
+    const parsed: unknown = JSON.parse(readFileSync(join(dir, pointer), "utf8"));
     const file = (parsed as { datei?: unknown }).datei;
     return typeof file === "string" ? file : null;
   } catch {
@@ -217,31 +254,36 @@ export interface ReadCopy {
 export type ReadCopyLookup = { state: "ok"; readCopy: ReadCopy } | Exclude<ReadCopyState, { state: "ok" }>;
 
 /**
- * Liefert die aktive Lesekopie. Wird der Verweis umgeschaltet, öffnet der nächste Aufruf die neue
- * Datei; eine Lesekopie mit anderer Schemaversion wird nicht geöffnet.
+ * Liefert die aktive Lesekopie über den Verweis der eigenen Schemaversion. Wird er umgeschaltet,
+ * öffnet der nächste Aufruf die neue Datei; eine Lesekopie mit anderer Schemaversion wird nicht
+ * geöffnet. `version` weicht nur in Tests ab, die Dashboards verschiedener Images nachstellen.
  */
-export function createReadCopySource(dir: string): { current(): ReadCopyLookup } {
+export function createReadCopySource(
+  dir: string,
+  version = READ_COPY_SCHEMA_VERSION,
+): { current(): ReadCopyLookup } {
+  const pointer = pointerName(version);
   let open: { file: string; mtimeMs: number; lookup: ReadCopyLookup; db?: Database } | undefined;
 
   return {
     current() {
-      const pointerPath = join(dir, POINTER);
+      const pointerPath = join(dir, pointer);
       if (!existsSync(pointerPath)) return { state: "missing" };
       const mtimeMs = statSync(pointerPath).mtimeMs;
-      const file = readPointer(dir);
+      const file = readPointer(dir, pointer);
       if (!file || !existsSync(join(dir, file))) return { state: "missing" };
       if (open && open.file === file && open.mtimeMs === mtimeMs) return open.lookup;
 
       open?.db?.close();
       const db = openDatabase(join(dir, file), { readOnly: true });
-      const version = metaValue(db, "schema_version");
-      const found = version === null ? null : Number(version);
-      if (found !== READ_COPY_SCHEMA_VERSION) {
+      const stored = metaValue(db, "schema_version");
+      const found = stored === null ? null : Number(stored);
+      if (found !== version) {
         db.close();
         open = {
           file,
           mtimeMs,
-          lookup: { state: "incompatible", found, expected: READ_COPY_SCHEMA_VERSION },
+          lookup: { state: "incompatible", found, expected: version },
         };
         return open.lookup;
       }
