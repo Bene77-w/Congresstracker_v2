@@ -3,7 +3,7 @@ import { latestCommittee } from "../shared/committees.ts";
 import { addDays, TRADES_SINCE } from "../shared/dates.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL } from "../shared/prices.ts";
-import type { Part } from "../shared/sources.ts";
+import type { Part, SourceSelection } from "../shared/sources.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 import {
   appendJobStatus,
@@ -11,6 +11,7 @@ import {
   type JobRunEntry,
   type JobStatusEntry,
   readJobStatus,
+  sourcesOf,
 } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
 import { backupUserData } from "../storage/user-data.ts";
@@ -69,23 +70,31 @@ export const runWeeklyJob = (context: JobContext) =>
   });
 
 /**
- * Der Wochenjob ist fällig sonntags (UTC) oder wenn der letzte erfolgreiche Wochenlauf (alle Abrufe
- * vollständig, Profile geholt, Lesekopie neu gebaut) mindestens 7 Tage zurückliegt oder fehlt.
+ * Der Wochenjob ist fällig sonntags (UTC), wenn der letzte erfolgreiche Wochenlauf (alle Abrufe
+ * vollständig, Profile geholt, Lesekopie neu gebaut) mindestens 7 Tage zurückliegt oder fehlt, oder
+ * wenn er eine andere Kongress- oder Sektor-Quelle hatte als `current`: Nur der Wochenjob holt diese
+ * Teile, sonst zeigte die Lesekopie eine Woche lang Profile bzw. Sektoren der vorigen Quelle.
  */
-export function weeklyJobDue(entries: readonly JobStatusEntry[], now: Date): boolean {
+export function weeklyJobDue(
+  entries: readonly JobStatusEntry[],
+  now: Date,
+  current: SourceSelection,
+): boolean {
   if (now.getUTCDay() === 0) return true;
   const last = entries
     .filter(
-      (e) =>
+      (e): e is JobRunEntry =>
         e.typ === "joblauf" &&
         e.art === "woechentlich" &&
         e.lesekopie === "neu gebaut" &&
         !e.profile?.fehler &&
         Object.values(e.abrufe).every((f) => f?.vollstaendig),
     )
-    .map((e) => Date.parse(e.ende))
-    .sort((a, b) => b - a)[0];
-  return last === undefined || now.getTime() - last >= 7 * DAY_MS;
+    .sort((a, b) => b.ende.localeCompare(a.ende))[0];
+  if (!last) return true;
+  const sources = sourcesOf(last);
+  if (sources.kongress !== current.kongress || sources.sektor !== current.sektor) return true;
+  return now.getTime() - Date.parse(last.ende) >= 7 * DAY_MS;
 }
 
 /**
@@ -96,7 +105,7 @@ export async function runScheduledJobs(context: JobContext): Promise<JobRunEntry
   const daily = await runDailyJob(context);
   if (daily.abgebrochen) return [daily];
   const entries = readJobStatus(dataLayout(context.dataRoot).jobStatus);
-  if (!weeklyJobDue(entries, context.clock.now())) return [daily];
+  if (!weeklyJobDue(entries, context.clock.now(), sourcesOf(daily))) return [daily];
   return [daily, await runWeeklyJob(context)];
 }
 
@@ -181,12 +190,10 @@ async function runTradesJob(
     meldungen,
   };
   if (art === "woechentlich") {
-    const { fehler, ...result } = updateProfiles(
-      sources.kongress,
-      { name: sources.auswahl.kongress, label: sources.labels.kongress },
-      layout.profiles,
-      { now: clock.now(), laufId },
-    );
+    const { fehler, ...result } = updateProfiles(sources.kongress, sources.aktiv.kongress, layout.profiles, {
+      now: clock.now(),
+      laufId,
+    });
     entry.profile = { quellstaende: result.quellstaende, ...(fehler && { fehler }) };
     meldungen.push(...result.meldungen);
   }
@@ -197,7 +204,7 @@ async function runTradesJob(
       return latest ? [{ ...p, profile: latest.wert }] : [];
     });
     const members = profiles.map(({ bioguide, profile }) => ({ bioguide, profile }));
-    const { trades, problems } = rebuildTrades(sources.trades, sources.labels.trades, members);
+    const { trades, problems } = rebuildTrades(sources.trades, sources.aktiv.trades.label, members);
     const prices = replayPrices(sources.kurse);
     if (art === "taeglich") await prices.fetch(laufId, trades);
     const classifications = replayClassifications(sources.sektor);
@@ -210,6 +217,7 @@ async function runTradesJob(
     const { problems: classificationProblems, history } = classifications.result();
     publishReadCopy(layout.readCopy, laufId, {
       builtAt: clock.now().toISOString(),
+      sources: sources.aktiv,
       members,
       committees: Object.entries(readCommitteeDirectory(layout.profiles)).flatMap(([code, changes]) => {
         const latest = latestCommittee(changes);

@@ -1,6 +1,7 @@
 // Erfundene Trades im neutralen Modell für Tests von Filter, Lesekopie und API; nicht im
 // Produktionscode (dependency-cruiser).
 import type { Trade } from "./api.ts";
+import type { ActiveSources } from "./sources.ts";
 
 /** Ein erfundener Kauf von Erika Muster; `fields` überschreibt einzelne Felder. */
 export const fakeNeutralTrade = (tradeId: string, fields: Partial<Trade> = {}): Trade => ({
@@ -25,3 +26,11 @@ export const fakeNeutralTrade = (tradeId: string, fields: Partial<Trade> = {}): 
   original: { type: "Purchase", amount: "$1,001 - $15,000", assetType: "Stock", owner: null },
   ...fields,
 });
+
+/** Die heutigen Quellen je Teil, wie eine Lesekopie sie führt. */
+export const FAKE_SOURCES: ActiveSources = {
+  trades: { name: "fmp", label: "FMP" },
+  kurse: { name: "fmp", label: "FMP" },
+  sektor: { name: "fmp", label: "FMP" },
+  kongress: { name: "congress-legislators", label: "congress-legislators" },
+};

@@ -26,14 +26,20 @@ export function createProblemLog() {
 
 export type ProblemLog = ReturnType<typeof createProblemLog>;
 
+/** Herkunft geprüfter Zeilen für die Meldungen: Anzeigename der Quelle und Name des Abrufs. */
+export interface RowOrigin {
+  source: string;
+  endpoint: string;
+  log: ProblemLog;
+}
+
 /**
  * Zeilen einer angenommenen Antwort (Status 200), ohne eigenes Protokoll wie bei Kursen und
  * Klassifikation. Ein anderes Format meldet sie je Endpunkt einmal; die Daten bleiben beim letzten Stand.
  */
 export function acceptedRows(
   record: { status: number; body: string; abrufzeit: string },
-  endpoint: string,
-  log: ProblemLog,
+  { source, endpoint, log }: RowOrigin,
 ): Record<string, unknown>[] {
   if (record.status !== 200) return [];
   const rows = parseRows(record.body);
@@ -42,32 +48,30 @@ export function acceptedRows(
       schluessel: `unerwartetes-format:${endpoint}`,
       zeitpunkt: record.abrufzeit,
       titel: `Unerwartetes Format von ${endpoint}`,
-      text: `FMP liefert keine Liste von Zeilen. Die Daten dieses Endpunkts bleiben beim letzten Stand, bis das Format wieder passt.\n\n${record.body.slice(0, 500)}`,
+      text: `${source} liefert keine Liste von Zeilen. Die Daten dieses Endpunkts bleiben beim letzten Stand, bis das Format wieder passt.\n\n${record.body.slice(0, 500)}`,
     });
   return rows ?? [];
 }
 
 /**
- * Eintrittsprüfung einer FMP-Zeile: Felder außerhalb der festen Feldliste werden je Endpunkt und
+ * Eintrittsprüfung einer Zeile der Quelle: Felder außerhalb der festen Feldliste werden je Endpunkt und
  * Feld einmal gemeldet, eine ungültige Zeile je Inhalt einmal. Liefert die geprüfte Zeile, sonst `null`.
  */
 export function checkRow<T>(
   row: Record<string, unknown>,
-  check: {
-    endpoint: string;
+  check: RowOrigin & {
     fields: ReadonlySet<string>;
     schema: z.ZodType<T>;
     abrufzeit: string;
-    log: ProblemLog;
   },
 ): T | null {
-  const { endpoint, abrufzeit, log } = check;
+  const { source, endpoint, abrufzeit, log } = check;
   for (const field of Object.keys(row).filter((key) => !check.fields.has(key))) {
     log.report({
       schluessel: `neues-feld:${endpoint}:${field}`,
       zeitpunkt: abrufzeit,
       titel: `Neues Feld „${field}“ von ${endpoint}`,
-      text: `FMP liefert ein Feld, das nicht zur festen Feldliste gehört. Es erscheint nicht in der Lesekopie und ändert keine Trade-ID, bis die Feldliste es aufnimmt.\n\nErster Wert: ${JSON.stringify(row[field])}`,
+      text: `${source} liefert ein Feld, das nicht zur festen Feldliste gehört. Es erscheint nicht in der Lesekopie und ändert keine Trade-ID, bis die Feldliste es aufnimmt.\n\nErster Wert: ${JSON.stringify(row[field])}`,
     });
   }
   const parsed = check.schema.safeParse(row);

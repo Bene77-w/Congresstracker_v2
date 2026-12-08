@@ -46,7 +46,11 @@ export interface ContainerRunEntry {
 
 export type JobStatusEntry = JobRunEntry | ContainerRunEntry;
 
-/** Quellen der Läufe, bevor die Quelle je Teil wählbar wurde. */
+/**
+ * Quellen der Läufe, bevor die Quelle je Teil wählbar wurde. Eine historische Tatsache, die alte
+ * Einträge deutet; sie gleicht nur zufällig dem heutigen Standard des Quellen-Verzeichnisses, der sich
+ * ändern darf, ohne dass alte Läufe einer anderen Quelle zugerechnet werden.
+ */
 export const SOURCES_BEFORE_SELECTION: SourceSelection = {
   trades: "fmp",
   kurse: "fmp",
@@ -77,11 +81,15 @@ export function readJobStatus(file: string): JobStatusEntry[] {
   return entries;
 }
 
-/** Ende des letzten Laufs, in dem jeder Trade-Abruf vollständig war. */
-export function lastCompleteFetch(entries: readonly JobStatusEntry[]): string | null {
+/**
+ * Ende des letzten Laufs, in dem jeder Trade-Abruf vollständig war; mit `tradeSource` nur Läufe mit
+ * dieser Trade-Quelle (die der angezeigten Lesekopie), damit ein Wechsel die Anzeige nicht verfälscht.
+ */
+export function lastCompleteFetch(entries: readonly JobStatusEntry[], tradeSource?: string): string | null {
   let latest: string | null = null;
   for (const entry of entries) {
     if (entry.typ !== "joblauf") continue;
+    if (tradeSource !== undefined && sourcesOf(entry).trades !== tradeSource) continue;
     const fetches = Object.values(entry.abrufe);
     if (fetches.length === 0 || !fetches.every((f) => f?.vollstaendig)) continue;
     if (latest === null || entry.ende > latest) latest = entry.ende;

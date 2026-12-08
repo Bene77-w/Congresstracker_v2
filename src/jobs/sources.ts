@@ -6,10 +6,20 @@ import type { Classification } from "../shared/classification.ts";
 import type { CommitteeValue, Seat } from "../shared/committees.ts";
 import type { ProfileValue } from "../shared/legislators.ts";
 import type { PricePoint } from "../shared/prices.ts";
-import { PART_LABELS, PARTS, type Part, type SourceSelection } from "../shared/sources.ts";
+import {
+  type ActiveSources,
+  PART_LABELS,
+  PARTS,
+  type Part,
+  type SourceSelection,
+} from "../shared/sources.ts";
 import type { SymbolChange } from "../shared/symbol-changes.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 import type { JobKind } from "../storage/job-status.ts";
+
+/** Art des Joblaufs; Adapter nutzen sie von hier, nicht aus `storage`. */
+export type { JobKind };
+
 import type { Clock } from "./clock.ts";
 import type { ProblemLog } from "./entry-check.ts";
 
@@ -204,9 +214,8 @@ type Ports = Required<SourceAdapter>;
 
 /** Geöffnete Quellen eines Laufs: je Teil die Schnittstelle der aktiven Quelle. */
 export type OpenedSources = Ports & {
-  auswahl: SourceSelection;
-  /** Anzeigename je Teil. */
-  labels: Record<Part, string>;
+  /** Name und Anzeigename der aktiven Quelle je Teil. */
+  aktiv: ActiveSources;
 };
 
 /**
@@ -244,7 +253,7 @@ export function openSources(
   context: SourceContext,
 ): OpenedSources {
   const opened = new Map<string, SourceAdapter>();
-  const labels = {} as Record<Part, string>;
+  const aktiv = {} as ActiveSources;
   const ports = {} as Record<Part, unknown>;
   for (const part of PARTS) {
     const source = registry.quellen.find((q) => q.name === auswahl[part]);
@@ -262,7 +271,7 @@ export function openSources(
     const port = adapter[part as keyof SourceAdapter];
     if (!port) throw new Error(`Der Adapter ${source.name} liefert keine Schnittstelle für ${part}`);
     ports[part] = port;
-    labels[part] = source.label;
+    aktiv[part] = { name: source.name, label: source.label };
   }
-  return { ...(ports as Ports), auswahl, labels };
+  return { ...(ports as Ports), aktiv };
 }

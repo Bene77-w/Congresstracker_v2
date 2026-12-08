@@ -1,8 +1,8 @@
 import { isoDate } from "../../../shared/dates.ts";
 import type { Chamber } from "../../../shared/trade-id.ts";
-import type { JobKind } from "../../../storage/job-status.ts";
 import type { Clock } from "../../clock.ts";
 import { parseRows } from "../../entry-check.ts";
+import type { JobKind } from "../../sources.ts";
 import type { FmpClient } from "./client.ts";
 import { TRADE_ENDPOINTS } from "./trade-id.ts";
 

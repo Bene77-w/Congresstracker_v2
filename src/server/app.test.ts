@@ -18,7 +18,8 @@ import type {
 } from "../shared/api.ts";
 import type { ProfileValue } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
-import { fakeNeutralTrade } from "../shared/testing.ts";
+import type { ActiveSources, SourceSelection } from "../shared/sources.ts";
+import { FAKE_SOURCES, fakeNeutralTrade } from "../shared/testing.ts";
 import {
   type SavedFilter,
   type TradeListPage,
@@ -93,8 +94,57 @@ describe("Betriebsstatus", () => {
       lastCompleteFetch: null,
       fetchOverdue: false,
       readCopy: { state: "missing" },
+      sources: null,
       image,
     } satisfies OperationsStatus);
+  });
+
+  test("letzter vollständiger Abruf nur aus Läufen der Trade-Quelle der Lesekopie; alte Einträge zählen als FMP", async () => {
+    const dataRoot = newDataRoot();
+    const complete = { vollstaendig: true, zeitgrenze: "2026-11-01", grund: "zeitgrenze erreicht" };
+    const run = (ende: string, quellen?: SourceSelection) => ({
+      typ: "joblauf" as const,
+      lauf: ende,
+      art: "taeglich" as const,
+      beginn: ende,
+      ende,
+      ...(quellen && { quellen }),
+      abrufe: { house: complete, senate: complete },
+      lesekopie: "neu gebaut" as const,
+      meldungen: [],
+    });
+    const other = { name: "erfunden", label: "Erfunden" };
+    appendJobStatus(dataLayout(dataRoot).jobStatus, run("2026-12-01T06:10:00.000Z"));
+    appendJobStatus(
+      dataLayout(dataRoot).jobStatus,
+      run("2026-12-03T06:10:00.000Z", { trades: "erfunden", kurse: "fmp", sektor: "fmp", kongress: "x" }),
+    );
+    const publish = (sources: ActiveSources) =>
+      publishReadCopy(dataLayout(dataRoot).readCopy, `lauf-${sources.trades.name}`, {
+        builtAt: "2026-12-03T06:05:00Z",
+        sources,
+        members: [],
+        committees: [],
+        memberships: [],
+        trades: [],
+        problems: [],
+        prices: NO_PRICES,
+        classifications: new Map(),
+      });
+    const status = async () =>
+      (await (await app(dataRoot).request("/api/status")).json()) as OperationsStatus;
+
+    publish(FAKE_SOURCES);
+    expect(await status()).toMatchObject({
+      lastCompleteFetch: "2026-12-01T06:10:00.000Z",
+      sources: FAKE_SOURCES,
+    });
+
+    publish({ ...FAKE_SOURCES, trades: other });
+    expect(await status()).toMatchObject({
+      lastCompleteFetch: "2026-12-03T06:10:00.000Z",
+      sources: { trades: other },
+    });
   });
 
   test("der letzte vollständige Abruf ist das Ende des letzten Laufs mit vollständigen Trade-Abrufen", async () => {
@@ -150,6 +200,7 @@ describe("Meldungen", () => {
     appendJobStatus(dataLayout(dataRoot).jobStatus, run("2", [problem("neubau:2", "2026-12-03T06:00:00Z")]));
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-03T06:00:00Z",
+      sources: FAKE_SOURCES,
       members: [],
       committees: [],
       memberships: [],
@@ -185,6 +236,7 @@ describe("PTR-Meldungen", () => {
     });
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
       members: [],
       committees: [],
       memberships: [],
@@ -246,6 +298,7 @@ describe("PTR-Meldungen", () => {
       });
       publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
         builtAt: "2026-12-04T06:05:00Z",
+        sources: FAKE_SOURCES,
         members: [],
         committees: [],
         memberships: [],
@@ -384,6 +437,7 @@ describe("Abgeordnete und Ausschüsse", () => {
     const dataRoot = newDataRoot();
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
       members: [
         { bioguide: "X000001", profile: profile("Muster", "2027-01-03") },
         { bioguide: "Y000002", profile: profile("Ausgeschieden", "2025-06-30") },
@@ -547,6 +601,7 @@ describe("Gespeicherte Filter", () => {
     ];
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
       members: [],
       committees: [],
       memberships: [],
@@ -671,6 +726,7 @@ describe("Trade- und Wertpapier-Seite", () => {
     dataRoot = newDataRoot();
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
       members: [
         {
           bioguide: "X000001",

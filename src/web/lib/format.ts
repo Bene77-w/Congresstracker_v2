@@ -55,7 +55,7 @@ export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(is
 
 export const chamberLabel = { house: "House", senate: "Senate" } as const;
 
-/** Kauf, Verkauf oder ein anderer Typ, wie FMP ihn liefert. */
+/** Kauf, Verkauf oder ein anderer Typ, wie die Quelle ihn liefert. */
 export function tradeDirection(type: TradeType): "buy" | "sell" | "other" {
   if (type === "kauf") return "buy";
   if (type === "verkauf" || type === "teilverkauf") return "sell";

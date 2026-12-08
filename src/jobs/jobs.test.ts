@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { dataLayout } from "../shared/paths.ts";
-import { readJobStatus } from "../storage/job-status.ts";
+import { type JobRunEntry, readJobStatus, SOURCES_BEFORE_SELECTION } from "../storage/job-status.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
 import { congressLegislatorsPort } from "./adapters/congress-legislators/snapshots.ts";
@@ -723,6 +723,33 @@ describe("Quelle je Teil", () => {
     "house-latest": [[fakeTrade(), OLD]],
     "senate-latest": [[OLD_SENATE]],
   };
+
+  test("der Wochenjob ist fällig, wenn Kongress- oder Sektor-Quelle von der des letzten erfolgreichen Wochenlaufs abweicht", () => {
+    // Erfolgreicher Wochenlauf vom Montag, vor der Auswahl der Quellen (zählt als FMP und congress-legislators).
+    const weekly: JobRunEntry = {
+      typ: "joblauf",
+      lauf: "w",
+      art: "woechentlich",
+      beginn: "2026-12-07T06:00:00.000Z",
+      ende: "2026-12-07T06:10:00.000Z",
+      abrufe: { house: { vollstaendig: true, zeitgrenze: "2025-01-01", grund: "zeitgrenze erreicht" } },
+      profile: { quellstaende: 1 },
+      lesekopie: "neu gebaut",
+      meldungen: [],
+    };
+    const tuesday = new Date("2026-12-08T06:00:00Z");
+    const current = { ...SOURCES_BEFORE_SELECTION };
+    expect(jobs.weeklyJobDue([weekly], tuesday, current)).toBe(false);
+    expect(jobs.weeklyJobDue([weekly], tuesday, { ...current, trades: "erfunden", kurse: "erfunden" })).toBe(
+      false,
+    );
+    expect(jobs.weeklyJobDue([weekly], tuesday, { ...current, kongress: "erfunden" })).toBe(true);
+    expect(jobs.weeklyJobDue([weekly], tuesday, { ...current, sektor: "erfunden" })).toBe(true);
+    // Nach dem erfolgreichen Wochenlauf mit der neuen Quelle ist er nicht mehr fällig.
+    const switched = { ...current, kongress: "erfunden" };
+    const after = { ...weekly, lauf: "w2", ende: "2026-12-08T06:10:00.000Z", quellen: switched };
+    expect(jobs.weeklyJobDue([weekly, after], new Date("2026-12-09T06:00:00Z"), switched)).toBe(false);
+  });
 
   test("ohne Einstellung gelten FMP und congress-legislators, der Job-Status nennt sie je Teil", async () => {
     const root = newRoot();

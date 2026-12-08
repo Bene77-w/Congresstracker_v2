@@ -13,3 +13,6 @@ export const PART_LABELS: Record<Part, string> = {
 
 /** Name der aktiven Quelle je Teil, etwa `fmp` oder `congress-legislators`. */
 export type SourceSelection = Record<Part, string>;
+
+/** Aktive Quelle je Teil mit Anzeigenamen, wie Lesekopie und Statusleiste sie führen. */
+export type ActiveSources = Record<Part, { name: string; label: string }>;

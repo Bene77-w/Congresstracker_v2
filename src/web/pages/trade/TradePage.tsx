@@ -13,7 +13,7 @@ import { CorrectionNote } from "../../components/CorrectionNote.tsx";
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
 import { PriceChart } from "../../components/PriceChart.tsx";
 import { TradeTable } from "../../components/TradeTable.tsx";
-import { useTrade } from "../../lib/api.ts";
+import { useSourceLabel, useTrade } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import {
   chamberLabel,
@@ -206,9 +206,14 @@ function Memberships({ detail: { trade, mitgliedschaften } }: { detail: TradeDet
 }
 
 function Prices({ detail: { trade, noPriceReason, prices } }: { detail: TradeDetail }) {
+  const priceSource = useSourceLabel("kurse");
   if (!prices) return <p className="text-ink-muted">{noPriceReason}</p>;
   if (prices.stock.length === 0)
-    return <p className="text-ink-muted">Für {prices.symbol} liefert FMP keine Kurse.</p>;
+    return (
+      <p className="text-ink-muted">
+        Für {prices.symbol} liefert {priceSource} keine Kurse.
+      </p>
+    );
   const { returns } = prices;
   // Der Chart beginnt 90 Tage vor dem Handelstag, damit der Zeitraum ab dem Trade lesbar bleibt.
   // Ohne Startkurs (Handelstag vor der Reihe oder kein Datum) zeigt er die ganze Reihe.

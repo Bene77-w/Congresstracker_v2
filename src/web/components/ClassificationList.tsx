@@ -17,14 +17,14 @@ export const CLASSIFICATION_LABELS: Record<Field, string> = {
   isin: "ISIN",
 };
 
-/** Wert eines Felds, wie FMP ihn liefert; Kennzeichen als „ja“/„nein“, fehlende als „–“. */
+/** Wert eines Felds, wie die Sektor-Quelle ihn liefert; Kennzeichen als „ja“/„nein“, fehlende als „–“. */
 export function formatClassification(value: Classification[Field]): string {
   if (value === null || value === "") return "–";
   if (typeof value === "boolean") return value ? "ja" : "nein";
   return value;
 }
 
-/** Felder einer Klassifikation als Beschreibungsliste, mit FMP-Feldnamen; `extra` hängt weitere Zeilen an. */
+/** Felder einer Klassifikation als Beschreibungsliste, mit den Feldnamen der Klassifikation; `extra` hängt weitere Zeilen an. */
 export function ClassificationList({
   value,
   fields = CLASSIFICATION_FIELDS,

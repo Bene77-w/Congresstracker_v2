@@ -6,6 +6,7 @@ import type { FmpClient } from "./client.ts";
 import { type RawRecord, readRawRecords } from "./raw-data.ts";
 import { listRuns, rawFileOf, runDir } from "./runs.ts";
 import {
+  FMP_LABEL,
   PRICE_ENDPOINT,
   PRICE_FIELDS,
   priceRowSchema,
@@ -30,11 +31,12 @@ export function fmpPrices(client: FmpClient, fmpRaw: string): PricesPort {
       let backfilled = false;
 
       function changesOf(record: RawRecord): SymbolChangeDelivery {
-        const rows = acceptedRows(record, SYMBOL_CHANGE_ENDPOINT, log);
+        const rows = acceptedRows(record, { source: FMP_LABEL, endpoint: SYMBOL_CHANGE_ENDPOINT, log });
         if (rows.length > 0 && new URL(record.url).searchParams.has("limit")) backfilled = true;
         const wechsel: SymbolChangeDelivery["wechsel"] = [];
         for (const row of rows) {
           const change = checkRow(row, {
+            source: FMP_LABEL,
             endpoint: SYMBOL_CHANGE_ENDPOINT,
             fields: CHANGE_KNOWN,
             schema: symbolChangeSchema,
@@ -51,8 +53,9 @@ export function fmpPrices(client: FmpClient, fmpRaw: string): PricesPort {
         const symbol = params.get("symbol");
         if (!symbol) return null;
         const kurse = new Map<string, number>();
-        for (const row of acceptedRows(record, PRICE_ENDPOINT, log)) {
+        for (const row of acceptedRows(record, { source: FMP_LABEL, endpoint: PRICE_ENDPOINT, log })) {
           const point = checkRow(row, {
+            source: FMP_LABEL,
             endpoint: PRICE_ENDPOINT,
             fields: PRICE_KNOWN,
             schema: priceRowSchema,

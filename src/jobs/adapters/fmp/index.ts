@@ -9,6 +9,7 @@ import { fetchTrades, incompleteText } from "./fetch-trades.ts";
 import { fmpPrices } from "./prices.ts";
 import { replayTrades } from "./replay-trades.ts";
 import { rawFileOf, readProtocols, runDir, writeProtocol } from "./runs.ts";
+import { FMP_LABEL } from "./schemas.ts";
 import { TRADE_ENDPOINTS } from "./trade-id.ts";
 import type { FmpTransport } from "./transport.ts";
 
@@ -16,7 +17,7 @@ import type { FmpTransport } from "./transport.ts";
 export function fmpSource(transport: () => FmpTransport): SourceDefinition {
   return {
     name: "fmp",
-    label: "FMP",
+    label: FMP_LABEL,
     parts: ["trades", "kurse", "sektor"],
     zugaenge: ["FMP-Key (CT_FMP_KEY_FILE)"],
     open({ dataRoot, clock }) {

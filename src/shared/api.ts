@@ -3,6 +3,7 @@ import type { Classification, ClassificationChange } from "./classification.ts";
 import type { CommitteeValue, CorrectionRef, Seat } from "./committees.ts";
 import type { ProfileValue } from "./legislators.ts";
 import type { PricePoint, TradeReturns } from "./prices.ts";
+import type { ActiveSources } from "./sources.ts";
 import type { Chamber } from "./trade-id.ts";
 import type { Amount, AssetType, Owner, TradeType } from "./trade-values.ts";
 
@@ -187,6 +188,8 @@ export interface OperationsStatus {
   /** Der letzte vollständige Abruf ist älter als {@link FETCH_OVERDUE_HOURS} Stunden. */
   fetchOverdue: boolean;
   readCopy: ReadCopyState;
+  /** Quelle je Teil der angezeigten Lesekopie; `null` ohne lesbare Lesekopie. */
+  sources: ActiveSources | null;
   image: { tag: string; sha: string };
 }
 

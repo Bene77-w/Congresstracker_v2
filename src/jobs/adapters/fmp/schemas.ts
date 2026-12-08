@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { isoDate } from "../../../shared/dates.ts";
 
+/** Anzeigename von FMP in Statusleiste und Meldungen. */
+export const FMP_LABEL = "FMP";
+
 const text = z.string().nullable().optional();
 
 /** Kursreihe (splitbereinigt, ohne Dividenden) und Tickerwechsel (ADR zu Kursen). */

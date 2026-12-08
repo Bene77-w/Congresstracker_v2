@@ -1,11 +1,21 @@
 import { FETCH_OVERDUE_HOURS } from "../../shared/api.ts";
+import { type ActiveSources, PART_LABELS, PARTS } from "../../shared/sources.ts";
 import { useOperationsStatus } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
 import { formatDateTime } from "../lib/format.ts";
 
+/** Quellen der Lesekopie, je Quelle ihre Teile: „FMP (Trades, Kurse, Sektor), congress-legislators (Kongress)“. */
+function sourcesLabel(sources: ActiveSources): string {
+  const parts = new Map<string, string[]>();
+  for (const part of PARTS)
+    parts.set(sources[part].label, [...(parts.get(sources[part].label) ?? []), PART_LABELS[part]]);
+  return [...parts].map(([label, names]) => `${label} (${names.join(", ")})`).join(", ");
+}
+
 /**
- * Kopfzeile jeder Seite: letzter vollständiger Abruf, laufender Image-Tag und Zustand der Lesekopie. Ist der Abruf älter
- * als 168 Stunden, wird sie rot und sagt es auch in Worten.
+ * Kopfzeile jeder Seite: letzter vollständiger Abruf, Quellen je Teil, laufender Image-Tag und Zustand der Lesekopie.
+ * Ist der Abruf älter als 168 Stunden, wird sie rot und sagt es auch in Worten. Der Abruf zählt nur Läufe der
+ * Trade-Quelle der Lesekopie.
  */
 export function StatusBar() {
   const { data, isError } = useOperationsStatus();
@@ -30,6 +40,11 @@ export function StatusBar() {
         </span>
         {overdue && <strong> – älter als {FETCH_OVERDUE_HOURS} Stunden</strong>}
       </p>
+      {data?.sources && (
+        <p>
+          Quellen: <span className="text-ink">{sourcesLabel(data.sources)}</span>
+        </p>
+      )}
       {data && (
         <p>
           Image: <span className="break-all font-mono text-ink">{data.image.tag}</span>

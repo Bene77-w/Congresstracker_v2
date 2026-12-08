@@ -9,6 +9,7 @@ import type { FmpClient } from "./client.ts";
 import { type RawRecord, readRawRecords } from "./raw-data.ts";
 import { listRuns, rawFileOf, runDir } from "./runs.ts";
 import {
+  FMP_LABEL,
   PROFILE_ENDPOINT,
   PROFILE_FIELDS,
   profileRowSchema,
@@ -30,8 +31,8 @@ export function fmpSector(client: FmpClient, fmpRaw: string): SectorPort {
         fields: ReadonlySet<string>,
         schema: z.ZodType<T>,
       ) {
-        const checked = acceptedRows(record, endpoint, log).map((row) =>
-          checkRow(row, { endpoint, fields, schema, abrufzeit: record.abrufzeit, log }),
+        const checked = acceptedRows(record, { source: FMP_LABEL, endpoint, log }).map((row) =>
+          checkRow(row, { source: FMP_LABEL, endpoint, fields, schema, abrufzeit: record.abrufzeit, log }),
         );
         return checked.find((row) => row !== null) ?? null;
       }

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Trade } from "../shared/api.ts";
-import { fakeNeutralTrade } from "../shared/testing.ts";
+import { FAKE_SOURCES, fakeNeutralTrade } from "../shared/testing.ts";
 import { createReadCopySource, publishReadCopy, READ_COPY_SCHEMA_VERSION } from "./read-copy.ts";
 import { openDatabase } from "./sqlite.ts";
 
@@ -11,6 +11,7 @@ const NO_PRICES = { series: new Map(), changes: [] };
 
 const content = (builtAt: string) => ({
   builtAt,
+  sources: FAKE_SOURCES,
   members: [],
   committees: [],
   memberships: [],
@@ -45,6 +46,7 @@ describe("Lesekopie", () => {
     const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
     publishReadCopy(dir, "lauf-1", {
       builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
       trades: [
         trade("a", "p1", "2026-11-01"),
         trade("b", "p2", "2026-11-20"),

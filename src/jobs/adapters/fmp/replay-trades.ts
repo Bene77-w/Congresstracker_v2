@@ -3,6 +3,7 @@ import { checkRow, type ProblemLog, parseRows } from "../../entry-check.ts";
 import type { TradeFetch } from "../../sources.ts";
 import { readRawRecords } from "./raw-data.ts";
 import { rawFileOf, readProtocols } from "./runs.ts";
+import { FMP_LABEL } from "./schemas.ts";
 import { numberTrades, TRADE_FIELDS, tradeRowSchema, type ValidTradeRow } from "./trade-id.ts";
 import { translateTrade } from "./translate.ts";
 
@@ -58,6 +59,7 @@ export function* replayTrades(fmpRaw: string, log: ProblemLog): Generator<TradeF
         const day = isoDate.safeParse(row.disclosureDate);
         if (day.success && (oldest === undefined || day.data < oldest)) oldest = day.data;
         const valid = checkRow(row, {
+          source: FMP_LABEL,
           endpoint: endpunkt,
           fields: known,
           schema: tradeRowSchema,

@@ -23,6 +23,7 @@ import type {
 import type { ClassificationChange } from "../shared/classification.ts";
 import type { Seat } from "../shared/committees.ts";
 import type { PricePoint } from "../shared/prices.ts";
+import type { ActiveSources } from "../shared/sources.ts";
 import { type SymbolChange, symbolChanges } from "../shared/symbol-changes.ts";
 import { type Database, openDatabase } from "./sqlite.ts";
 
@@ -30,7 +31,7 @@ import { type Database, openDatabase } from "./sqlite.ts";
  * Schemaversion der Lesekopie. Bei jeder Änderung am Schema erhöhen: Das Dashboard öffnet nur eine
  * Lesekopie mit passender Version, der nächste Joblauf baut sie im neuen Schema.
  */
-export const READ_COPY_SCHEMA_VERSION = 9;
+export const READ_COPY_SCHEMA_VERSION = 10;
 
 /**
  * Jede Schemaversion hat einen eigenen Verweis auf ihre aktive Lesekopie. So liest ein Dashboard mit
@@ -66,6 +67,8 @@ const quoted = (name: string) => `"${name}"`;
 
 export interface ReadCopyContent {
   builtAt: string;
+  /** Quelle je Teil, aus der diese Lesekopie gebaut ist. */
+  sources: ActiveSources;
   trades: readonly Trade[];
   /** Jedes Mitglied ab dem 119. Kongress mit dem jüngsten Stand seines Profils. */
   members: readonly Member[];
@@ -187,6 +190,7 @@ function writeContent(db: Database, content: ReadCopyContent, version: number) {
   db.exec("BEGIN");
   meta.run("schema_version", String(version));
   meta.run("gebaut_am", content.builtAt);
+  meta.run("quellen", JSON.stringify(content.sources));
   for (const t of content.trades) {
     insert.run(
       t.tradeId,
@@ -244,6 +248,7 @@ function readPointer(dir: string, pointer: string): string | null {
 /** Lesender Zugriff auf eine veröffentlichte Lesekopie. */
 export interface ReadCopy {
   builtAt: string;
+  sources: ActiveSources;
   listPtrFilings(): PtrFiling[];
   listProblems(): Problem[];
   /** Alle Mitglieder mit der Zahl ihrer Trades. */
@@ -400,6 +405,7 @@ function readCopy(db: Database): ReadCopy {
   );
   return {
     builtAt: metaValue(db, "gebaut_am") ?? "",
+    sources: JSON.parse(metaValue(db, "quellen") ?? "{}"),
     listProblems: () => allProblems.all() as unknown as Problem[],
     listMembers: () =>
       (allMembers.all() as { bioguide: string; profil: string; anzahl: number }[]).map((row) => ({

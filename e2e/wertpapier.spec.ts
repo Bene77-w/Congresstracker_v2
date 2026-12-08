@@ -73,7 +73,7 @@ test("aus dem Posteingang und per Direktlink; ohne Klassifikation und Kurse je e
     .getByRole("link", { name: "Globex Inc (Wertpapier-Seite)" })
     .click();
   await expect(page).toHaveURL(`${dashboard.url}/wertpapiere/GLBX`);
-  await expect(page.getByText("FMP liefert für GLBX keine Klassifikation.")).toBeVisible();
+  await expect(page.getByText("Für GLBX liefert FMP keine Klassifikation.")).toBeVisible();
   await expect(page.getByText("Für GLBX liefert FMP keine Kurse.")).toBeVisible();
 
   const fresh = await page.context().newPage();

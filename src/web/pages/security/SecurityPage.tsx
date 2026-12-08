@@ -14,7 +14,7 @@ import {
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
 import { PriceChart } from "../../components/PriceChart.tsx";
 import { TradeTable } from "../../components/TradeTable.tsx";
-import { useSecurity } from "../../lib/api.ts";
+import { useSecurity, useSourceLabel } from "../../lib/api.ts";
 import { formatDay, plural, tradeDirection } from "../../lib/format.ts";
 
 /** Wertpapier-Seite: Klassifikation mit ihren Änderungen, Kurschart seit 2025 mit allen Trades, Liste der Trades. */
@@ -44,6 +44,8 @@ function SecurityView({ detail }: { detail: SecurityDetail }) {
   const description = trades.find((t) => t.description)?.description;
   const assetTypes = [...new Set(trades.map((t) => ASSET_TYPE_LABELS[t.assetType]))].join(", ") || "–";
   const current = classification.at(-1);
+  const sectorSource = useSourceLabel("sektor");
+  const priceSource = useSourceLabel("kurse");
   return (
     <Page title={description ? `${symbol} · ${description}` : symbol}>
       <p className="-mt-2 mb-6 text-ink-muted">
@@ -73,7 +75,8 @@ function SecurityView({ detail }: { detail: SecurityDetail }) {
             </>
           ) : (
             <p className="mt-2 text-ink-muted">
-              FMP liefert für {fetchedSymbol} keine Klassifikation. Wertpapierart laut Trades: {assetTypes}.
+              Für {fetchedSymbol} liefert {sectorSource} keine Klassifikation. Wertpapierart laut Trades:{" "}
+              {assetTypes}.
             </p>
           )}
         </section>
@@ -105,7 +108,9 @@ function SecurityView({ detail }: { detail: SecurityDetail }) {
               }))}
           />
         ) : (
-          <p className="text-ink-muted">Für {fetchedSymbol} liefert FMP keine Kurse.</p>
+          <p className="text-ink-muted">
+            Für {fetchedSymbol} liefert {priceSource} keine Kurse.
+          </p>
         )}
       </section>
 
