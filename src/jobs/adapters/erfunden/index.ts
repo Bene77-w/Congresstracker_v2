@@ -338,7 +338,6 @@ export function erfundenSource(server: ErfundenerServer): SourceDefinition {
             return {
               name: `erfunden-${kammer}`,
               vollstaendig: true,
-              zeitgrenze: cutoff,
               grund: "",
               ende,
               text: "",

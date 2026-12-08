@@ -1,6 +1,7 @@
 // Ausschüsse und Mitgliedschaften: gespeicherte Änderungen und die Lesefunktionen darauf. Läuft auch
 // im Browser. Das Eingangsformat der Kongress-Quelle liegt in ihrem Adapter.
 import { z } from "zod";
+import { laterDay } from "./dates.ts";
 
 /** Erste Tage eines Kongresses, in denen ein erster Eintritt ab Kongressbeginn gilt (Glossar). */
 export const AUFBAUPHASE_DAYS = 100;
@@ -132,7 +133,9 @@ export function applyCorrections(
   for (const correction of corrections.toSorted((a, b) => a.angelegt.localeCompare(b.angelegt))) {
     const { id, ausschuss, von, bis, wert, angelegt, beleg, notiz } = correction;
     const lift = (memberships[ausschuss] ?? [])
-      .map((c) => ({ day: commitDay(c.quellstand), wert: c.wert }))
+      // Ab dem Commit-Datum, nicht ab einem rückdatierten Eintritt; nach einem Wechsel der Quelle
+      // gilt eine Änderung aber erst ab ihrem späteren `datum`.
+      .map((c) => ({ day: laterDay(commitDay(c.quellstand), c.datum), wert: c.wert }))
       .find((c) => c.day > angelegt && !seatEquals(c.wert, wert))?.day;
     const ende = lift !== undefined && (bis === undefined || lift < bis) ? lift : bis;
     if (lift !== undefined && ende === lift) lifted.push({ correction, datum: lift });

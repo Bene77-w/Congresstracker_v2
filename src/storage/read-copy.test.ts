@@ -76,9 +76,16 @@ describe("Lesekopie", () => {
       fakeNeutralTrade(tradeId, { bioguide, politicianId: bioguide, name, disclosureDate: "2026-11-20" });
     publishReadCopy(dir, "lauf-1", {
       ...content("2026-12-04T06:05:00Z"),
-      members: [person("Z000001", "Anna", "Zander"), person("A000001", "Zoe", "Adams")],
+      members: [
+        person("Z000001", "Anna", "Zander"),
+        person("A000001", "Zoe", "Adams"),
+        person("D000001", "Ada", "De La Cruz"),
+        person("D000002", "Zeno", "De"),
+      ],
       trades: [
         by("1", "Z000001", "Anna Zander"),
+        by("5", "D000001", "Ada De La Cruz"),
+        by("6", "D000002", "Zeno De"),
         by("2", null, "Carl Ohneprofil"),
         by("3", "A000001", "Zoe Adams"),
         fakeNeutralTrade("4", { name: "Älter", disclosureDate: "2026-11-19" }),
@@ -91,7 +98,7 @@ describe("Lesekopie", () => {
         .listPtrFilings()
         .flatMap((f) => f.trades)
         .map((t) => t.name),
-    ).toEqual(["Zoe Adams", "Carl Ohneprofil", "Anna Zander", "Älter"]);
+    ).toEqual(["Zoe Adams", "Carl Ohneprofil", "Zeno De", "Ada De La Cruz", "Anna Zander", "Älter"]);
   });
 
   test("speichert den neutralen Trade mit Betrag, Kapitalertrag und Originaltexten unverändert", () => {

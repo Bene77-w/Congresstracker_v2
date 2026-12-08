@@ -347,3 +347,10 @@ Eine zweite Umsetzung derselben Spec (Branch `exp/quellen-adapter-direkt`) wurde
 - **Ports für Kurse und Sektor** mit getrennten Methoden (siehe 03).
 - **README:** Abschnitt „Austauschbare Quellen“ mit Tabelle der Einstellungen.
 - **Reihenfolge am selben Meldetag** wieder nach Nachname (beide Umsetzungen hatten sie verloren, siehe 02).
+
+### Korrekturen aus dem Final Review nach der Zusammenführung
+
+- **Aufhebung einer Korrektur** gilt ab dem späteren Tag aus Commit-Datum und `datum` der Änderung (`applyCorrections`). Nach einem Kongress-Wechsel kann eine Änderung wegen der Untergrenze später gelten als ihr Stand; sonst endete die Korrektur zu früh, und dazwischen erschien der korrigierte Wert der Quelle wieder.
+- **`sortiername`** trennt Nach- und Vorname mit `\u0001`, damit „De“ wie bei getrennten Spalten vor „De La Cruz“ steht.
+- **`TradeFetchResult.zeitgrenze`** entfällt; der Job kennt die Zeitgrenze selbst.
+- **Bewusst nicht:** eigene Tests für eine fehlerhafte Meldung und einen fehlerhaften Ausschuss der erfundenen Quelle (das Kernverhalten prüfen die FMP- und congress-legislators-Tests). Liefert eine neue Kongress-Quelle dauerhaft keinen Stand, nennt die Lesekopie sie trotzdem als Kongress-Quelle; die Meldung „liefert keinen Stand“ erklärt das.

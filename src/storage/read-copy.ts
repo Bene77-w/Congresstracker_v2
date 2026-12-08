@@ -194,9 +194,10 @@ function writeContent(db: Database, content: ReadCopyContent, version: number) {
   meta.run("gebaut_am", content.builtAt);
   meta.run("quellen", JSON.stringify(content.sources));
   // Trades desselben Meldetags stehen nach Nach- und Vorname der Person; ohne Profil nach dem
-  // gelieferten Namen, denn die Quelle muss keinen Nachnamen liefern.
+  // gelieferten Namen, denn die Quelle muss keinen Nachnamen liefern. Das Trennzeichen sortiert vor
+  // jedem anderen, so steht „De“ wie bei getrennten Spalten vor „De La Cruz“.
   const sortNames = new Map(
-    content.members.map((m) => [m.bioguide, `${m.profile.name.last}, ${m.profile.name.first}`]),
+    content.members.map((m) => [m.bioguide, `${m.profile.name.last}\u0001${m.profile.name.first}`]),
   );
   for (const t of content.trades) {
     insert.run(

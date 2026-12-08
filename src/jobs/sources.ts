@@ -34,7 +34,6 @@ export interface TradeFetchResult {
   /** Name des Abrufs in Meldungen und Meldungsschlüsseln, bei FMP der Endpunkt. */
   name: string;
   vollstaendig: boolean;
-  zeitgrenze: string;
   grund: string;
   ende: string;
   /** Erklärung für die Meldung „Abruf unvollständig“; nur bei unvollständigem Abruf. */

@@ -38,7 +38,6 @@ export function fmpSource(transport: () => FmpTransport): SourceDefinition {
             return {
               name: protocol.endpunkt,
               vollstaendig: protocol.vollstaendig,
-              zeitgrenze: cutoff,
               grund: protocol.grund,
               ende: protocol.ende,
               text: protocol.vollstaendig ? "" : incompleteText(laufId, protocol),

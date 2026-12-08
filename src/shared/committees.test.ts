@@ -128,6 +128,21 @@ describe("Korrekturen beim Lesen", () => {
     });
   });
 
+  test("gilt eine Änderung erst nach ihrem Commit-Datum (Wechsel der Quelle), hebt sie die Korrektur erst dann auf", () => {
+    // Der Stand vom 2025-05-20 kam per Quellenwechsel und gilt erst ab der letzten Änderung am 2025-05-25.
+    const source = {
+      "119:HSAG": [at("2025-01-20", "2025-01-03", member), at("2025-05-20", "2025-05-25", chair)],
+    };
+    expect(read(source, correction({ wert: null }))).toEqual({
+      periods: [
+        ["2025-01-03", "2025-03-01", "-", undefined],
+        ["2025-03-01", "2025-05-25", "kein Mitglied", "k1"],
+        ["2025-05-25", "2027-01-03", "Chairman", undefined],
+      ],
+      lifted: [["k1", "2025-05-25"]],
+    });
+  });
+
   test("derselbe Wert der Quelle und eine unveränderte Lücke heben nicht auf", () => {
     const same = { "119:HSAG": [at("2025-05-20", "2025-05-20", chair)] };
     expect(read(same, correction({ wert: chair })).lifted).toEqual([]);
