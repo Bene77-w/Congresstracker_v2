@@ -82,10 +82,11 @@ module.exports = {
     },
     {
       name: "test-adapter-nur-in-tests",
-      comment: "Erfundene Lieferungen, Testdaten und Test-Uhr gehören nicht in den Produktionscode.",
+      comment:
+        "Erfundene Lieferungen, Testdaten, Test-Uhr und der erfundene Adapter gehören nicht in den Produktionscode.",
       severity: "error",
       from: { path: "^src/", pathNot: "\\.test\\.tsx?$" },
-      to: { path: "^src/(jobs|shared)/testing\\.ts$" },
+      to: { path: "^src/(jobs|shared)/testing\\.ts$|^src/jobs/adapters/erfunden/" },
     },
     {
       name: "keine-zyklen",

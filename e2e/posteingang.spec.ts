@@ -14,7 +14,9 @@ test("der Posteingang zeigt die PTR-Meldungen nach Meldetag gruppiert", async ({
   ]);
 });
 
-test("oben stehen der letzte vollständige Abruf, die Quellen je Teil und der laufende Image-Tag", async ({ page }) => {
+test("oben stehen der letzte vollständige Abruf, die Quellen je Teil und der laufende Image-Tag", async ({
+  page,
+}) => {
   await page.goto("/trades");
   await expect(page.getByText("Letzter vollständiger Abruf: 04.12.2026, 07:00")).toBeVisible();
   await expect(page.getByText("Image: lokal")).toBeVisible();
