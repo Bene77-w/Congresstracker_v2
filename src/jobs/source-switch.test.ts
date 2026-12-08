@@ -164,6 +164,19 @@ describe("Wechsel der Quelle je Teil", () => {
     expect(restored.prices("ACME").at(-1)).toEqual({ date: "2026-12-01", close: 50 });
     const priceCalls = s.fmp.calls.filter((c) => c.startsWith("historical-price-eod/full?symbol=ACME"));
     expect(priceCalls).toEqual(["historical-price-eod/full?symbol=ACME&from=2026-11-24"]);
+
+    // Zwei Monate bei der anderen Quelle: Der Rückwechsel reicht bis einen Monat vor den letzten
+    // vollständigen Abruf von FMP zurück, damit die Meldungen der Zwischenzeit nicht fehlen.
+    s.at("2026-12-04T06:00:00Z");
+    await s.daily({ trades: ERFUNDEN });
+    s.at("2027-02-10T06:00:00Z");
+    const afterGap = await s.daily();
+    expect([afterGap.abrufe.house?.zeitgrenze, afterGap.abrufe.senate?.zeitgrenze]).toEqual([
+      "2026-11-03",
+      "2026-11-03",
+    ]);
+    s.at("2027-02-11T06:00:00Z");
+    expect((await s.daily()).abrufe.house?.zeitgrenze).toBe("2027-01-11");
   });
 
   test("Trades, Kurse und Sektor kommen gleichzeitig von verschiedenen Quellen", async () => {
@@ -263,7 +276,13 @@ describe("Wechsel der Kongress-Quelle", () => {
       ),
       sitze: { "119:HSAG": { X000001: { side: "majority" as const, rank } } },
     });
-    s.server.kongress = [stand("b0", "2026-09-01T00:00:00Z", 9), stand("b1", "2026-10-20T10:00:00Z", 2)];
+    const b1 = stand("b1", "2026-10-20T10:00:00Z", 2);
+    // Bis zum abgebrochenen Lauf führt B noch einen Ausschuss, den der erneute Lauf nicht mehr sieht.
+    const extra = { "119:HSXX": { name: "Erfundener Ausschuss", kammer: "house" as const } };
+    s.server.kongress = [
+      stand("b0", "2026-09-01T00:00:00Z", 9),
+      { ...b1, id: "b1x", ausschuesse: { ...b1.ausschuesse, ...extra } },
+    ];
 
     // Ein Wechsel, der nach dem Schreiben der Profile und vor der Liste der Quellstände abbricht.
     s.at("2026-10-21T06:00:00Z");
@@ -275,6 +294,8 @@ describe("Wechsel der Kongress-Quelle", () => {
       laufId: "abbruch",
     });
     writeFileSync(join(profiles, "quellstaende.json"), before);
+    expect(readFileSync(join(profiles, "ausschuesse.json"), "utf8")).toContain("119:HSXX");
+    s.server.kongress = [stand("b0", "2026-09-01T00:00:00Z", 9), b1];
 
     // Wechsel zu B: nur der aktuelle Stand, Unterschiede ab dessen Tag, eine Meldung mit Zahlen.
     s.at("2026-10-22T06:00:00Z");
@@ -288,6 +309,8 @@ describe("Wechsel der Kongress-Quelle", () => {
     expect(switchMessages(toB).map((m) => m.text)).toEqual([
       expect.stringContaining("weicht bei 0 Personen und 1 Sitzen vom gespeicherten Stand ab"),
     ]);
+    // Die verworfenen Änderungen des Abbruchs sind auch aus den Dateien verschwunden.
+    expect(readFileSync(join(profiles, "ausschuesse.json"), "utf8")).not.toContain("119:HSXX");
 
     // B läuft weiter: Cursor je Quelle, keine Wechselmeldung.
     s.server.kongress.push(stand("b2", "2026-10-28T10:00:00Z", 4));
@@ -308,7 +331,7 @@ describe("Wechsel der Kongress-Quelle", () => {
       ["2026-10-28", 5],
     ]);
     expect(switchMessages(toA).map((m) => m.text)).toEqual([
-      expect.stringContaining("Statt erfunden ist congress-legislators die Kongress-Quelle"),
+      expect.stringContaining("Statt Erfunden ist congress-legislators die Kongress-Quelle"),
     ]);
     expect(s.readCopy().member("X000001")?.mitgliedschaften.at(-1)).toMatchObject({
       von: "2026-10-28",

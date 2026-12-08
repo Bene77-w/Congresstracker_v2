@@ -222,6 +222,7 @@ export function erfundenSource(server: ErfundenerServer): SourceDefinition {
               chamber: chamberOf(r.kammer),
               vollstaendig: true,
               zeitgrenze: r.zeitgrenze,
+              ende: r.ende,
             })),
           *replay() {
             for (const r of records<TradeRecord>("meldungen"))

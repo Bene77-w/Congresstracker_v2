@@ -14,6 +14,7 @@ import {
   type Seat,
   seatEquals,
 } from "../../shared/committees.ts";
+import { laterDay } from "../../shared/dates.ts";
 import type { ProfileFile } from "../../shared/legislators.ts";
 import { SOURCES_BEFORE_SELECTION } from "../../storage/job-status.ts";
 import type { CongressPort, CongressSnapshot } from "../sources.ts";
@@ -54,6 +55,13 @@ export function readProcessedStates(profilesDir: string): ProcessedState[] {
   return existsSync(states) ? JSON.parse(readFileSync(states, "utf8")) : [];
 }
 
+/** Aktive Kongress-Quelle; `labelOf` nennt eine frühere Quelle in der Wechselmeldung beim Anzeigenamen. */
+export interface ProfileSource {
+  name: string;
+  label: string;
+  labelOf?: (name: string) => string;
+}
+
 export interface ProfileUpdateResult {
   /** Anzahl neu verarbeiteter Quellstände. */
   quellstaende: number;
@@ -86,7 +94,7 @@ export function profileLayout(profilesDir: string) {
  */
 export function updateProfiles(
   port: CongressPort,
-  source: { name: string; label: string },
+  source: ProfileSource,
   profilesDir: string,
   { now, laufId }: { now: Date; laufId: string },
 ): ProfileUpdateResult {
@@ -115,7 +123,7 @@ export function updateProfiles(
 /** Spielt die neuen Quellstände ab und schreibt die Ablage; liefert die Zahl der Quellstände. */
 function replayStates(
   port: CongressPort,
-  source: { name: string; label: string },
+  source: ProfileSource,
   profilesDir: string,
   { now, laufId }: { now: Date; laufId: string },
   report: (p: Problem) => void,
@@ -131,21 +139,28 @@ function replayStates(
   // Änderungen aus Quellständen, die nicht in der Liste stehen, schrieb ein abgebrochener Lauf; sie
   // werden verworfen und mit dem erneuten Abspielen wieder angelegt.
   const known = new Set(processed.map((p) => stateOf(p).ref));
-  const recorded = <T extends { quellstand: string }>(changes: T[]) =>
-    changes.filter((c) => known.has(c.quellstand));
-  const profiles = new Map(
-    readProfiles(profilesDir).map((p) => [
-      p.bioguide,
-      {
-        ...p,
-        profil: recorded(p.profil),
-        mitgliedschaften: Object.fromEntries(
-          Object.entries(p.mitgliedschaften).map(([c, l]) => [c, recorded(l)]),
-        ),
-      },
-    ]),
-  );
+  // Was dabei etwas verliert, wird neu geschrieben (leere Listen entfallen), auch wenn der erneute
+  // Lauf es nicht wieder anlegt (etwa weil die Quelle nach einem abgebrochenen Wechsel einen anderen
+  // aktuellen Stand liefert).
   const changed = new Set<string>();
+  let directoryChanged = false;
+  const recorded = <T extends { quellstand: string }>(changes: T[], dropped: () => void) => {
+    const kept = changes.filter((c) => known.has(c.quellstand));
+    if (kept.length < changes.length) dropped();
+    return kept;
+  };
+  const profiles = new Map(
+    readProfiles(profilesDir).map((p): [string, ProfileFile] => {
+      const dropped = () => changed.add(p.bioguide);
+      const mitgliedschaften = Object.entries(p.mitgliedschaften)
+        .map(([c, l]) => [c, recorded(l, dropped)] as const)
+        .filter(([, l]) => l.length > 0);
+      return [
+        p.bioguide,
+        { ...p, profil: recorded(p.profil, dropped), mitgliedschaften: Object.fromEntries(mitgliedschaften) },
+      ];
+    }),
+  );
   const profileOf = (id: string) => {
     let profile = profiles.get(id);
     if (!profile) {
@@ -155,9 +170,18 @@ function replayStates(
     return profile;
   };
   const directory = Object.fromEntries(
-    Object.entries(readCommitteeDirectory(profilesDir)).map(([code, changes]) => [code, recorded(changes)]),
+    Object.entries(readCommitteeDirectory(profilesDir))
+      .map(
+        ([code, changes]) =>
+          [
+            code,
+            recorded(changes, () => {
+              directoryChanged = true;
+            }),
+          ] as const,
+      )
+      .filter(([, changes]) => changes.length > 0),
   );
-  let directoryChanged = false;
 
   // Je Ausschuss-Code die Personen mit Sitz und ihre letzte Änderung.
   const seated = new Map<string, Map<string, Change<Seat>>>();
@@ -195,7 +219,7 @@ function replayStates(
       hash: state.hash,
     };
     const { ref } = stateOf(entry);
-    const day = floor && floor > state.datum ? floor : state.datum;
+    const day = laterDay(state.datum, floor ?? "");
     for (const [id, wert] of state.personen) {
       const profile = profileOf(id);
       if (isDeepStrictEqual(profile.profil.at(-1)?.wert, wert)) continue;
@@ -273,7 +297,7 @@ function replayStates(
   if (count > 0) writeJson(layout.states, processed);
 
   if (switched && switchState && last) {
-    const previous = stateOf(last).quelle;
+    const previous = source.labelOf?.(stateOf(last).quelle) ?? stateOf(last).quelle;
     report({
       schluessel: `kongress-quelle-gewechselt:${source.name}:${laufId}`,
       zeitpunkt: switchState.zeitpunkt,
@@ -308,12 +332,12 @@ function entryDay(profile: ProfileFile, congress: number, day: string): string {
   const terms = profile.profil.at(-1)?.wert.terms ?? [];
   return terms
     .filter((t) => t.start <= day && t.end > start)
-    .reduce((latest, t) => (t.start > latest ? t.start : latest), start);
+    .reduce((latest, t) => laterDay(latest, t.start), start);
 }
 
 function emptyListProblem(code: string, before: Map<string, Change<Seat>>, state: CongressSnapshot): Problem {
   // Stabil, solange die Liste leer bleibt; nach Neubesetzung und erneutem Leeren ein neuer Schlüssel.
-  const since = [...before.values()].reduce((a, c) => (c.datum > a ? c.datum : a), "");
+  const since = [...before.values()].reduce((a, c) => laterDay(a, c.datum), "");
   return {
     schluessel: `profil-liste-leer:${code}:${since}`,
     zeitpunkt: state.zeitpunkt,

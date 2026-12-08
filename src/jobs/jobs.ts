@@ -1,6 +1,6 @@
 import type { Problem } from "../shared/api.ts";
 import { latestCommittee } from "../shared/committees.ts";
-import { addDays, TRADES_SINCE } from "../shared/dates.ts";
+import { addDays, laterDay, TRADES_SINCE } from "../shared/dates.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL } from "../shared/prices.ts";
 import type { Part, SourceSelection } from "../shared/sources.ts";
@@ -58,6 +58,22 @@ export const runDailyJob = (context: JobContext) =>
   });
 
 /**
+ * Lücke seit dem letzten vollständigen Abruf einer Kammer bei dieser Quelle: Liegt er vor `cutoff`
+ * (die Quelle war gewechselt oder der Host stand still), reicht der Abruf bis einen Monat vor ihn
+ * zurück, damit spät gemeldete Trades der Zwischenzeit nicht fehlen; sonst bleibt `cutoff`.
+ */
+function coveringGap(cutoff: string, chamber: Chamber, previous: ReturnType<TradesPort["fetches"]>): string {
+  const last = previous
+    .filter((f) => f.chamber === chamber && f.vollstaendig)
+    .map((f) => isoDay(new Date(f.ende)))
+    .sort()
+    .at(-1);
+  if (last === undefined || last >= cutoff) return cutoff;
+  const since = oneMonthBefore(last);
+  return laterDay(since, TRADES_SINCE);
+}
+
+/**
  * Wochenjob: holt die Trades 365 Tage zurück (nicht vor 2025-01-01), führt das Profil-Update aus und
  * ruft die Klassifikation jedes Symbols bei der Sektor-Quelle ab.
  * Nur ein vollständiger Wochenabruf entfernt Trades als „nicht mehr geliefert“ (beim Neubau aus den
@@ -66,7 +82,7 @@ export const runDailyJob = (context: JobContext) =>
 export const runWeeklyJob = (context: JobContext) =>
   runTradesJob(context, "woechentlich", (_chamber, _previous, today) => {
     const yearBack = addDays(today, -365);
-    return yearBack < TRADES_SINCE ? TRADES_SINCE : yearBack;
+    return laterDay(yearBack, TRADES_SINCE);
   });
 
 /**
@@ -166,7 +182,7 @@ async function runTradesJob(
   const abrufe: JobRunEntry["abrufe"] = {};
   const meldungen: Problem[] = [];
   for (const chamber of CHAMBERS) {
-    const cutoff = cutoffFor(chamber, previous, isoDay(beginn));
+    const cutoff = coveringGap(cutoffFor(chamber, previous, isoDay(beginn)), chamber, previous);
     const fetched = await sources.trades.fetch({ laufId, art, chamber, cutoff });
     abrufe[chamber] = { vollstaendig: fetched.vollstaendig, zeitgrenze: cutoff, grund: fetched.grund };
     if (!fetched.vollstaendig)
@@ -190,10 +206,18 @@ async function runTradesJob(
     meldungen,
   };
   if (art === "woechentlich") {
-    const { fehler, ...result } = updateProfiles(sources.kongress, sources.aktiv.kongress, layout.profiles, {
-      now: clock.now(),
-      laufId,
-    });
+    const { fehler, ...result } = updateProfiles(
+      sources.kongress,
+      {
+        ...sources.aktiv.kongress,
+        labelOf: (name) => quellen.quellen.find((q) => q.name === name)?.label ?? name,
+      },
+      layout.profiles,
+      {
+        now: clock.now(),
+        laufId,
+      },
+    );
     entry.profile = { quellstaende: result.quellstaende, ...(fehler && { fehler }) };
     meldungen.push(...result.meldungen);
   }

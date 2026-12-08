@@ -72,8 +72,8 @@ export interface TradesPort {
     chamber: Chamber;
     cutoff: string;
   }): Promise<TradeFetchResult>;
-  /** Alle bisherigen Abrufe dieser Quelle in Laufreihenfolge, für den Erstabruf. */
-  fetches(): { chamber: Chamber; vollstaendig: boolean; zeitgrenze: string }[];
+  /** Alle bisherigen Abrufe dieser Quelle in Laufreihenfolge, für Erstabruf und Lücken (`ende`). */
+  fetches(): { chamber: Chamber; vollstaendig: boolean; zeitgrenze: string; ende: string }[];
   /**
    * Alle Abrufe in Laufreihenfolge aus den Rohdaten, einer nach dem anderen (der Kern behält von einem
    * Abruf nur die Trades, die er braucht); Probleme der Eintrittsprüfung und Hinweise zu den Abrufen

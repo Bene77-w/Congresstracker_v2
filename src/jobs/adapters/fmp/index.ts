@@ -49,6 +49,7 @@ export function fmpSource(transport: () => FmpTransport): SourceDefinition {
               chamber: protocol.kammer,
               vollstaendig: protocol.vollstaendig,
               zeitgrenze: protocol.zeitgrenze,
+              ende: protocol.ende,
             })),
           replay: (log) => replayTrades(raw, log),
         },

@@ -5,7 +5,6 @@ import { describe, expect, test } from "vitest";
 import type { Trade } from "../shared/api.ts";
 import { FAKE_SOURCES, fakeNeutralTrade } from "../shared/testing.ts";
 import { createReadCopySource, publishReadCopy, READ_COPY_SCHEMA_VERSION } from "./read-copy.ts";
-import { openDatabase } from "./sqlite.ts";
 
 const NO_PRICES = { series: new Map(), changes: [] };
 

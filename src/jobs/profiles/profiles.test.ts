@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import type { CommitteeDirectory } from "../../shared/committees.ts";
 import type { ProfileFile } from "../../shared/legislators.ts";
 import { dataLayout } from "../../shared/paths.ts";
 import { createReadCopySource } from "../../storage/read-copy.ts";
@@ -514,6 +515,8 @@ describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {
     );
     const personFile = join(profiles, "politiker", "X000001.json");
     writeFileSync(personFile, legacy(readFileSync(personFile, "utf8")));
+    const directoryFile = join(profiles, "ausschuesse.json");
+    writeFileSync(directoryFile, legacy(readFileSync(directoryFile, "utf8")));
     const commit = states[0]?.stand as string;
 
     repo.commit({
@@ -532,6 +535,8 @@ describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {
       [true, "2025-02-01", 2],
     ]);
     expect(changes[0]?.quellstand).toBe(commit);
+    const directory = JSON.parse(readFileSync(directoryFile, "utf8")) as CommitteeDirectory;
+    expect(directory["119:HSAG"]?.map((c) => c.quellstand)).toEqual([commit]);
     expect(entry.meldungen.map((m) => m.schluessel)).not.toContainEqual(
       expect.stringMatching(/^kongress-quelle-gewechselt/),
     );
