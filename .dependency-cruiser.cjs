@@ -5,7 +5,8 @@
  * - server und jobs nutzen shared und storage, aber nicht einander,
  * - storage kapselt die gemeinsamen Speicher (SQLite, Job-Status) und ist die einzige Stelle mit `node:sqlite`,
  * - in jobs kennt der Kern keine Adapter (nur `main.ts` setzt das Quellen-Verzeichnis zusammen), Adapter nutzen
- *   nur shared und Hilfen des Kerns, keine anderen Adapter (#49).
+ *   nur shared, die Schnittstellen (`sources.ts`) und die Hilfen `entry-check.ts` und `clock.ts`, keine
+ *   anderen Adapter (#49).
  */
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
@@ -61,10 +62,15 @@ module.exports = {
       to: { path: "^src/jobs/adapters/" },
     },
     {
-      name: "adapter-nur-shared-und-kern",
+      name: "adapter-nur-shared-und-schnittstellen",
+      comment:
+        "Ein Adapter ruft ab und übersetzt; aus jobs nutzt er nur die Schnittstellen und die Hilfen für Eintrittsprüfung und Uhr.",
       severity: "error",
-      from: { path: "^src/jobs/adapters/" },
-      to: { path: "^src/(storage|server|web)/" },
+      from: { path: "^src/jobs/adapters/([^/]+)/", pathNot: "\\.test\\.ts$" },
+      to: {
+        path: "^src/(jobs|storage|server|web)/",
+        pathNot: "^src/jobs/(adapters/$1/|sources\\.ts$|entry-check\\.ts$|clock\\.ts$)",
+      },
     },
     {
       name: "adapter-nicht-von-anderen-adaptern",

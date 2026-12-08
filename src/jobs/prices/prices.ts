@@ -38,7 +38,6 @@ export function replayPrices(port: PricesPort) {
     return changed !== undefined && (fullFetchDay.get(symbol) ?? "") <= changed;
   };
   const log = createProblemLog();
-  const source = port.replay(log);
 
   function applySymbolChanges({ wechsel }: SymbolChangeDelivery) {
     for (const change of wechsel) {
@@ -84,7 +83,7 @@ export function replayPrices(port: PricesPort) {
     return "uebernommen";
   }
 
-  for (const event of source.events) {
+  for (const event of port.replay(log)) {
     if (event.art === "tickerwechsel") applySymbolChanges(event);
     else applyPrices(event);
   }
@@ -113,12 +112,12 @@ export function replayPrices(port: PricesPort) {
      */
     async fetch(laufId: string, trades: readonly TradeSymbol[]): Promise<void> {
       let today = "";
-      for (const delivery of await source.fetchChanges(laufId)) {
+      for (const delivery of await port.fetchChanges(laufId, log)) {
         applySymbolChanges(delivery);
         today = delivery.abrufzeit.slice(0, 10);
       }
       const fetchFrom = async (symbol: string, from: string) =>
-        applyPrices(await source.fetchSeries(laufId, symbol, from));
+        applyPrices(await port.fetchSeries(laufId, symbol, from, log));
 
       for (const symbol of symbols(trades)) {
         const last = series.get(symbol)?.at(-1)?.date;

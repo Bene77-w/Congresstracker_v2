@@ -1,4 +1,4 @@
-import { addDays, isoDate } from "../../../shared/dates.ts";
+import { isoDate } from "../../../shared/dates.ts";
 import { checkRow, type ProblemLog, parseRows } from "../../entry-check.ts";
 import type { TradeFetch } from "../../sources.ts";
 import { readRawRecords } from "./raw-data.ts";
@@ -14,9 +14,8 @@ import { translateTrade } from "./translate.ts";
  * unbekannte Felder werden zu Problemen, die gültigen Zeilen zählen trotzdem.
  *
  * Liefert die Abrufe nacheinander, damit beim Neubau nur die Trades eines Abrufs im Speicher sind.
- *
- * Endet ein vollständiger Abruf mit „ende der daten“, deckt er nur Meldedaten nach dem ältesten
- * gelieferten ab: Auf der leeren Seite können weitere Trades vom selben Tag gestanden haben (#54).
+ * „ende der daten“ (leere Seite vor der Zeitgrenze) meldet er als `endeteVorZeitgrenze`, mit dem
+ * ältesten gelieferten Meldedatum; was daraus folgt, regelt der Kern (#54).
  */
 export function* replayTrades(fmpRaw: string, log: ProblemLog): Generator<TradeFetch> {
   for (const { run, protocol } of readProtocols(fmpRaw)) {
@@ -25,14 +24,17 @@ export function* replayTrades(fmpRaw: string, log: ProblemLog): Generator<TradeF
       chamber,
       art: protocol.art,
       laufId: run.laufId,
+      name: endpunkt,
       ende: protocol.ende,
       vollstaendig: protocol.vollstaendig,
+      zeitgrenze: protocol.zeitgrenze,
+      endeteVorZeitgrenze: protocol.vollstaendig && protocol.grund === "ende der daten",
     };
     if (protocol.angenommenerVersuch === null) {
       yield {
         ...base,
         angenommen: false,
-        abgedecktAb: null,
+        aeltestesMeldedatum: null,
         trades: [],
         fehlerhaft: { links: new Set<string>(), ohneLink: false },
       };
@@ -79,24 +81,12 @@ export function* replayTrades(fmpRaw: string, log: ProblemLog): Generator<TradeF
       abrufzeit: rows[i]?.abrufzeit ?? "",
     }));
 
-    const weeklyFetch = protocol.art === "woechentlich";
-    const endedEarly = protocol.vollstaendig && protocol.grund === "ende der daten";
-    if (endedEarly)
-      log.report({
-        schluessel: `abruf-frueh-beendet:${run.laufId}:${endpunkt}`,
-        zeitpunkt: protocol.ende,
-        titel: `Abruf von ${endpunkt} endete vor der Zeitgrenze`,
-        text: `FMP lieferte im Abruf von ${endpunkt} im Lauf ${run.laufId} ab Seite ${Math.max(...pages.keys())} keine Trades mehr, bevor die Zeitgrenze ${protocol.zeitgrenze} erreicht war. ${oldest ? `Ältestes geliefertes Meldedatum ${oldest}; Trades, die FMP zwischen Zeitgrenze und diesem Tag gemeldet hat, fehlen eventuell bis zum nächsten vollständigen Abruf.` : "Keine gelieferte Zeile hatte ein lesbares Meldedatum."}${weeklyFetch ? ` ${oldest ? `Aus diesem Wochenabruf gelten nur Trades mit Meldedatum nach dem ${oldest} als „nicht mehr geliefert“.` : "Aus diesem Wochenabruf gilt kein Trade als „nicht mehr geliefert“."}` : ""}`,
-      });
-    const abgedecktAb = !protocol.vollstaendig
-      ? null
-      : endedEarly
-        ? oldest === undefined
-          ? null
-          : max(protocol.zeitgrenze, addDays(oldest, 1))
-        : protocol.zeitgrenze;
-    yield { ...base, angenommen: true, abgedecktAb, trades, fehlerhaft: { links, ohneLink } };
+    yield {
+      ...base,
+      angenommen: true,
+      aeltestesMeldedatum: oldest ?? null,
+      trades,
+      fehlerhaft: { links, ohneLink },
+    };
   }
 }
-
-const max = (a: string, b: string) => (a > b ? a : b);

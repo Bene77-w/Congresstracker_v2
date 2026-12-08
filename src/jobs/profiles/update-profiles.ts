@@ -296,14 +296,24 @@ function replayStates(
   if (directoryChanged) writeJson(layout.committees, directory);
   if (count > 0) writeJson(layout.states, processed);
 
-  if (switched && switchState && last) {
+  if (switched && last) {
     const previous = source.labelOf?.(stateOf(last).quelle) ?? stateOf(last).quelle;
-    report({
-      schluessel: `kongress-quelle-gewechselt:${source.name}:${laufId}`,
-      zeitpunkt: switchState.zeitpunkt,
-      titel: `Kongress-Quelle gewechselt: ${source.label}`,
-      text: `Statt ${previous} ist ${source.label} die Kongress-Quelle. Ihr aktueller Stand ${switchState.stand} vom ${switchState.datum} weicht bei ${switchedPersons.size} Personen und ${switchedSeats} Sitzen vom gespeicherten Stand ab; diese Änderungen gelten ab dem ${switchState.tag}. Frühere Stände dieser Quelle werden nicht nachgespielt.`,
-    });
+    // Der Wechsel geschieht jetzt; der Stand der neuen Quelle kann viel älter sein.
+    if (switchState)
+      report({
+        schluessel: `kongress-quelle-gewechselt:${source.name}:${laufId}`,
+        zeitpunkt: now.toISOString(),
+        titel: `Kongress-Quelle gewechselt: ${source.label}`,
+        text: `Statt ${previous} ist ${source.label} die Kongress-Quelle. Ihr aktueller Stand ${switchState.stand} vom ${switchState.datum} weicht bei ${switchedPersons.size} Personen und ${switchedSeats} Sitzen vom gespeicherten Stand ab; diese Änderungen gelten ab dem ${switchState.tag}. Frühere Stände dieser Quelle werden nicht nachgespielt.`,
+      });
+    else
+      report({
+        // Stabil, solange die neue Quelle keinen Stand liefert.
+        schluessel: `kongress-quelle-ohne-stand:${source.name}:${stateOf(last).ref}`,
+        zeitpunkt: now.toISOString(),
+        titel: `Kongress-Quelle ${source.label} liefert keinen Stand`,
+        text: `Statt ${previous} ist ${source.label} die Kongress-Quelle, sie liefert aber keinen Stand. Die Profile bleiben auf dem Stand von ${previous}; der nächste Wochenlauf versucht es erneut. Lauf ${laufId}.`,
+      });
   }
 
   const latest = port.letzteAenderung();

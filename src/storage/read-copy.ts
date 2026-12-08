@@ -153,7 +153,8 @@ function writeSchema(db: Database) {
       betrag_von REAL,
       betrag_bis REAL,
       kapitalertrag_ueber_200 INTEGER,
-      original TEXT NOT NULL
+      original TEXT NOT NULL,
+      sortiername TEXT
     );
     CREATE INDEX trades_ptr ON trades (ptr_id);
     CREATE INDEX trades_bioguide ON trades (bioguide);
@@ -183,6 +184,7 @@ function writeContent(db: Database, content: ReadCopyContent, version: number) {
     "betrag_bis",
     "kapitalertrag_ueber_200",
     "original",
+    "sortiername",
   ];
   const insert = db.prepare(
     `INSERT INTO trades (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
@@ -191,6 +193,11 @@ function writeContent(db: Database, content: ReadCopyContent, version: number) {
   meta.run("schema_version", String(version));
   meta.run("gebaut_am", content.builtAt);
   meta.run("quellen", JSON.stringify(content.sources));
+  // Trades desselben Meldetags stehen nach Nach- und Vorname der Person; ohne Profil nach dem
+  // gelieferten Namen, denn die Quelle muss keinen Nachnamen liefern.
+  const sortNames = new Map(
+    content.members.map((m) => [m.bioguide, `${m.profile.name.last}, ${m.profile.name.first}`]),
+  );
   for (const t of content.trades) {
     insert.run(
       t.tradeId,
@@ -203,6 +210,7 @@ function writeContent(db: Database, content: ReadCopyContent, version: number) {
       t.amount?.bis ?? null,
       t.capitalGainsOver200 === null ? null : Number(t.capitalGainsOver200),
       JSON.stringify(t.original),
+      (t.bioguide === null ? undefined : sortNames.get(t.bioguide)) ?? t.name,
     );
   }
   const member = db.prepare("INSERT INTO abgeordnete VALUES (?, ?)");
@@ -347,7 +355,7 @@ function metaValue(db: Database, key: string): string | null {
   }
 }
 
-const TRADE_ORDER = `"disclosureDate" DESC, "name", ptr_id, "transactionDate" DESC, "symbol", trade_id`;
+const TRADE_ORDER = `"disclosureDate" DESC, sortiername, ptr_id, "transactionDate" DESC, "symbol", trade_id`;
 
 /**
  * Der Zeitraum `m` der Mitgliedschaft enthält das Handelsdatum des Trades `t`. Die Zeiträume sind die

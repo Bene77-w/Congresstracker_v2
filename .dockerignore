@@ -8,5 +8,8 @@ e2e
 docs
 *.md
 src/**/*.test.ts
+# Nur für Tests (dependency-cruiser hält sie aus dem Produktionscode).
+src/**/testing.ts
+src/jobs/adapters/erfunden
 src/**/testdata
 betrieb

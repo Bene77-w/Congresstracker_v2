@@ -30,7 +30,7 @@ export type ProblemLog = ReturnType<typeof createProblemLog>;
 export interface RowOrigin {
   source: string;
   endpoint: string;
-  log: ProblemLog;
+  log: Pick<ProblemLog, "report">;
 }
 
 /**

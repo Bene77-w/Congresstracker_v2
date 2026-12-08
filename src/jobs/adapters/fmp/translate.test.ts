@@ -93,6 +93,16 @@ describe("Übersetzung der FMP-Werte", () => {
     });
   });
 
+  test("Wahlkreis nur im House; im Senat steht in `district` der Bundesstaat", () => {
+    expect(translate({ district: "OH04" }).district).toBe("OH04");
+    const senate = translateTrade(
+      "senate",
+      { link: "https://example.org/1/", disclosureDate: "2026-01-02", district: "NY" },
+      "id",
+    );
+    expect(senate.district).toBeNull();
+  });
+
   test("Kapitalertrag über 200 $ aus True/False", () => {
     expect(translate({ capitalGainsOver200USD: "True" }).capitalGainsOver200).toBe(true);
     expect(translate({ capitalGainsOver200USD: "False" }).capitalGainsOver200).toBe(false);

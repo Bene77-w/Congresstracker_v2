@@ -59,7 +59,8 @@ export function translateTrade(chamber: Chamber, row: ValidTradeRow, tradeId: st
     chamber,
     link: row.link,
     politicianId: blankToNull(row.senateID),
-    district: blankToNull(row.district),
+    // Im Senat steht in `district` der Bundesstaat; ein Wahlkreis ist es nur im House.
+    district: chamber === "house" ? blankToNull(row.district) : null,
     name,
     disclosureDate: row.disclosureDate,
     transactionDate: blankToNull(row.transactionDate),

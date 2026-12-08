@@ -49,15 +49,21 @@ export interface TradeFetch {
   chamber: Chamber;
   art: JobKind;
   laufId: string;
+  /** Name des Abrufs in Meldungen und Meldungsschlüsseln, bei FMP der Endpunkt. */
+  name: string;
   /** Zeitpunkt des Abrufs (Ende), für „nicht mehr geliefert“. */
   ende: string;
   angenommen: boolean;
   vollstaendig: boolean;
+  /** Ältestes Meldedatum, bis zu dem der Abruf zurückreichen sollte. */
+  zeitgrenze: string;
   /**
-   * Ältestes Meldedatum, das ein vollständiger Abruf abdeckt: die Zeitgrenze oder, wenn die Quelle
-   * früher endete, ein späterer Tag; `null`, wenn er nichts sicher abdeckt.
+   * Der Abruf ist vollständig, weil die Quelle keine weiteren Trades lieferte, bevor die Zeitgrenze
+   * erreicht war (Ende der Daten). Dann deckt er nur Meldedaten nach `aeltestesMeldedatum` ab.
    */
-  abgedecktAb: string | null;
+  endeteVorZeitgrenze: boolean;
+  /** Ältestes lesbare Meldedatum der Lieferung, auch aus fehlerhaften Zeilen; `null` ohne. */
+  aeltestesMeldedatum: string | null;
   /** Gültige Trades in Lieferreihenfolge, mit dem Zeitpunkt ihrer Lieferung. */
   trades: { trade: SourceTrade; abrufzeit: string }[];
   /** PTR-Meldungen mit fehlerhaften Zeilen; `ohneLink`: fehlerhafte Zeilen ohne lesbaren Link. */
@@ -107,16 +113,16 @@ export type PriceEvent = ({ art: "kurse" } & PriceSeries) | ({ art: "tickerwechs
 /**
  * Teil Kurse (Spec #49): Die Quelle liefert Reihen und Tickerwechsel in neutralem Format (`^GSPC` und
  * das heutige Tickerformat); Vergleich im Überlappungsfenster, Ersetzen einer Reihe und die Auswahl
- * der Symbole erledigt der Kern. Probleme der Eintrittsprüfung meldet der Adapter in `log`.
+ * der Symbole erledigt der Kern. Probleme der Eintrittsprüfung meldet der Adapter in `log`. Die
+ * Methoden hängen nicht voneinander ab; jede darf ohne die anderen aufgerufen werden.
  */
 export interface PricesPort {
-  replay(log: ProblemLog): {
-    /** Alle gespeicherten Antworten in Laufreihenfolge. Erst danach darf abgerufen werden. */
-    events: Iterable<PriceEvent>;
-    /** Holt die aktuellen Tickerwechsel; eine Quelle mit Nachlade-Bedarf holt ihn hier mit nach. */
-    fetchChanges(laufId: string): Promise<SymbolChangeDelivery[]>;
-    fetchSeries(laufId: string, symbol: string, ab: string): Promise<PriceSeries>;
-  };
+  /** Alle gespeicherten Antworten in Laufreihenfolge, einmal zu durchlaufen. */
+  replay(log: ProblemLog): Iterable<PriceEvent>;
+  /** Holt die aktuellen Tickerwechsel; eine Quelle mit Nachlade-Bedarf holt ihn hier mit nach. */
+  fetchChanges(laufId: string, log: ProblemLog): Promise<SymbolChangeDelivery[]>;
+  /** Holt die Reihe eines Symbols ab dem Tag `ab`. */
+  fetchSeries(laufId: string, symbol: string, ab: string, log: ProblemLog): Promise<PriceSeries>;
 }
 
 /**
@@ -131,11 +137,9 @@ export interface ClassificationUpdate {
 
 /** Teil Sektor: Felder je Symbol und Abruflauf; den Verlauf nur bei Änderung führt der Kern. */
 export interface SectorPort {
-  replay(log: ProblemLog): {
-    /** Je gespeichertem Lauf die Ergebnisse in Laufreihenfolge. Erst danach darf abgerufen werden. */
-    runs: Iterable<ClassificationUpdate[]>;
-    fetch(laufId: string, symbols: readonly string[]): Promise<ClassificationUpdate[]>;
-  };
+  /** Je gespeichertem Lauf die Ergebnisse in Laufreihenfolge, einmal zu durchlaufen. */
+  replay(log: ProblemLog): Iterable<ClassificationUpdate[]>;
+  fetch(laufId: string, symbols: readonly string[], log: ProblemLog): Promise<ClassificationUpdate[]>;
 }
 
 /** Einträge eines Bereichs; `geschuetzt` sind Schlüssel fehlerhafter Einträge, deren Stand bleibt. */

@@ -28,7 +28,6 @@ const complete = (v: Partial<Classification>): Classification => ({
 export function replayClassifications(port: SectorPort) {
   const history = new Map<string, ClassificationChange[]>();
   const log = createProblemLog();
-  const source = port.replay(log);
 
   function applyRun(updates: readonly ClassificationUpdate[]) {
     const bySymbol = new Map<string, { at: string; fields: Partial<Classification> }>();
@@ -49,12 +48,12 @@ export function replayClassifications(port: SectorPort) {
     }
   }
 
-  for (const run of source.runs) applyRun(run);
+  for (const run of port.replay(log)) applyRun(run);
 
   return {
     /** Wochenabruf der Klassifikation aller Symbole. */
     async fetch(laufId: string, symbols: readonly string[]): Promise<void> {
-      applyRun(await source.fetch(laufId, symbols));
+      applyRun(await port.fetch(laufId, symbols, log));
     },
 
     /** Verlauf je Symbol (aufsteigend) für die Lesekopie und Probleme der Eintrittsprüfung. */

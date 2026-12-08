@@ -18,7 +18,7 @@ pnpm dev:web                 # Vite-Entwicklungsserver, /api geht an Port 8080
 pnpm build && CT_DATA_ROOT=/tmp/ct CT_USER_ID=ich pnpm start   # Dashboard aus dist/web
 ```
 
-Das Image entsteht lokal mit `docker build .`, in Betrieb kommt es über GHCR (siehe Betrieb). Der Container startet das Dashboard, der Joblauf startet mit `docker run --rm <image> node src/jobs/main.ts`. Umgebung des Jobs: `CT_USER_ID`, `CT_FMP_KEY_FILE` (nur wenn ein Teil FMP nutzt), `CT_QUELLE_TRADES`, `CT_QUELLE_KURSE`, `CT_QUELLE_SEKTOR` und `CT_QUELLE_KONGRESS` (Quelle je Teil, siehe Betrieb), `CT_DATA_REPO_REMOTE` mit dem Git-Remote des privaten Daten-Repos und `CT_DEPLOY_KEY_FILE` mit dem Pfad zu dessen Deploy-Key, optional `CT_USER_DATA_BACKUP` als Sicherungsziel der Nutzerdaten statt `daten-repo/nutzerdaten/nutzerdaten.sqlite` und `CT_LEGISLATORS_REMOTE` statt des GitHub-Repos von congress-legislators.
+Das Image entsteht lokal mit `docker build .`, in Betrieb kommt es über GHCR (siehe Betrieb). Der Container startet das Dashboard, der Joblauf startet mit `docker run --rm <image> node src/jobs/main.ts`. Umgebung des Jobs: `CT_USER_ID`, `CT_FMP_KEY_FILE` (nur wenn ein Teil FMP nutzt), `CT_QUELLE_TRADES`, `CT_QUELLE_KURSE`, `CT_QUELLE_SEKTOR` und `CT_QUELLE_KONGRESS` (Quelle je Teil, siehe Austauschbare Quellen), `CT_DATA_REPO_REMOTE` mit dem Git-Remote des privaten Daten-Repos und `CT_DEPLOY_KEY_FILE` mit dem Pfad zu dessen Deploy-Key, optional `CT_USER_DATA_BACKUP` als Sicherungsziel der Nutzerdaten statt `daten-repo/nutzerdaten/nutzerdaten.sqlite` und `CT_LEGISLATORS_REMOTE` statt des GitHub-Repos von congress-legislators.
 
 ## Betrieb
 
@@ -26,7 +26,7 @@ Release 1 läuft auf `agentbox` und ist nur im Tailnet erreichbar. Alle Dateien 
 
 - **Image:** Jeder Merge auf `main` baut in GitHub Actions ein Image für Dashboard und Jobs und legt es in GHCR ab (`ghcr.io/bene77-w/congresstracker_v2`), getaggt mit `main` und dem Commit-SHA. Die Statusleiste des Dashboards zeigt den laufenden Tag.
 - **Joblauf:** Der Timer `congresstracker-joblauf.timer` (systemd-User-Unit mit Linger) startet täglich um 07:00 Europe/Berlin `joblauf.sh`; verpasste Läufe holt er nach dem Start nach. Der Wrapper zieht das Image, führt im Container den Tagesjob und danach den Wochenjob aus, wenn er fällig ist, und schreibt Image-Tag, Commit-SHA, Exit-Code und Zeit in den Job-Status, auch wenn der Container abbricht. Erst nach einem erfolgreichen Lauf bringt `docker compose up` das Dashboard auf das neue Image, denn dann passt die Lesekopie zu ihm. Scheitert der Lauf, bleibt das Dashboard beim bisherigen Image und „Meldungen“ zeigt „Job mit neuem Image gescheitert“ mit Tag und SHA; einen automatischen Rückfall gibt es nicht. Jede Schemaversion der Lesekopie hat einen eigenen Verweis (`aktuell-v<n>.json`, bis Version 8 `aktuell.json`), deshalb liest das bisherige Dashboard bis dahin weiter seine Lesekopie; Verweise anderer Versionen samt Lesekopie entfallen erst, wenn sie 14 Tage nicht umgeschaltet wurden (#48).
-- **Quellen:** Je Teil (Trades, Kurse, Sektor, Kongress) ist eine Quelle aktiv, gewählt in den Einstellungen mit `CT_QUELLE_TRADES`, `CT_QUELLE_KURSE`, `CT_QUELLE_SEKTOR` und `CT_QUELLE_KONGRESS`. Ohne Wert gelten `fmp` für Trades, Kurse und Sektor und `congress-legislators` für Kongress. Eine unbekannte Quelle oder eine, die den Teil nicht bedient, bricht den Joblauf vor dem ersten Abruf mit einer Meldung ab. Die Rohdaten jeder Quelle bleiben nach einem Wechsel erhalten, ein Rückwechsel baut aus ihnen wieder auf. Nach einem Wechsel der Kongress- oder Sektor-Quelle läuft der Wochenjob schon beim nächsten Joblauf. Die Statusleiste nennt die Quellen der angezeigten Lesekopie; „Letzter vollständiger Abruf“ zählt nur Läufe ihrer Trade-Quelle.
+- **Quellen:** je Teil eine, über die Einstellungen wählbar (siehe Austauschbare Quellen).
 - **Dashboard:** per Compose mit `restart: unless-stopped`, Port nur an `127.0.0.1`, per `tailscale serve` als HTTPS im Tailnet (ohne Funnel). Es bindet Lesekopie und Job-Status schreibgeschützt und die Nutzerdaten beschreibbar ein und bekommt keine Geheimnisse.
 - **Ablage:** Einstellungen und Geheimnisse in `~/.config/congresstracker/` (`einstellungen`, `fmp-key` (nur wenn ein Teil FMP nutzt), `deploy-key` mit Rechten `600`, `known_hosts` für GitHub). Daten unter der Wurzel `CT_ROOT` (Standard `~/congresstracker_v2/`): `daten-repo/`, `congress-legislators/`, `lesekopie/`, `job-status/`, `nutzerdaten/` und `betrieb/` mit Wrapper und Compose-Datei. Die Klone legt der erste Joblauf an.
 
@@ -44,6 +44,22 @@ Nach Änderungen unter `betrieb/` das Skript erneut ausführen; es ersetzt nur g
 ### Rückkehr zu einem älteren Image
 
 In `~/.config/congresstracker/einstellungen` `CT_TAG` auf den Commit-SHA des gewünschten Images setzen und `systemctl --user start congresstracker-joblauf.service` ausführen (oder den nächsten Timer-Lauf abwarten). Es gilt dieselbe Reihenfolge: Erst baut der Job mit diesem Image die Lesekopie in seinem Schema, danach wechselt das Dashboard. Zurück zum laufenden Stand mit `CT_TAG=main`. Images vor #48 (Schemaversion 8 und älter) kennen nur `aktuell.json` und löschen beim Aufräumen auch die Lesekopie des neueren Dashboards; scheitert ihr Lauf, zeigt es bis zum nächsten erfolgreichen Lauf keine Daten.
+
+### Austauschbare Quellen
+
+Jede Datenart (Teil) hat eine eigene Quelle hinter einem Adapter (Spec #49, ADR „Datenquellen stehen hinter Adaptern“). Welche gilt, legen Einstellungen in `~/.config/congresstracker/einstellungen` fest; `joblauf.sh` reicht sie an den Job weiter:
+
+| Einstellung | Teil | Standard |
+| --- | --- | --- |
+| `CT_QUELLE_TRADES` | Trades | `fmp` |
+| `CT_QUELLE_KURSE` | Kurse und Tickerwechsel | `fmp` |
+| `CT_QUELLE_SEKTOR` | Sektor (Klassifikation) | `fmp` |
+| `CT_QUELLE_KONGRESS` | Profile, Ausschüsse, Sitze | `congress-legislators` |
+
+- Ohne Wert gilt der Standard. Eine unbekannte Quelle oder eine, die den Teil nicht bedient, bricht den Joblauf vor dem ersten Abruf ab; „Meldungen“ nennt Teil und Wert, die bisherige Lesekopie bleibt. Den FMP-Key braucht der Lauf nur, wenn ein Teil FMP nutzt.
+- Nach einem Wechsel der Trade-Quelle zeigt die Lesekopie nur deren Trades; eine neue Quelle beginnt mit einem Erstabruf bis 2025-01-01. Die Rohdaten jeder Quelle bleiben unter `rohdaten/<quelle>/`, ein Rückwechsel baut aus ihnen wieder auf und reicht bis einen Monat vor ihren letzten vollständigen Abruf zurück. Kurse und Sektor gelten ebenso je Quelle.
+- Nach einem Wechsel der Kongress-Quelle liest der Wochenjob nur deren aktuellen Stand und vergleicht ihn mit den gespeicherten Profilen; eine Meldung nennt, wie viele Personen und Sitze sich dadurch ändern, oder dass die Quelle keinen Stand liefert. Ein Wechsel der Kongress- oder Sektor-Quelle macht den Wochenjob schon beim nächsten Joblauf fällig.
+- Die Statusleiste nennt die Quelle je Teil der angezeigten Lesekopie; „Letzter vollständiger Abruf“ und die 168-Stunden-Grenze beziehen sich auf deren Trade-Quelle.
 
 ### Ende des FMP-Abos
 

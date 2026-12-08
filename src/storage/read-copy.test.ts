@@ -66,6 +66,34 @@ describe("Lesekopie", () => {
     ]);
   });
 
+  test("ordnet Trades desselben Meldetags nach Nach- und Vorname des Profils, ohne Profil nach dem gelieferten Namen", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    const person = (bioguide: string, first: string, last: string) => ({
+      bioguide,
+      profile: { name: { first, last }, terms: [] },
+    });
+    const by = (tradeId: string, bioguide: string | null, name: string) =>
+      fakeNeutralTrade(tradeId, { bioguide, politicianId: bioguide, name, disclosureDate: "2026-11-20" });
+    publishReadCopy(dir, "lauf-1", {
+      ...content("2026-12-04T06:05:00Z"),
+      members: [person("Z000001", "Anna", "Zander"), person("A000001", "Zoe", "Adams")],
+      trades: [
+        by("1", "Z000001", "Anna Zander"),
+        by("2", null, "Carl Ohneprofil"),
+        by("3", "A000001", "Zoe Adams"),
+        fakeNeutralTrade("4", { name: "Älter", disclosureDate: "2026-11-19" }),
+      ],
+    });
+    const lookup = createReadCopySource(dir).current();
+    if (lookup.state !== "ok") throw new Error(lookup.state);
+    expect(
+      lookup.readCopy
+        .listPtrFilings()
+        .flatMap((f) => f.trades)
+        .map((t) => t.name),
+    ).toEqual(["Zoe Adams", "Carl Ohneprofil", "Anna Zander", "Älter"]);
+  });
+
   test("speichert den neutralen Trade mit Betrag, Kapitalertrag und Originaltexten unverändert", () => {
     const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
     const trades = [

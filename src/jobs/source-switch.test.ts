@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import type { CommitteeDirectory } from "../shared/committees.ts";
+import type { Problem } from "../shared/api.ts";
 import type { ProfileFile } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
 import type { Part } from "../shared/sources.ts";
@@ -14,7 +14,10 @@ import { createReadCopySource } from "../storage/read-copy.ts";
 import {
   createErfundenerServer,
   ERFUNDEN,
+  type ErfundeneMeldung,
   type ErfundenerServer,
+  type ErfundenerSitz,
+  type ErfundenerStand,
   erfundenSource,
 } from "./adapters/erfunden/index.ts";
 import { createSourceRegistry } from "./adapters/index.ts";
@@ -224,11 +227,17 @@ describe("Wechsel der Quelle je Teil", () => {
     expect((await s.scheduled()).map((e) => e.art)).toEqual(["taeglich"]);
 
     s.at("2026-12-09T06:00:00Z");
-    expect((await s.scheduled({ kongress: ERFUNDEN })).map((e) => e.art)).toEqual([
-      "taeglich",
-      "woechentlich",
-    ]);
+    const switched = await s.scheduled({ kongress: ERFUNDEN });
+    expect(switched.map((e) => e.art)).toEqual(["taeglich", "woechentlich"]);
     expect(s.server.abrufe).toContain("kongress aktuell");
+    // Die neue Quelle liefert noch keinen Stand: Die Profile bleiben, eine Meldung sagt es.
+    expect(switched[1]?.profile).toEqual({ quellstaende: 0 });
+    expect(switched[1]?.meldungen).toContainEqual(
+      expect.objectContaining({
+        schluessel: expect.stringMatching(/^kongress-quelle-ohne-stand:erfunden:/),
+        titel: "Kongress-Quelle Erfunden liefert keinen Stand",
+      }),
+    );
     s.at("2026-12-10T06:00:00Z");
     expect((await s.scheduled({ kongress: ERFUNDEN })).map((e) => e.art)).toEqual(["taeglich"]);
 
@@ -252,7 +261,7 @@ describe("Wechsel der Kongress-Quelle", () => {
     const seats = () => (profile().mitgliedschaften["119:HSAG"] ?? []).map((c) => [c.datum, c.wert?.rank]);
     const states = (): ProcessedState[] =>
       JSON.parse(readFileSync(join(profiles, "quellstaende.json"), "utf8"));
-    const switchMessages = (entry: { meldungen: { schluessel: string; text: string }[] }) =>
+    const switchMessages = (entry: { meldungen: Problem[] }) =>
       entry.meldungen.filter((m) => m.schluessel.startsWith("kongress-quelle-gewechselt:"));
 
     s.at("2026-10-02T06:00:00Z");
@@ -263,22 +272,17 @@ describe("Wechsel der Kongress-Quelle", () => {
     legislators.commit({ datum: "2026-10-15", current: [erika], membership: { HSAG: [seat(3)] } });
     legislators.commit({ datum: "2026-10-18", current: [erika], membership: { HSAG: [seat(5)] } });
 
-    // B liefert dieselbe Person und dasselbe Verzeichnis, aber einen anderen Rang.
-    const directory: CommitteeDirectory = JSON.parse(
-      readFileSync(join(profiles, "ausschuesse.json"), "utf8"),
-    );
-    const stand = (id: string, zeitpunkt: string, rank: number) => ({
+    // B liefert dieselbe Person und dasselbe Verzeichnis in eigener Schreibweise, aber einen anderen Rang.
+    const stand = (id: string, zeitpunkt: string, rank: number): ErfundenerStand => ({
       id,
       zeitpunkt,
       personen: { X000001: profile().profil.at(-1)?.wert as ProfileFile["profil"][number]["wert"] },
-      ausschuesse: Object.fromEntries(
-        Object.entries(directory).map(([code, c]) => [code, c.at(-1)?.wert as never]),
-      ),
-      sitze: { "119:HSAG": { X000001: { side: "majority" as const, rank } } },
+      ausschuesse: { "119:HSAG": { titel: "House Committee on Agriculture", kammer: "H" } },
+      sitze: { "119:HSAG": [{ wer: "X000001", seite: "M", rang: rank }] },
     });
     const b1 = stand("b1", "2026-10-20T10:00:00Z", 2);
     // Bis zum abgebrochenen Lauf führt B noch einen Ausschuss, den der erneute Lauf nicht mehr sieht.
-    const extra = { "119:HSXX": { name: "Erfundener Ausschuss", kammer: "house" as const } };
+    const extra = { "119:HSXX": { titel: "Erfundener Ausschuss", kammer: "H" as const } };
     s.server.kongress = [
       stand("b0", "2026-09-01T00:00:00Z", 9),
       { ...b1, id: "b1x", ausschuesse: { ...b1.ausschuesse, ...extra } },
@@ -309,6 +313,8 @@ describe("Wechsel der Kongress-Quelle", () => {
     expect(switchMessages(toB).map((m) => m.text)).toEqual([
       expect.stringContaining("weicht bei 0 Personen und 1 Sitzen vom gespeicherten Stand ab"),
     ]);
+    // Die Meldung steht beim Zeitpunkt des Wechsels, nicht bei dem des (älteren) Stands.
+    expect(switchMessages(toB)[0]?.zeitpunkt).toMatch(/^2026-10-22T06:00/);
     // Die verworfenen Änderungen des Abbruchs sind auch aus den Dateien verschwunden.
     expect(readFileSync(join(profiles, "ausschuesse.json"), "utf8")).not.toContain("119:HSXX");
 
@@ -359,5 +365,79 @@ describe("Wechsel der Kongress-Quelle", () => {
     expect(
       readJobStatus(dataLayout(s.root).jobStatus).every((e) => e.typ !== "joblauf" || !e.profile?.fehler),
     ).toBe(true);
+  });
+});
+
+describe("Eintrittsprüfung einer anderen Quelle", () => {
+  test("fehlerhafte Einträge einer anderen Quelle schützen PTR-Meldung und Sitz", async () => {
+    const s = setup();
+    const meldungMit = (docId: string, ticker: string, betrag = "$1,001 - $15,000"): ErfundeneMeldung => ({
+      docId,
+      kammer: "H",
+      eingang: "25.11.2026",
+      bioguide: "X000001",
+      name: "Erika Muster",
+      posten: [{ ticker, bezeichnung: `${ticker} AG`, art: "P", betrag, inhaber: "", handel: "10.11.2026" }],
+    });
+    const stand = (id: string, zeitpunkt: string, sitz: Record<string, unknown>): ErfundenerStand => ({
+      id,
+      zeitpunkt,
+      personen: {},
+      ausschuesse: { "119:HSAG": { titel: "House Committee on Agriculture", kammer: "H" } },
+      // Ein zweiter, gültiger Sitz: Sonst wäre die Liste leer, und die bliebe ohnehin unverändert.
+      sitze: { "119:HSAG": [sitz as ErfundenerSitz, { wer: "Y000002", seite: "m", rang: 1 }] },
+    });
+    const both = { trades: ERFUNDEN, kongress: ERFUNDEN };
+    const seatsOfErika = () =>
+      (
+        JSON.parse(
+          readFileSync(join(dataLayout(s.root).profiles, "politiker", "X000001.json"), "utf8"),
+        ) as ProfileFile
+      ).mitgliedschaften["119:HSAG"]?.map((c) => c.wert);
+
+    s.at("2026-12-06T06:00:00Z"); // Sonntag: Profile aus congress-legislators
+    await s.scheduled();
+    s.server.meldungen = [meldungMit("1", "AAA"), meldungMit("2", "BBB")];
+    s.server.kongress = [stand("E1", "2026-12-06T10:00:00Z", { wer: "X000001", seite: "M", rang: 1 })];
+    s.at("2026-12-07T06:00:00Z"); // Wechsel beider Teile, der Wochenjob läuft mit
+    expect((await s.scheduled(both)).map((e) => e.art)).toEqual(["taeglich", "woechentlich"]);
+    expect(
+      tradesOf(s.readCopy())
+        .map((t) => t.symbol)
+        .sort(),
+    ).toEqual(["AAA", "BBB"]);
+    expect(seatsOfErika()).toEqual([{ side: "majority", rank: 1 }]);
+
+    // Eine Woche später: der Posten von AAA ist kaputt, BBB fehlt, der Sitz hat eine unbekannte Seite.
+    s.server.meldungen = [meldungMit("1", "AAA", "$15,000 - $1,001")];
+    s.server.kongress.push(stand("E2", "2026-12-12T10:00:00Z", { wer: "X000001", seite: "?" }));
+    s.at("2026-12-13T06:00:00Z");
+    const [, weekly] = await s.scheduled(both);
+    expect(tradesOf(s.readCopy()).map((t) => t.symbol)).toEqual(["AAA"]); // BBB fehlt ungeschützt
+    const problems = s
+      .readCopy()
+      .listProblems()
+      .map((p) => p.titel)
+      .sort();
+    expect(problems).toEqual([
+      "Fehlerhafte Zeile von erfunden-H",
+      "Nicht mehr geliefert: BBB von Erika Muster",
+    ]);
+    expect(weekly?.meldungen.map((m) => m.titel)).toContain("Fehlerhafte Zeile von erfunden-kongress");
+    expect(seatsOfErika()).toEqual([{ side: "majority", rank: 1 }]);
+    // Die Lieferungen bleiben unverändert als Rohdaten der Quelle.
+    const raw = dataLayout(s.root).raw(ERFUNDEN);
+    expect(readFileSync(join(raw, "kongress", "E2.json"), "utf8")).toContain('"seite":"?"');
+    expect(readFileSync(join(raw, String(weekly?.lauf), "meldungen.jsonl"), "utf8")).toContain(
+      "$15,000 - $1,001",
+    );
+
+    // Scheitert der Abruf der Kongress-Quelle, bleiben Profile und Liste der Quellstände.
+    s.server.kongressFehler = "Netz weg";
+    s.at("2026-12-20T06:00:00Z");
+    const [, failed] = await s.scheduled(both);
+    expect(failed?.profile).toEqual({ quellstaende: 0, fehler: "Netz weg" });
+    expect(failed?.meldungen.map((m) => m.titel)).toContain("Abruf von Erfunden fehlgeschlagen");
+    expect(seatsOfErika()).toEqual([{ side: "majority", rank: 1 }]);
   });
 });

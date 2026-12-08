@@ -1,5 +1,5 @@
 import type { Member, Problem, Trade } from "../../shared/api.ts";
-import { isoDate, TRADES_SINCE } from "../../shared/dates.ts";
+import { addDays, isoDate, laterDay, TRADES_SINCE } from "../../shared/dates.ts";
 import { CONGRESS_119_START } from "../../shared/legislators.ts";
 import { hash16, ptrId } from "../../shared/trade-id.ts";
 import { amountLabel, TRADE_TYPE_LABELS } from "../../shared/trade-values.ts";
@@ -14,7 +14,10 @@ import type { TradeFetch, TradesPort } from "../sources.ts";
  * „Nicht mehr geliefert“ (Glossar): Fehlt ein Trade in einem vollständigen Wochenabruf seiner Kammer
  * nach seiner letzten Lieferung, obwohl sein Meldedatum in dem Bereich liegt, den der Abruf abdeckt,
  * bleibt er draußen und wird zum Problem, auch wenn spätere Wochenabrufe sein Meldedatum nicht mehr
- * abdecken. Fehlerhafte Zeilen in diesem Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren Link alle.
+ * abdecken. Endete der Abruf vor der Zeitgrenze (Ende der Daten), deckt er nur Meldedaten nach dem
+ * ältesten gelieferten ab, mit Meldung (#54): Hinter dem Ende können weitere Trades vom selben Tag
+ * gestanden haben. Fehlerhafte Zeilen in diesem Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren
+ * Link alle.
  *
  * Zuordnung: Die gelieferte Politiker-ID ist die BioGuide-ID, auch frühere IDs eines Profils
  * (`bioguide_previous`) passen. Fehlt die ID, gilt im House der Wahlkreis (`holderOfHouseSeat`), sonst
@@ -36,11 +39,12 @@ export function rebuildTrades(
   const current = new Map<string, { trade: Trade; lastSeen: number; firstSeen: string }>();
   const log = createProblemLog();
   // Je Abruf nur, was „nicht mehr geliefert“ braucht; die Trades hält allein `current`.
-  const fetches: Omit<TradeFetch, "trades">[] = [];
+  const fetches: (Omit<TradeFetch, "trades"> & { abgedecktAb: string | null })[] = [];
 
   for (const { trades: deliveries, ...fetched } of trades.replay(log)) {
-    const index = fetches.push(fetched) - 1;
+    const index = fetches.push({ ...fetched, abgedecktAb: coveredFrom(fetched) }) - 1;
     if (!fetched.angenommen) continue;
+    if (fetched.vollstaendig && fetched.endeteVorZeitgrenze) log.report(endedEarlyProblem(fetched, label));
     for (const { trade: delivered, abrufzeit } of deliveries) {
       if (delivered.disclosureDate < TRADES_SINCE) continue;
       const bioguide = delivered.politicianId
@@ -62,7 +66,6 @@ export function rebuildTrades(
     const week = fetches.find(
       (f, index) =>
         f.art === "woechentlich" &&
-        f.vollstaendig &&
         f.abgedecktAb !== null &&
         f.chamber === trade.chamber &&
         lastSeen < index &&
@@ -96,6 +99,29 @@ export function rebuildTrades(
     });
   }
   return { trades: result, problems: log.list() };
+}
+
+/**
+ * Ältestes Meldedatum, das ein vollständiger Abruf abdeckt: die Zeitgrenze oder, wenn er vor ihr
+ * endete, der Tag nach dem ältesten gelieferten Meldedatum; `null`, wenn er nichts sicher abdeckt.
+ */
+function coveredFrom(fetch: Omit<TradeFetch, "trades">): string | null {
+  if (!fetch.vollstaendig) return null;
+  if (!fetch.endeteVorZeitgrenze) return fetch.zeitgrenze;
+  const oldest = fetch.aeltestesMeldedatum;
+  return oldest === null ? null : laterDay(fetch.zeitgrenze, addDays(oldest, 1));
+}
+
+/** Meldung, wenn ein Abruf vor der Zeitgrenze endete (#54). */
+function endedEarlyProblem(fetch: Omit<TradeFetch, "trades">, label: string): Problem {
+  const { name, laufId, zeitgrenze, aeltestesMeldedatum: oldest } = fetch;
+  const weekly = fetch.art === "woechentlich";
+  return {
+    schluessel: `abruf-frueh-beendet:${laufId}:${name}`,
+    zeitpunkt: fetch.ende,
+    titel: `Abruf von ${name} endete vor der Zeitgrenze`,
+    text: `${label} lieferte im Abruf von ${name} im Lauf ${laufId} keine weiteren Trades, bevor die Zeitgrenze ${zeitgrenze} erreicht war. ${oldest ? `Ältestes geliefertes Meldedatum ${oldest}; Trades, die zwischen Zeitgrenze und diesem Tag gemeldet wurden, fehlen eventuell bis zum nächsten vollständigen Abruf.` : "Keine gelieferte Zeile hatte ein lesbares Meldedatum."}${weekly ? ` ${oldest ? `Aus diesem Wochenabruf gelten nur Trades mit Meldedatum nach dem ${oldest} als „nicht mehr geliefert“.` : "Aus diesem Wochenabruf gilt kein Trade als „nicht mehr geliefert“."}` : ""}`,
+  };
 }
 
 /**
