@@ -1,47 +1,12 @@
-// Ausschüsse und Mitgliedschaften aus congress-legislators (CC0): Eintrittsprüfung der Quelle,
-// gespeicherte Änderungen und die Lesefunktionen darauf. Läuft auch im Browser.
+// Ausschüsse und Mitgliedschaften: gespeicherte Änderungen und die Lesefunktionen darauf. Läuft auch
+// im Browser. Das Eingangsformat der Kongress-Quelle liegt in ihrem Adapter.
 import { z } from "zod";
-
-/** Gelesene Dateien in congress-legislators `main` neben den Personen. */
-export const COMMITTEES_FILE = "committees-current.yaml";
-export const MEMBERSHIP_FILE = "committee-membership-current.yaml";
+import { laterDay } from "./dates.ts";
 
 /** Erste Tage eines Kongresses, in denen ein erster Eintritt ab Kongressbeginn gilt (Glossar). */
 export const AUFBAUPHASE_DAYS = 100;
 
-const text = z.string().min(1);
-const bioguideId = z.string().regex(/^[A-Z]\d{6}$/);
-
-/** Ein Ausschuss aus `committees-current.yaml` mit seinen Unterausschüssen. */
-export const committeeSchema = z.looseObject({
-  type: z.enum(["house", "senate", "joint"]),
-  name: text,
-  thomas_id: z.string().regex(/^[A-Z]{4}$/),
-  subcommittees: z.array(z.looseObject({ name: text, thomas_id: z.string().regex(/^\d{2}$/) })).optional(),
-});
-
-/** Ein Sitz aus `committee-membership-current.yaml`. `chamber` (Joint) wird nicht gespeichert. */
-export const seatSchema = z.looseObject({
-  name: text.optional(),
-  party: z.enum(["majority", "minority"]),
-  rank: z.number().int().min(1).optional(),
-  title: text.optional(),
-  bioguide: bioguideId,
-  chamber: z.enum(["house", "senate"]).optional(),
-});
-
-/** Bekannte Felder, Stand der Quelle seit 2025; ein anderes Feld wird als neu gemeldet. */
-export const KNOWN_COMMITTEE_FIELDS = {
-  committee: [
-    ...["type", "name", "thomas_id", "subcommittees", "url", "minority_url", "house_committee_id"],
-    ...["senate_committee_id", "address", "phone", "rss_url", "minority_rss_url", "jurisdiction"],
-    ...["jurisdiction_source", "youtube_id", "wikipedia"],
-  ],
-  subcommittee: ["name", "thomas_id", "address", "phone", "wikipedia"],
-  seat: ["name", "party", "rank", "title", "bioguide", "chamber"],
-} as const;
-
-/** Gespeicherter Wert einer Mitgliedschaft, wie die Quelle ihn nennt; ohne Titel kein `title`. */
+/** Gespeicherter Wert einer Mitgliedschaft mit dem Originaltitel der Quelle; ohne Titel kein `title`. */
 export interface Seat {
   side: "majority" | "minority";
   rank?: number | undefined;
@@ -57,6 +22,8 @@ export interface Change<T> {
   korrektur?: CorrectionRef;
 }
 
+const text = z.string().min(1);
+const bioguideId = z.string().regex(/^[A-Z]\d{6}$/);
 const day = z.iso.date();
 
 /** Eintrag der Korrekturdatei im Daten-Repo (Glossar: Korrektur). */
@@ -129,9 +96,18 @@ const ROLES: Record<string, Role> = {
 export const roleOf = (title: string | undefined): Role | null =>
   title === undefined ? "member" : (ROLES[title] ?? null);
 
-/** Gleicher Sitzwert; `null` gleicht nur `null`. */
+/**
+ * Gleicher Sitz: gleiche Seite, gleicher Rang und gleiche Rolle (Spec #49). Titelvarianten derselben
+ * Rolle („Chair“, „Chairman“) sind derselbe Sitz; ein unbekannter Titel gleicht nur sich selbst.
+ * `null` gleicht nur `null`.
+ */
 export const seatEquals = (a: Seat | null, b: Seat | null) =>
-  a === b || (a !== null && b !== null && a.side === b.side && a.rank === b.rank && a.title === b.title);
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.side === b.side &&
+    a.rank === b.rank &&
+    (roleOf(a.title) ?? a.title) === (roleOf(b.title) ?? b.title));
 
 /** Eine Korrektur, die eine Quelländerung vor ihrem `bis` aufgehoben hat. */
 export interface LiftedCorrection {
@@ -157,7 +133,9 @@ export function applyCorrections(
   for (const correction of corrections.toSorted((a, b) => a.angelegt.localeCompare(b.angelegt))) {
     const { id, ausschuss, von, bis, wert, angelegt, beleg, notiz } = correction;
     const lift = (memberships[ausschuss] ?? [])
-      .map((c) => ({ day: commitDay(c.quellstand), wert: c.wert }))
+      // Ab dem Commit-Datum, nicht ab einem rückdatierten Eintritt; nach einem Wechsel der Quelle
+      // gilt eine Änderung aber erst ab ihrem späteren `datum`.
+      .map((c) => ({ day: laterDay(commitDay(c.quellstand), c.datum), wert: c.wert }))
       .find((c) => c.day > angelegt && !seatEquals(c.wert, wert))?.day;
     const ende = lift !== undefined && (bis === undefined || lift < bis) ? lift : bis;
     if (lift !== undefined && ende === lift) lifted.push({ correction, datum: lift });

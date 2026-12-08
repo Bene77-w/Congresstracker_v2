@@ -3,13 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Trade } from "../shared/api.ts";
+import { FAKE_SOURCES, fakeNeutralTrade } from "../shared/testing.ts";
 import { createReadCopySource, publishReadCopy, READ_COPY_SCHEMA_VERSION } from "./read-copy.ts";
-import { openDatabase } from "./sqlite.ts";
 
 const NO_PRICES = { series: new Map(), changes: [] };
 
 const content = (builtAt: string) => ({
   builtAt,
+  sources: FAKE_SOURCES,
   members: [],
   committees: [],
   memberships: [],
@@ -20,14 +21,12 @@ const content = (builtAt: string) => ({
 });
 
 const trade = (tradeId: string, ptrId: string, disclosureDate: string): Trade =>
-  ({
-    tradeId,
+  fakeNeutralTrade(tradeId, {
     ptrId,
-    chamber: "house",
     link: `https://example.org/${ptrId}.pdf`,
     bioguide: null,
     disclosureDate,
-  }) as Trade;
+  });
 
 const V = READ_COPY_SCHEMA_VERSION;
 const builtAt = (dir: string, version = V) => {
@@ -46,6 +45,7 @@ describe("Lesekopie", () => {
     const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
     publishReadCopy(dir, "lauf-1", {
       builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
       trades: [
         trade("a", "p1", "2026-11-01"),
         trade("b", "p2", "2026-11-20"),
@@ -64,6 +64,60 @@ describe("Lesekopie", () => {
       ["p2", 1],
       ["p1", 2],
     ]);
+  });
+
+  test("ordnet Trades desselben Meldetags nach Nach- und Vorname des Profils, ohne Profil nach dem gelieferten Namen", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    const person = (bioguide: string, first: string, last: string) => ({
+      bioguide,
+      profile: { name: { first, last }, terms: [] },
+    });
+    const by = (tradeId: string, bioguide: string | null, name: string) =>
+      fakeNeutralTrade(tradeId, { bioguide, politicianId: bioguide, name, disclosureDate: "2026-11-20" });
+    publishReadCopy(dir, "lauf-1", {
+      ...content("2026-12-04T06:05:00Z"),
+      members: [
+        person("Z000001", "Anna", "Zander"),
+        person("A000001", "Zoe", "Adams"),
+        person("D000001", "Ada", "De La Cruz"),
+        person("D000002", "Zeno", "De"),
+      ],
+      trades: [
+        by("1", "Z000001", "Anna Zander"),
+        by("5", "D000001", "Ada De La Cruz"),
+        by("6", "D000002", "Zeno De"),
+        by("2", null, "Carl Ohneprofil"),
+        by("3", "A000001", "Zoe Adams"),
+        fakeNeutralTrade("4", { name: "Älter", disclosureDate: "2026-11-19" }),
+      ],
+    });
+    const lookup = createReadCopySource(dir).current();
+    if (lookup.state !== "ok") throw new Error(lookup.state);
+    expect(
+      lookup.readCopy
+        .listPtrFilings()
+        .flatMap((f) => f.trades)
+        .map((t) => t.name),
+    ).toEqual(["Zoe Adams", "Carl Ohneprofil", "Zeno De", "Ada De La Cruz", "Anna Zander", "Älter"]);
+  });
+
+  test("speichert den neutralen Trade mit Betrag, Kapitalertrag und Originaltexten unverändert", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
+    const trades = [
+      fakeNeutralTrade("a"),
+      fakeNeutralTrade("b", {
+        amount: { von: 50_000_001, bis: null },
+        capitalGainsOver200: null,
+        owner: "ehepartner",
+        type: "sonstiges",
+        original: { type: "receive", amount: "Over $50,000,000", assetType: null, owner: "Spouse" },
+      }),
+      fakeNeutralTrade("c", { amount: null, capitalGainsOver200: true, symbol: null, transactionDate: null }),
+    ];
+    publishReadCopy(dir, "lauf-1", { ...content("eins"), trades });
+    const lookup = createReadCopySource(dir).current();
+    if (lookup.state !== "ok") throw new Error(lookup.state);
+    for (const expected of trades) expect(lookup.readCopy.trade(expected.tradeId)?.trade).toEqual(expected);
   });
 
   test("öffnet nach dem Umschalten des Verweises die neue Lesekopie", () => {

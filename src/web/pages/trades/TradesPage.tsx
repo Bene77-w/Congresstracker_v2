@@ -11,6 +11,7 @@ import {
   type TradeListPage,
   type TradeListQuery,
 } from "../../../shared/trade-filter.ts";
+import { amountKeyLabel, TRADE_TYPE_LABELS, type TradeType } from "../../../shared/trade-values.ts";
 import { Page, QueryState } from "../../components/Page.tsx";
 import { Button } from "../../components/ui/button.tsx";
 import { newFilterId, useCommittees, useSaveFilter, useTradeList } from "../../lib/api.ts";
@@ -98,12 +99,13 @@ function TradeExplorer({
     focusOnPage.current = null;
     table.current?.focus();
   }, [page.seite, updating]);
-  const valueLabel = (key: FacetKey, value: string) =>
-    key === "kammer"
-      ? chamberLabel[value as keyof typeof chamberLabel]
-      : key === "ausschuss"
-        ? committeeLabel(value)
-        : value;
+  const valueLabel = (key: FacetKey, value: string) => {
+    if (key === "kammer") return chamberLabel[value as keyof typeof chamberLabel];
+    if (key === "ausschuss") return committeeLabel(value);
+    if (key === "typ") return TRADE_TYPE_LABELS[value as TradeType] ?? value;
+    if (key === "betrag") return amountKeyLabel(value);
+    return value;
+  };
   // Ausschüsse nach Namen, damit ein Unterausschuss unter seinem Ausschuss steht.
   const facetValues = (key: FacetKey) =>
     key === "ausschuss"

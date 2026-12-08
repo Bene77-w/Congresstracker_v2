@@ -15,6 +15,7 @@ import {
   type Problem,
   type PtrFiling,
   type PtrFilingSummary,
+  personName,
   READ_SCOPES,
   type ReadScope,
   type SecurityDetail,
@@ -22,7 +23,6 @@ import {
   type TradeDetail,
 } from "../shared/api.ts";
 import { classificationOn } from "../shared/classification.ts";
-import { personName } from "../shared/fmp.ts";
 import { latestTerm, memberName, servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL, noPriceReason, type PricePoint, tradeReturns } from "../shared/prices.ts";
@@ -65,6 +65,10 @@ const readIdSchema: Record<ReadScope, z.ZodType<string>> = {
 };
 
 const OVERDUE_MS = FETCH_OVERDUE_HOURS * 60 * 60_000;
+
+/** Trade-Quelle der angezeigten Lesekopie; ohne Lesekopie zählen die Läufe aller Quellen. */
+const tradeSourceOf = (lookup: ReadCopyLookup) =>
+  lookup.state === "ok" ? lookup.readCopy.sources.trades.name : undefined;
 
 /** Meldung, solange der letzte vollständige Abruf zu alt ist; ihr Schlüssel hängt an diesem Abruf. */
 function overdueFetch(last: string | null, now: Date): Problem[] {
@@ -129,7 +133,7 @@ const ptrFilings = perReadCopy((readCopy) => {
     tradeCount: trades.length,
     preview: trades
       .slice(0, FILING_PREVIEW_TRADES)
-      .map(({ tradeId, type, symbol, assetDescription }) => ({ tradeId, type, symbol, assetDescription })),
+      .map(({ tradeId, type, symbol, description }) => ({ tradeId, type, symbol, description })),
   }));
   return { byId: new Map(filings.map((f): [string, PtrFiling] => [f.ptrId, f])), filings, summaries };
 });
@@ -223,11 +227,12 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
 
   app.get("/api/status", (c) => {
     const lookup = readCopies.current();
-    const last = lastCompleteFetch(readJobStatus(layout.jobStatus));
+    const last = lastCompleteFetch(readJobStatus(layout.jobStatus), tradeSourceOf(lookup));
     const status: OperationsStatus = {
       lastCompleteFetch: last,
       fetchOverdue: overdueFetch(last, now()).length > 0,
       readCopy: lookup.state === "ok" ? { state: "ok", builtAt: lookup.readCopy.builtAt } : lookup,
+      sources: lookup.state === "ok" ? lookup.readCopy.sources : null,
       image,
     };
     return c.json(status);
@@ -348,7 +353,7 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
       ...entries.flatMap((entry) => (entry.typ === "joblauf" ? entry.meldungen : [])),
       ...containerProblems(entries),
       ...(lookup.state === "ok" ? lookup.readCopy.listProblems() : []),
-      ...overdueFetch(lastCompleteFetch(entries), now()),
+      ...overdueFetch(lastCompleteFetch(entries, tradeSourceOf(lookup)), now()),
     ];
     const unique = [...new Map(all.reverse().map((p) => [p.schluessel, p])).values()];
     return c.json(unique.sort((a, b) => b.zeitpunkt.localeCompare(a.zeitpunkt)));

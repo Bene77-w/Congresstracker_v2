@@ -56,7 +56,7 @@ export const TESTDATEN = {
       disclosureDate: "2026-11-24",
       symbol: "",
       assetDescription: "US Treasury Note 4.25% 2030",
-      assetType: "Government Bond",
+      assetType: "Government Securities",
       comment: "Erfundener Kommentar",
     }),
   ],

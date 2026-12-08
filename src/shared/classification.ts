@@ -1,8 +1,8 @@
-import { isoDate } from "./fmp.ts";
+import { isoDate } from "./dates.ts";
 
 /**
- * Klassifikation eines Wertpapiers: aus `profile` Sektor, Industry, Kennzeichen und Kennungen, aus
- * `sec-profile` SIC-Code und SIC-Beschreibung. Werte wie FMP sie liefert, fehlende Felder `null`.
+ * Klassifikation eines Wertpapiers laut Sektor-Quelle: Sektor, Industry, SIC-Code und -Beschreibung,
+ * Kennzeichen und Kennungen. Sektor und Industry sind Werte der Quelle; fehlende Felder `null`.
  */
 export interface Classification {
   sector: string | null;

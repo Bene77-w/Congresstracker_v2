@@ -1,14 +1,19 @@
 import { Link, useParams } from "@tanstack/react-router";
-import type { TradeDetail } from "../../../shared/api.ts";
-import { isoDate, personName } from "../../../shared/fmp.ts";
+import { personName, type Trade, type TradeDetail } from "../../../shared/api.ts";
+import { isoDate } from "../../../shared/dates.ts";
 import { INDEX_SYMBOL, type PricePoint, type ReturnSpan } from "../../../shared/prices.ts";
-import { TRADE_FIELDS, type TradeField } from "../../../shared/trade-id.ts";
+import {
+  ASSET_TYPE_LABELS,
+  amountLabel,
+  OWNER_LABELS,
+  TRADE_TYPE_LABELS,
+} from "../../../shared/trade-values.ts";
 import { ClassificationList } from "../../components/ClassificationList.tsx";
 import { CorrectionNote } from "../../components/CorrectionNote.tsx";
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
 import { PriceChart } from "../../components/PriceChart.tsx";
 import { TradeTable } from "../../components/TradeTable.tsx";
-import { useTrade } from "../../lib/api.ts";
+import { useSourceLabel, useTrade } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import {
   chamberLabel,
@@ -21,7 +26,7 @@ import {
 import { UnassignedBadge } from "../inbox/InboxPage.tsx";
 import { FILING_COLUMNS } from "../inbox/panes.tsx";
 
-/** Trade-Seite: alle FMP-Felder, PDF-Meldung, Kurschart mit Rendite und die übrigen Trades der PTR-Meldung. */
+/** Trade-Seite: alle Felder mit Originaltexten der Quelle, PDF-Meldung, Kurschart mit Rendite und die übrigen Trades der PTR-Meldung. */
 export function TradePage() {
   const { tradeId } = useParams({ from: "/trades/$tradeId" });
   const detail = useTrade(tradeId);
@@ -48,7 +53,7 @@ function TradeView({ detail }: { detail: TradeDetail }) {
   const { trade, otherTrades } = detail;
   const name = personName(trade);
   return (
-    <Page title={`${trade.symbol || "ohne Symbol"} · ${trade.assetDescription ?? "–"}`}>
+    <Page title={`${trade.symbol || "ohne Symbol"} · ${trade.description ?? "–"}`}>
       <p className="-mt-2 mb-6 flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-muted">
         <span>Trade · {chamberLabel[trade.chamber]} ·</span>
         {trade.bioguide ? (
@@ -117,16 +122,19 @@ function TradeView({ detail }: { detail: TradeDetail }) {
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section aria-labelledby="felder" className={`${card} px-5 py-4`}>
           <h2 id="felder" className="font-semibold text-lg">
-            Alle FMP-Felder
+            Alle Felder
           </h2>
           <dl className="mt-2 grid grid-cols-1 sm:grid-cols-[minmax(10rem,14rem)_1fr]">
-            {TRADE_FIELDS[trade.chamber].map((field) => (
-              <div key={field} className="contents">
-                <dt className="border-line-subtle pt-2 text-ink-muted sm:border-b sm:py-2">
-                  {FIELD_LABELS[field]} <code className="font-mono text-ink-subtle text-xs">{field}</code>
-                </dt>
+            {tradeFields(trade).map(({ label, value, original }) => (
+              <div key={label} className="contents">
+                <dt className="border-line-subtle pt-2 text-ink-muted sm:border-b sm:py-2">{label}</dt>
                 <dd className="wrap-anywhere border-line-subtle border-b pb-2 sm:py-2">
-                  {trade[field] || "–"}
+                  {value}
+                  {original !== undefined && (
+                    <span className="block text-ink-muted text-sm">
+                      laut Quelle: {original === null ? "leer" : <q>{original}</q>}
+                    </span>
+                  )}
                 </dd>
               </div>
             ))}
@@ -198,9 +206,14 @@ function Memberships({ detail: { trade, mitgliedschaften } }: { detail: TradeDet
 }
 
 function Prices({ detail: { trade, noPriceReason, prices } }: { detail: TradeDetail }) {
+  const priceSource = useSourceLabel("kurse");
   if (!prices) return <p className="text-ink-muted">{noPriceReason}</p>;
   if (prices.stock.length === 0)
-    return <p className="text-ink-muted">Für {prices.symbol} liefert FMP keine Kurse.</p>;
+    return (
+      <p className="text-ink-muted">
+        Für {prices.symbol} liefert {priceSource} keine Kurse.
+      </p>
+    );
   const { returns } = prices;
   // Der Chart beginnt 90 Tage vor dem Handelstag, damit der Zeitraum ab dem Trade lesbar bleibt.
   // Ohne Startkurs (Handelstag vor der Reihe oder kein Datum) zeigt er die ganze Reihe.
@@ -273,20 +286,26 @@ function ReturnRow({ label, span }: { label: string; span: ReturnSpan | null }) 
   );
 }
 
-const FIELD_LABELS: Record<TradeField, string> = {
-  symbol: "Symbol",
-  senateID: "Politiker-ID",
-  disclosureDate: "Meldedatum",
-  transactionDate: "Handelsdatum",
-  firstName: "Vorname",
-  lastName: "Nachname",
-  office: "Büro",
-  district: "Distrikt",
-  owner: "Eigentümer",
-  assetDescription: "Wertpapier",
-  assetType: "Asset-Typ",
-  type: "Typ",
-  amount: "Betrag",
-  capitalGainsOver200USD: "Kursgewinn über 200 USD",
-  comment: "Kommentar",
-};
+/** Felder der Trade-Seite: einheitlicher Wert und, wo die Quelle ihn anders schreibt, ihr Originaltext. */
+function tradeFields(trade: Trade): { label: string; value: string; original?: string | null }[] {
+  const yesNo = (value: boolean | null) => (value === null ? "–" : value ? "ja" : "nein");
+  return [
+    { label: "Symbol", value: trade.symbol ?? "–" },
+    { label: "Wertpapier", value: trade.description ?? "–" },
+    { label: "Wertpapierart", value: ASSET_TYPE_LABELS[trade.assetType], original: trade.original.assetType },
+    { label: "Typ", value: TRADE_TYPE_LABELS[trade.type], original: trade.original.type },
+    { label: "Betrag", value: amountLabel(trade.amount), original: trade.original.amount },
+    {
+      label: "Eigentümer",
+      value: trade.owner ? OWNER_LABELS[trade.owner] : "ohne Angabe",
+      original: trade.original.owner,
+    },
+    { label: "Meldedatum", value: formatDay(trade.disclosureDate) },
+    { label: "Handelsdatum", value: formatDay(trade.transactionDate) },
+    { label: "Name laut Quelle", value: trade.name ?? "–" },
+    { label: "Politiker-ID", value: trade.politicianId ?? "–" },
+    { label: "Wahlkreis", value: trade.district ?? "–" },
+    { label: "Kapitalertrag über 200 $", value: yesNo(trade.capitalGainsOver200) },
+    { label: "Kommentar", value: trade.comment ?? "–" },
+  ];
+}

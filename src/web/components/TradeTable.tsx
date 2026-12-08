@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import type { Trade } from "../../shared/api.ts";
-import { personName } from "../../shared/fmp.ts";
+import { personName, type Trade } from "../../shared/api.ts";
+import { amountLabel, OWNER_LABELS } from "../../shared/trade-values.ts";
 import { cn } from "../lib/cn.ts";
 import { formatDay } from "../lib/format.ts";
 import { TradeChip } from "../pages/inbox/InboxPage.tsx";
@@ -33,11 +33,15 @@ const COLUMNS = {
   typ: {
     label: "Typ",
     nowrap: false,
-    render: (t: Trade) => <TradeChip type={t.type} label={t.type ?? "–"} />,
+    render: (t: Trade) => <TradeChip type={t.type} />,
   },
   handelsdatum: { label: "Handelsdatum", nowrap: true, render: (t: Trade) => formatDay(t.transactionDate) },
-  betrag: { label: "Betrag", nowrap: true, render: (t: Trade) => t.amount ?? "–" },
-  eigentuemer: { label: "Eigentümer", nowrap: false, render: (t: Trade) => t.owner || "–" },
+  betrag: { label: "Betrag", nowrap: true, render: (t: Trade) => amountLabel(t.amount) },
+  eigentuemer: {
+    label: "Eigentümer",
+    nowrap: false,
+    render: (t: Trade) => (t.owner ? OWNER_LABELS[t.owner] : "–"),
+  },
 } satisfies Record<string, { label: string; nowrap: boolean; render: (t: Trade) => ReactNode }>;
 
 export type TradeColumn = keyof typeof COLUMNS;
@@ -56,11 +60,11 @@ function Security({ trade: t, linkSecurity = false }: { trade: Trade; linkSecuri
           params={{ symbol: t.symbol }}
           className="mt-1 flex min-h-6 items-center text-ink-muted text-sm underline underline-offset-3"
         >
-          {t.assetDescription || t.symbol}
+          {t.description || t.symbol}
           <span className="sr-only"> (Wertpapier-Seite)</span>
         </Link>
       ) : (
-        <span className="block text-ink-muted text-sm">{t.assetDescription}</span>
+        <span className="block text-ink-muted text-sm">{t.description}</span>
       )}
     </>
   );

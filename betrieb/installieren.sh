@@ -64,6 +64,12 @@ CT_PORT=${CT_PORT:-8080}
 CT_USER_ID=${CT_USER_ID:-nutzer}
 # Git-Remote des privaten Daten-Repos, z. B. git@github.com:<konto>/<repo>.git
 CT_DATA_REPO_REMOTE=${CT_DATA_REPO_REMOTE:-}
+# Quelle je Teil (README, Betrieb). Ohne Wert gilt fmp für Trades, Kurse und Sektor und
+# congress-legislators für Kongress.
+CT_QUELLE_TRADES=${CT_QUELLE_TRADES:-}
+CT_QUELLE_KURSE=${CT_QUELLE_KURSE:-}
+CT_QUELLE_SEKTOR=${CT_QUELLE_SEKTOR:-}
+CT_QUELLE_KONGRESS=${CT_QUELLE_KONGRESS:-}
 EOF
   note "angelegt: $settings"
 fi
@@ -71,9 +77,18 @@ fi
 . "$settings"
 [ -n "${CT_DATA_REPO_REMOTE:-}" ] || fail "CT_DATA_REPO_REMOTE in $settings eintragen"
 
-# Geheimnisse: nur prüfen, nie anzeigen oder anlegen.
+# Geheimnisse: nur prüfen, nie anzeigen oder anlegen. Den FMP-Key braucht nur, wer einen Teil von FMP
+# bezieht (ohne Einstellung Trades, Kurse und Sektor).
+secrets=(deploy-key)
+for source in "${CT_QUELLE_TRADES:-fmp}" "${CT_QUELLE_KURSE:-fmp}" "${CT_QUELLE_SEKTOR:-fmp}" \
+  "${CT_QUELLE_KONGRESS:-congress-legislators}"; do
+  if [ "$source" = fmp ]; then
+    secrets=(fmp-key deploy-key)
+    break
+  fi
+done
 problems=()
-for secret in fmp-key deploy-key; do
+for secret in "${secrets[@]}"; do
   file=$config_dir/$secret
   if [ ! -s "$file" ]; then
     problems+=("$file fehlt oder ist leer")

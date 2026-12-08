@@ -1,4 +1,4 @@
-import { isoDate } from "../../shared/fmp.ts";
+import { isoDate } from "../../shared/dates.ts";
 import { closeOnOrBefore, INDEX_SYMBOL, type PricePoint } from "../../shared/prices.ts";
 import { formatDay } from "../lib/format.ts";
 

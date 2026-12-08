@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Trade } from "./api.ts";
+import { fakeNeutralTrade } from "./testing.ts";
 import {
   facetCounts,
   filterTrades,
@@ -18,31 +19,8 @@ import {
   tradeListSearch,
 } from "./trade-filter.ts";
 
-const trade = (id: string, fields: Partial<Trade>): Trade => ({
-  tradeId: id,
-  ptrId: `ptr-${id}`,
-  chamber: "house",
-  link: `https://example.org/${id}.pdf`,
-  bioguide: "X000001",
-  symbol: "ACME",
-  senateID: "X000001",
-  disclosureDate: "2026-11-20",
-  transactionDate: "2026-11-02",
-  firstName: "Erika",
-  lastName: "Muster",
-  office: "Erika Muster",
-  district: "XX01",
-  owner: "",
-  assetDescription: "Acme Corp",
-  assetType: "Stock",
-  type: "Purchase",
-  amount: "$1,001 - $15,000",
-  capitalGainsOver200USD: "False",
-  comment: "",
-  ...fields,
-});
 const row = (id: string, fields: Partial<Trade>, extra: Partial<TradeRow> = {}): TradeRow => ({
-  trade: trade(id, fields),
+  trade: fakeNeutralTrade(id, fields),
   person: "Erika Muster",
   party: "Democrat",
   unread: true,
@@ -62,15 +40,20 @@ const rows = [
     "b",
     {
       disclosureDate: "2026-12-01",
-      type: "Sale (Full)",
-      amount: "$15,001 - $50,000",
+      type: "verkauf",
+      amount: { von: 15001, bis: 50000 },
       symbol: "GLBX",
     },
     { committees: ["119:HSAG"] },
   ),
   row(
     "c",
-    { chamber: "senate", bioguide: "Y000002", amount: "$50,001 - $100,000", transactionDate: "unbekannt" },
+    {
+      chamber: "senate",
+      bioguide: "Y000002",
+      amount: { von: 50001, bis: 100000 },
+      transactionDate: "unbekannt",
+    },
     { person: "Max Beispiel", party: "Republican", unread: false, sector: "Industrials" },
   ),
   row("d", { bioguide: null, symbol: "", amount: null }, { person: "Lena Probe", party: NOT_ASSIGNED }),
@@ -84,9 +67,9 @@ describe("Filter der Trade-Tabelle", () => {
   });
 
   test("verknüpft Werte einer Facette mit „oder“ und Facetten mit „und“", () => {
-    const filter: TradeFilter = { status: "alle", kammer: ["house"], typ: ["Purchase", "Sale (Full)"] };
+    const filter: TradeFilter = { status: "alle", kammer: ["house"], typ: ["kauf", "verkauf"] };
     expect(ids(filterTrades(rows, filter))).toEqual(["a", "b", "d"]);
-    expect(ids(filterTrades(rows, { ...filter, betrag: ["$15,001 - $50,000"] }))).toEqual(["b"]);
+    expect(ids(filterTrades(rows, { ...filter, betrag: ["15001-50000"] }))).toEqual(["b"]);
   });
 
   test("macht Trades „nicht zugeordnet“ und ohne Betrag über eigene Werte filterbar", () => {
@@ -115,7 +98,7 @@ describe("Filter der Trade-Tabelle", () => {
 
 describe("Zähler der Facetten", () => {
   test("zählen je Facette die Trades, die zu den übrigen Filtern passen, mit allen Werten des Bestands", () => {
-    const { status, facets } = facetCounts(rows, { kammer: ["house"], typ: ["Purchase"] });
+    const { status, facets } = facetCounts(rows, { kammer: ["house"], typ: ["kauf"] });
     expect(status).toEqual({ neu: 2, alle: 2 });
     // Die eigene Auswahl zählt nicht: Senate bleibt wählbar, der Senats-Trade ist aber nicht neu.
     expect(facets.kammer).toEqual([
@@ -123,8 +106,8 @@ describe("Zähler der Facetten", () => {
       ["senate", 0],
     ]);
     expect(facets.typ).toEqual([
-      ["Purchase", 2],
-      ["Sale (Full)", 1],
+      ["kauf", 2],
+      ["verkauf", 1],
     ]);
     expect(facets.partei).toEqual([
       ["Democrat", 1],
@@ -134,10 +117,10 @@ describe("Zähler der Facetten", () => {
   });
 
   test("führen gewählte Werte auch dann, wenn der Bestand sie nicht enthält", () => {
-    expect(facetCounts(rows, { typ: ["Exchange"] }).facets.typ).toEqual([
-      ["Exchange", 0],
-      ["Purchase", 2],
-      ["Sale (Full)", 1],
+    expect(facetCounts(rows, { typ: ["tausch"] }).facets.typ).toEqual([
+      ["kauf", 2],
+      ["verkauf", 1],
+      ["tausch", 0],
     ]);
   });
 
@@ -153,12 +136,36 @@ describe("Zähler der Facetten", () => {
     ]);
   });
 
-  test("ordnen Betragsklassen nach ihrer Untergrenze, ohne Angabe zuletzt", () => {
-    expect(facetCounts(rows, { status: "alle" }).facets.betrag.map(([value]) => value)).toEqual([
-      "$1,001 - $15,000",
-      "$15,001 - $50,000",
-      "$50,001 - $100,000",
+  test("ordnen Betragsspannen nach ihrer Untergrenze, dann exakter Betrag, ohne Angabe zuletzt", () => {
+    const amounts = [
+      ...rows,
+      row("e", { amount: { von: 823.45, bis: 823.45 } }),
+      row("f", { amount: { von: 50_000_001, bis: null } }),
+      row("g", { amount: { von: 5_000_001, bis: 25_000_000 } }),
+      row("h", { amount: { von: 10_000_001, bis: 25_000_000 } }),
+    ];
+    expect(facetCounts(amounts, { status: "alle" }).facets.betrag.map(([value]) => value)).toEqual([
+      "1001-15000",
+      "15001-50000",
+      "50001-100000",
+      "5000001-25000000",
+      "10000001-25000000",
+      "50000001-",
+      "exakt",
       "ohne Angabe",
+    ]);
+  });
+
+  test("ordnen Typen in fester Reihenfolge", () => {
+    const types = (["sonstiges", "tausch", "teilverkauf", "verkauf", "kauf"] as const).map((type) =>
+      row(type, { type }),
+    );
+    expect(facetCounts(types, {}).facets.typ.map(([value]) => value)).toEqual([
+      "kauf",
+      "verkauf",
+      "teilverkauf",
+      "tausch",
+      "sonstiges",
     ]);
   });
 });
@@ -191,21 +198,51 @@ describe("Filterzustand", () => {
     expect(
       parseTradeFilter({
         kammer: ["house", "mond"],
-        typ: ["Purchase"],
+        typ: ["kauf"],
         von: "2026-02-30",
         gruppe: "branche",
       }),
-    ).toEqual({ typ: ["Purchase"] });
+    ).toEqual({ typ: ["kauf"] });
     expect(parseTradeFilter({ status: "neu", datum: "melde", partei: [] })).toEqual({});
   });
 
   test("ordnet die Schlüssel immer gleich, damit derselbe Zustand dieselbe URL ergibt", () => {
-    const filter = parseTradeFilter({ gruppe: "person", typ: ["Purchase"], status: "alle" });
+    const filter = parseTradeFilter({ gruppe: "person", typ: ["kauf"], status: "alle" });
     expect(Object.keys(filter)).toEqual(["status", "typ", "gruppe"]);
   });
 
   test("lehnt beim Speichern unbekannte Schlüssel ab", () => {
-    expect(tradeFilterSchema.safeParse({ typ: ["Purchase"], sonstwas: 1 }).success).toBe(false);
+    expect(tradeFilterSchema.safeParse({ typ: ["kauf"], sonstwas: 1 }).success).toBe(false);
+  });
+
+  test("übersetzt alte Werte von Typ und Betrag in die einheitlichen Werte", () => {
+    expect(
+      parseTradeFilter({
+        typ: ["Purchase", "Sale", "Sale (Full)", "Sale (Partial)", "Exchange", "receive", "ohne Angabe"],
+        betrag: ["$1,001 - $15,000", "Over $50,000,000", "$823.45", "ohne Angabe", "kaputt", "15001-50000"],
+      }),
+    ).toEqual({
+      typ: ["kauf", "sonstiges", "tausch", "teilverkauf", "verkauf"],
+      betrag: ["1001-15000", "15001-50000", "50000001-", "exakt", "ohne Angabe"],
+    });
+  });
+
+  test("alte Werte treffen dieselben Trades, Sale und Sale (Full) gemeinsam, receive unter Sonstiges", () => {
+    const old = [
+      row("p", { type: "kauf" }),
+      row("s", { type: "verkauf", original: { type: "Sale", amount: null, assetType: null, owner: null } }),
+      row("f", {
+        type: "verkauf",
+        original: { type: "Sale (Full)", amount: null, assetType: null, owner: null },
+      }),
+      row("r", { type: "sonstiges", amount: { von: 823.45, bis: 823.45 } }),
+    ];
+    const hits = (search: Record<string, unknown>) => ids(filterTrades(old, parseTradeFilter(search)));
+    expect(hits({ typ: ["Purchase"] })).toEqual(["p"]);
+    expect(hits({ typ: ["Sale (Full)"] })).toEqual(["s", "f"]);
+    expect(hits({ typ: ["receive"] })).toEqual(["r"]);
+    expect(hits({ betrag: ["$1,001 - $15,000"] })).toEqual(["p", "s", "f"]);
+    expect(hits({ betrag: ["$12,345.67"] })).toEqual(["r"]);
   });
 });
 
@@ -256,11 +293,11 @@ describe("Seiten der Trade-Tabelle", () => {
   });
 
   test("ohne Treffer gibt es eine leere erste Seite, die Zähler bleiben", () => {
-    const empty = tradeListPage(many, { typ: ["Exchange"] });
+    const empty = tradeListPage(many, { typ: ["tausch"] });
     expect(empty).toMatchObject({ trades: 0, seite: 1, seiten: 1, gruppen: [] });
     expect(empty.zaehler.facets.typ).toEqual([
-      ["Exchange", 0],
-      ["Purchase", 150],
+      ["kauf", 150],
+      ["tausch", 0],
     ]);
   });
 

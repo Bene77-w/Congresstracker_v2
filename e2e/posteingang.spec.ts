@@ -14,10 +14,15 @@ test("der Posteingang zeigt die PTR-Meldungen nach Meldetag gruppiert", async ({
   ]);
 });
 
-test("oben stehen der letzte vollständige Abruf und der laufende Image-Tag", async ({ page }) => {
+test("oben stehen der letzte vollständige Abruf, die Quellen je Teil und der laufende Image-Tag", async ({
+  page,
+}) => {
   await page.goto("/trades");
   await expect(page.getByText("Letzter vollständiger Abruf: 04.12.2026, 07:00")).toBeVisible();
   await expect(page.getByText("Image: lokal")).toBeVisible();
+  await expect(
+    page.getByText("Quellen: FMP (Trades, Kurse, Sektor), congress-legislators (Kongress)"),
+  ).toBeVisible();
 });
 
 test("eine PTR-Meldung öffnet sich im Lesebereich, Links darin mit Zurück", async ({ page }) => {
@@ -39,7 +44,9 @@ test("eine PTR-Meldung öffnet sich im Lesebereich, Links darin mit Zurück", as
   await trades.getByRole("link", { name: "GLBX" }).click();
   await expect(page).toHaveURL(/\/trades\/[0-9a-f]{16}$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("GLBX · Globex Inc");
-  await expect(page.getByText("Sale (Full)")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Alle Felder" })).toContainText(
+    "TypVerkauflaut Quelle: Sale (Full)",
+  );
 
   await page.goBack();
   await expect(pane.getByRole("heading", { level: 2 })).toHaveText("Erika Muster");

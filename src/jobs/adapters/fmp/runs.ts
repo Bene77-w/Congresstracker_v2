@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { FetchProtocol } from "../trades/fetch-trades.ts";
+import type { FetchProtocol } from "./fetch-trades.ts";
 
 /** Ein Abruflauf: Verzeichnis `<fmpRaw>/<Jahr>/<laufId>/` mit Rohdaten und Protokollen je Endpunkt. */
 export interface RunDir {

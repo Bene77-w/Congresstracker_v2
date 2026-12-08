@@ -3,8 +3,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CORE_SCHEMA, load } from "js-yaml";
-import { COMMITTEES_FILE, MEMBERSHIP_FILE } from "../../shared/committees.ts";
-import { LEGISLATOR_FILES } from "../../shared/legislators.ts";
+import { LEGISLATOR_FILES } from "./legislators.ts";
+
+/** Gelesene Dateien in congress-legislators `main` neben den Personen. */
+export const COMMITTEES_FILE = "committees-current.yaml";
+export const MEMBERSHIP_FILE = "committee-membership-current.yaml";
 
 /** Alle gelesenen Dateien; ein Commit, der eine davon ändert, ist ein Quellstand. */
 export const SOURCE_FILES = [...LEGISLATOR_FILES, COMMITTEES_FILE, MEMBERSHIP_FILE] as const;
@@ -87,6 +90,22 @@ export function createSourceRepo(dir: string, remote: string) {
           const [commit, zeitpunkt, datum] = line.split(" ") as [string, string, string];
           return { commit, zeitpunkt, datum, dateien: blobsAt(commit) };
         });
+    },
+
+    /** Der jüngste Quellstand auf `main`; `null`, wenn es keinen gibt. */
+    latestState(): SourceState | null {
+      const [commit, zeitpunkt, datum] = git(
+        "log",
+        "-1",
+        "--first-parent",
+        "--format=%H %cI %cs",
+        `origin/${BRANCH}`,
+        "--",
+        ...SOURCE_FILES,
+      )
+        .trim()
+        .split(" ");
+      return commit && zeitpunkt && datum ? { commit, zeitpunkt, datum, dateien: blobsAt(commit) } : null;
     },
 
     /** Letzter Commit auf `main`, der `file` ändert; `null`, wenn es keinen gibt. */

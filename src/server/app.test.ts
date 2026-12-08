@@ -18,9 +18,17 @@ import type {
 } from "../shared/api.ts";
 import type { ProfileValue } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
-import type { SavedFilter, TradeListPage, TradeRow } from "../shared/trade-filter.ts";
+import type { ActiveSources, SourceSelection } from "../shared/sources.ts";
+import { FAKE_SOURCES, fakeNeutralTrade } from "../shared/testing.ts";
+import {
+  type SavedFilter,
+  type TradeListPage,
+  type TradeRow,
+  tradeListSearch,
+} from "../shared/trade-filter.ts";
 import { appendJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
+import { openUserData } from "../storage/user-data.ts";
 import { type AppOptions, createApp } from "./app.ts";
 
 const NO_PRICES = { series: new Map(), changes: [] };
@@ -86,8 +94,57 @@ describe("Betriebsstatus", () => {
       lastCompleteFetch: null,
       fetchOverdue: false,
       readCopy: { state: "missing" },
+      sources: null,
       image,
     } satisfies OperationsStatus);
+  });
+
+  test("letzter vollständiger Abruf nur aus Läufen der Trade-Quelle der Lesekopie; alte Einträge zählen als FMP", async () => {
+    const dataRoot = newDataRoot();
+    const complete = { vollstaendig: true, zeitgrenze: "2026-11-01", grund: "zeitgrenze erreicht" };
+    const run = (ende: string, quellen?: SourceSelection) => ({
+      typ: "joblauf" as const,
+      lauf: ende,
+      art: "taeglich" as const,
+      beginn: ende,
+      ende,
+      ...(quellen && { quellen }),
+      abrufe: { house: complete, senate: complete },
+      lesekopie: "neu gebaut" as const,
+      meldungen: [],
+    });
+    const other = { name: "erfunden", label: "Erfunden" };
+    appendJobStatus(dataLayout(dataRoot).jobStatus, run("2026-12-01T06:10:00.000Z"));
+    appendJobStatus(
+      dataLayout(dataRoot).jobStatus,
+      run("2026-12-03T06:10:00.000Z", { trades: "erfunden", kurse: "fmp", sektor: "fmp", kongress: "x" }),
+    );
+    const publish = (sources: ActiveSources) =>
+      publishReadCopy(dataLayout(dataRoot).readCopy, `lauf-${sources.trades.name}`, {
+        builtAt: "2026-12-03T06:05:00Z",
+        sources,
+        members: [],
+        committees: [],
+        memberships: [],
+        trades: [],
+        problems: [],
+        prices: NO_PRICES,
+        classifications: new Map(),
+      });
+    const status = async () =>
+      (await (await app(dataRoot).request("/api/status")).json()) as OperationsStatus;
+
+    publish(FAKE_SOURCES);
+    expect(await status()).toMatchObject({
+      lastCompleteFetch: "2026-12-01T06:10:00.000Z",
+      sources: FAKE_SOURCES,
+    });
+
+    publish({ ...FAKE_SOURCES, trades: other });
+    expect(await status()).toMatchObject({
+      lastCompleteFetch: "2026-12-03T06:10:00.000Z",
+      sources: { trades: other },
+    });
   });
 
   test("der letzte vollständige Abruf ist das Ende des letzten Laufs mit vollständigen Trade-Abrufen", async () => {
@@ -143,6 +200,7 @@ describe("Meldungen", () => {
     appendJobStatus(dataLayout(dataRoot).jobStatus, run("2", [problem("neubau:2", "2026-12-03T06:00:00Z")]));
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-03T06:00:00Z",
+      sources: FAKE_SOURCES,
       members: [],
       committees: [],
       memberships: [],
@@ -170,18 +228,15 @@ describe("PTR-Meldungen", () => {
 
   test("liefert die PTR-Meldungen der Lesekopie samt Trades", async () => {
     const dataRoot = mkdtempSync(join(tmpdir(), "ct-data-"));
-    const trade = {
-      tradeId: "t1",
+    const trade = fakeNeutralTrade("t1", {
       ptrId: "p1",
       chamber: "senate",
       link: "https://example.org/ptr/p1/",
-      symbol: "ACME",
-      senateID: "X000001",
-      disclosureDate: "2026-11-20",
-      lastName: "Muster",
-    } as Trade;
+      bioguide: null,
+    });
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
       members: [],
       committees: [],
       memberships: [],
@@ -197,7 +252,7 @@ describe("PTR-Meldungen", () => {
       ptrId: "p1",
       chamber: "senate",
       disclosureDate: "2026-11-20",
-      lastName: "Muster",
+      name: "Erika Muster",
       tradeCount: 1,
     });
     expect(filings[0]?.preview.map((t) => t.symbol)).toEqual(["ACME"]);
@@ -220,31 +275,30 @@ describe("PTR-Meldungen", () => {
       const trades = Array.from({ length: FILINGS * PER_FILING }, (_, i): Trade => {
         const filing = Math.floor(i / PER_FILING);
         const day = `2026-${String(12 - (filing % 12)).padStart(2, "0")}-01`;
-        return {
-          tradeId: hex(1_000_000 + i),
+        return fakeNeutralTrade(hex(1_000_000 + i), {
           ptrId: hex(filing),
           chamber: filing % 5 === 0 ? "senate" : "house",
           link: `https://example.org/ptr/${filing}.pdf`,
           bioguide: null,
           symbol: `SYM${i % 400}`,
-          senateID: null,
+          politicianId: null,
           disclosureDate: day,
           transactionDate: day,
-          firstName: "Erika",
-          lastName: `Muster${filing % 300}`,
-          office: null,
-          district: "XX01",
-          owner: "Self",
-          assetDescription: `Erfundene Firma ${i % 400}`,
-          assetType: "Stock",
-          type: i % 3 === 0 ? "Sale" : "Purchase",
-          amount: "$1,001 - $15,000",
-          capitalGainsOver200USD: "False",
-          comment: "",
-        };
+          name: `Erika Muster${filing % 300}`,
+          owner: "selbst",
+          description: `Erfundene Firma ${i % 400}`,
+          type: i % 3 === 0 ? "verkauf" : "kauf",
+          original: {
+            type: i % 3 === 0 ? "Sale" : "Purchase",
+            amount: "$1,001 - $15,000",
+            assetType: "Stock",
+            owner: "Self",
+          },
+        });
       });
       publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
         builtAt: "2026-12-04T06:05:00Z",
+        sources: FAKE_SOURCES,
         members: [],
         committees: [],
         memberships: [],
@@ -370,15 +424,7 @@ describe("Abgeordnete und Ausschüsse", () => {
     terms: [{ type: "rep", start: "2025-01-03", end, state: "CA", district: 1, party: "Democrat" }],
   });
   const trade = (tradeId: string, bioguide: string | null, disclosureDate: string, transactionDate = "") =>
-    ({
-      tradeId,
-      ptrId: tradeId,
-      chamber: "house",
-      link: `https://example.org/${tradeId}.pdf`,
-      bioguide,
-      disclosureDate,
-      transactionDate,
-    }) as Trade;
+    fakeNeutralTrade(tradeId, { ptrId: tradeId, bioguide, disclosureDate, transactionDate });
   const committee = (code: string, name: string, oberausschuss: string | null = null): Committee => ({
     code,
     name,
@@ -391,6 +437,7 @@ describe("Abgeordnete und Ausschüsse", () => {
     const dataRoot = newDataRoot();
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
       members: [
         { bioguide: "X000001", profile: profile("Muster", "2027-01-03") },
         { bioguide: "Y000002", profile: profile("Ausgeschieden", "2025-06-30") },
@@ -529,7 +576,7 @@ describe("Gespeicherte Filter", () => {
     const server = app();
     expect(await list(server)).toEqual([]);
 
-    const kaeufe = { name: "Käufe im House", filter: { kammer: ["house"], typ: ["Purchase"] } };
+    const kaeufe = { name: "Käufe im House", filter: { kammer: ["house"], typ: ["kauf"] } };
     expect((await send(server, "PUT", A, kaeufe)).status).toBe(204);
     expect((await send(server, "PUT", A, kaeufe)).status).toBe(204); // Wiederholung legt nichts doppelt an
     await send(server, "PUT", B, { name: "Alle nach Person", filter: { status: "alle", gruppe: "person" } });
@@ -543,6 +590,48 @@ describe("Gespeicherte Filter", () => {
 
     expect((await send(server, "DELETE", B)).status).toBe(204);
     expect(await list(server)).toEqual([{ id: A, ...kaeufe, name: "Zukäufe" }]);
+  });
+
+  test("alte Werte in gespeicherten Filtern und Abfragen werden übersetzt, die Nutzerdaten bleiben", async () => {
+    const dataRoot = newDataRoot();
+    const trades = [
+      fakeNeutralTrade("p", { ptrId: "p1" }),
+      fakeNeutralTrade("s", { ptrId: "p1", type: "verkauf" }),
+      fakeNeutralTrade("x", { ptrId: "p2", type: "sonstiges", amount: { von: 823.45, bis: 823.45 } }),
+    ];
+    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
+      builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
+      members: [],
+      committees: [],
+      memberships: [],
+      trades,
+      problems: [],
+      prices: NO_PRICES,
+      classifications: new Map(),
+    });
+    const stored = JSON.stringify({
+      name: "Alt",
+      filter: { typ: ["Purchase", "Sale (Full)"], betrag: ["$1,001 - $15,000"] },
+    });
+    const userData = openUserData(dataLayout(dataRoot).userData);
+    userData.write("ich", "filter", [A], stored);
+
+    expect(await list(app(dataRoot))).toEqual([
+      { id: A, name: "Alt", filter: { typ: ["kauf", "verkauf"], betrag: ["1001-15000"] } },
+    ]);
+    expect(userData.entries("ich", "filter")).toEqual([{ key: A, value: stored }]);
+
+    const hits = async (query: Record<string, string[]>) => {
+      const search = tradeListSearch({ status: "alle", ...query });
+      const page = (await (await app(dataRoot).request(`/api/trades?${search}`)).json()) as TradeListPage;
+      return page.gruppen.flatMap((g) => g.zeilen.map((r) => r.trade.tradeId)).sort();
+    };
+    expect(await hits({ typ: ["Purchase"] })).toEqual(["p"]);
+    expect(await hits({ typ: ["Sale"] })).toEqual(["s"]);
+    expect(await hits({ typ: ["receive"] })).toEqual(["x"]);
+    expect(await hits({ betrag: ["$1,001 - $15,000"] })).toEqual(["p", "s"]);
+    expect(await hits({ betrag: ["$5.00"] })).toEqual(["x"]);
   });
 
   test("gelten je user_id und überstehen einen Neustart des Servers", async () => {
@@ -573,16 +662,28 @@ describe("Gespeicherte Filter", () => {
 });
 
 describe("Trade- und Wertpapier-Seite", () => {
-  const base = { ptrId: "p1", chamber: "house", link: "https://example.org/ptr/p1.pdf", bioguide: "X000001" };
-  const stock = {
+  const base = { ptrId: "p1", link: "https://example.org/ptr/p1.pdf" };
+  const stock = fakeNeutralTrade("a".repeat(16), { ...base, symbol: "OLDCO", transactionDate: "2026-01-02" });
+  const bond = fakeNeutralTrade("b".repeat(16), {
     ...base,
-    tradeId: "a".repeat(16),
-    symbol: "OLDCO",
-    assetType: "Stock",
-    transactionDate: "2026-01-02",
-  };
-  const bond = { ...base, tradeId: "b".repeat(16), symbol: "", assetType: "Government Bond", bioguide: null };
-  const other = { ...base, ptrId: "p2", tradeId: "c".repeat(16), symbol: "ACME" };
+    symbol: null,
+    assetType: "anleihe",
+    bioguide: null,
+  });
+  const other = fakeNeutralTrade("c".repeat(16), { ...base, ptrId: "p2", symbol: "ACME" });
+  /** Government Securities mit Symbol: Anleihe, also keine Rendite (Spec #49). */
+  const treasury = fakeNeutralTrade("9".repeat(16), {
+    ptrId: "p5",
+    bioguide: null,
+    symbol: "TBILL",
+    assetType: "anleihe",
+    original: {
+      type: "Purchase",
+      amount: "$1,001 - $15,000",
+      assetType: "Government Securities",
+      owner: null,
+    },
+  });
   const renamed = {
     ...stock,
     ptrId: "p3",
@@ -625,6 +726,7 @@ describe("Trade- und Wertpapier-Seite", () => {
     dataRoot = newDataRoot();
     publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
       builtAt: "2026-12-04T06:05:00Z",
+      sources: FAKE_SOURCES,
       members: [
         {
           bioguide: "X000001",
@@ -636,7 +738,7 @@ describe("Trade- und Wertpapier-Seite", () => {
       ],
       committees: [],
       memberships: [],
-      trades: [stock, bond, other, renamed, reused] as Trade[],
+      trades: [stock, bond, other, renamed, reused, treasury],
       problems: [],
       prices: {
         series: new Map([
@@ -702,6 +804,11 @@ describe("Trade- und Wertpapier-Seite", () => {
     expect((await detail(other.tradeId)).prices).toMatchObject({ symbol: "ACME", stock: [], returns: null });
     expect((await app(dataRoot).request("/api/trades/ffffffffffffffff")).status).toBe(404);
     expect((await detail(bond.tradeId)).classification).toBeNull();
+    // Government Securities sind eine Anleihe: kein Kurs, auch mit Symbol.
+    expect(await detail(treasury.tradeId)).toMatchObject({
+      noPriceReason: expect.stringMatching(/Anleihe/),
+      prices: null,
+    });
   });
 
   test("Kontext der Trade-Tabelle: Sektor am Handelsdatum und Rendite bis zum letzten Kurs wie auf der Trade-Seite", async () => {

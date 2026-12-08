@@ -23,15 +23,15 @@ import type {
 import type { ClassificationChange } from "../shared/classification.ts";
 import type { Seat } from "../shared/committees.ts";
 import type { PricePoint } from "../shared/prices.ts";
+import type { ActiveSources } from "../shared/sources.ts";
 import { type SymbolChange, symbolChanges } from "../shared/symbol-changes.ts";
-import { TRADE_FIELDS, type TradeField } from "../shared/trade-id.ts";
 import { type Database, openDatabase } from "./sqlite.ts";
 
 /**
  * Schemaversion der Lesekopie. Bei jeder Änderung am Schema erhöhen: Das Dashboard öffnet nur eine
  * Lesekopie mit passender Version, der nächste Joblauf baut sie im neuen Schema.
  */
-export const READ_COPY_SCHEMA_VERSION = 8;
+export const READ_COPY_SCHEMA_VERSION = 10;
 
 /**
  * Jede Schemaversion hat einen eigenen Verweis auf ihre aktive Lesekopie. So liest ein Dashboard mit
@@ -49,11 +49,26 @@ const isPointer = (name: string) => name === "aktuell.json" || /^aktuell-v\d+\.j
  */
 const FOREIGN_POINTER_RETENTION_MS = 14 * 24 * 60 * 60_000;
 
-const FIELDS: readonly TradeField[] = [...new Set([...TRADE_FIELDS.house, ...TRADE_FIELDS.senate])];
+/** Textfelder des neutralen Trades, je als Spalte gleichen Namens. */
+const TEXT_FIELDS = [
+  "politicianId",
+  "district",
+  "name",
+  "disclosureDate",
+  "transactionDate",
+  "symbol",
+  "description",
+  "assetType",
+  "type",
+  "owner",
+  "comment",
+] as const satisfies readonly (keyof Trade)[];
 const quoted = (name: string) => `"${name}"`;
 
 export interface ReadCopyContent {
   builtAt: string;
+  /** Quelle je Teil, aus der diese Lesekopie gebaut ist. */
+  sources: ActiveSources;
   trades: readonly Trade[];
   /** Jedes Mitglied ab dem 119. Kongress mit dem jüngsten Stand seines Profils. */
   members: readonly Member[];
@@ -134,7 +149,12 @@ function writeSchema(db: Database) {
       chamber TEXT NOT NULL,
       link TEXT NOT NULL,
       bioguide TEXT,
-      ${FIELDS.map((field) => `${quoted(field)} TEXT`).join(",\n      ")}
+      ${TEXT_FIELDS.map((field) => `${quoted(field)} TEXT`).join(",\n      ")},
+      betrag_von REAL,
+      betrag_bis REAL,
+      kapitalertrag_ueber_200 INTEGER,
+      original TEXT NOT NULL,
+      sortiername TEXT
     );
     CREATE INDEX trades_ptr ON trades (ptr_id);
     CREATE INDEX trades_bioguide ON trades (bioguide);
@@ -153,15 +173,46 @@ function writeSchema(db: Database) {
 
 function writeContent(db: Database, content: ReadCopyContent, version: number) {
   const meta = db.prepare("INSERT INTO meta VALUES (?, ?)");
-  const columns = ["trade_id", "ptr_id", "chamber", "link", "bioguide", ...FIELDS.map(quoted)];
+  const columns = [
+    "trade_id",
+    "ptr_id",
+    "chamber",
+    "link",
+    "bioguide",
+    ...TEXT_FIELDS.map(quoted),
+    "betrag_von",
+    "betrag_bis",
+    "kapitalertrag_ueber_200",
+    "original",
+    "sortiername",
+  ];
   const insert = db.prepare(
     `INSERT INTO trades (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
   );
   db.exec("BEGIN");
   meta.run("schema_version", String(version));
   meta.run("gebaut_am", content.builtAt);
+  meta.run("quellen", JSON.stringify(content.sources));
+  // Trades desselben Meldetags stehen nach Nach- und Vorname der Person; ohne Profil nach dem
+  // gelieferten Namen, denn die Quelle muss keinen Nachnamen liefern. Das Trennzeichen sortiert vor
+  // jedem anderen, so steht „De“ wie bei getrennten Spalten vor „De La Cruz“.
+  const sortNames = new Map(
+    content.members.map((m) => [m.bioguide, `${m.profile.name.last}\u0001${m.profile.name.first}`]),
+  );
   for (const t of content.trades) {
-    insert.run(t.tradeId, t.ptrId, t.chamber, t.link, t.bioguide, ...FIELDS.map((field) => t[field]));
+    insert.run(
+      t.tradeId,
+      t.ptrId,
+      t.chamber,
+      t.link,
+      t.bioguide,
+      ...TEXT_FIELDS.map((field) => t[field]),
+      t.amount?.von ?? null,
+      t.amount?.bis ?? null,
+      t.capitalGainsOver200 === null ? null : Number(t.capitalGainsOver200),
+      JSON.stringify(t.original),
+      (t.bioguide === null ? undefined : sortNames.get(t.bioguide)) ?? t.name,
+    );
   }
   const member = db.prepare("INSERT INTO abgeordnete VALUES (?, ?)");
   for (const m of content.members) member.run(m.bioguide, JSON.stringify(m.profile));
@@ -206,6 +257,7 @@ function readPointer(dir: string, pointer: string): string | null {
 /** Lesender Zugriff auf eine veröffentlichte Lesekopie. */
 export interface ReadCopy {
   builtAt: string;
+  sources: ActiveSources;
   listPtrFilings(): PtrFiling[];
   listProblems(): Problem[];
   /** Alle Mitglieder mit der Zahl ihrer Trades. */
@@ -304,7 +356,7 @@ function metaValue(db: Database, key: string): string | null {
   }
 }
 
-const TRADE_ORDER = `"disclosureDate" DESC, "lastName", "firstName", ptr_id, "transactionDate" DESC, "symbol", trade_id`;
+const TRADE_ORDER = `"disclosureDate" DESC, sortiername, ptr_id, "transactionDate" DESC, "symbol", trade_id`;
 
 /**
  * Der Zeitraum `m` der Mitgliedschaft enthält das Handelsdatum des Trades `t`. Die Zeiträume sind die
@@ -362,6 +414,7 @@ function readCopy(db: Database): ReadCopy {
   );
   return {
     builtAt: metaValue(db, "gebaut_am") ?? "",
+    sources: JSON.parse(metaValue(db, "quellen") ?? "{}"),
     listProblems: () => allProblems.all() as unknown as Problem[],
     listMembers: () =>
       (allMembers.all() as { bioguide: string; profil: string; anzahl: number }[]).map((row) => ({
@@ -372,7 +425,7 @@ function readCopy(db: Database): ReadCopy {
     member(bioguide) {
       const row = oneMember.get(bioguide) as { profil: string } | undefined;
       if (!row) return null;
-      const trades = (memberTrades.all(bioguide) as Record<string, string | null>[]).map(toTrade);
+      const trades = (memberTrades.all(bioguide) as TradeRecord[]).map(toTrade);
       const mitgliedschaften = (memberSeats.all(bioguide) as unknown as CommitteeRow[]).map((r) => ({
         ...toMembership(r),
         committee: toCommittee(r),
@@ -401,7 +454,7 @@ function readCopy(db: Database): ReadCopy {
             profile: JSON.parse(r.profil),
           }),
         ),
-        trades: (committeeTrades.all(code) as Record<string, string | null>[]).map(toTrade),
+        trades: (committeeTrades.all(code) as TradeRecord[]).map(toTrade),
       };
     },
     membershipsOnTradeDate(tradeId) {
@@ -414,10 +467,10 @@ function readCopy(db: Database): ReadCopy {
       }));
     },
     trade(tradeId) {
-      const row = oneTrade.get(tradeId) as Record<string, string | null> | undefined;
+      const row = oneTrade.get(tradeId) as TradeRecord | undefined;
       if (!row) return null;
       const trade = toTrade(row);
-      const others = filingTrades.all(trade.ptrId, tradeId) as Record<string, string | null>[];
+      const others = filingTrades.all(trade.ptrId, tradeId) as TradeRecord[];
       return { trade, otherTrades: others.map(toTrade) };
     },
     resolveSymbol: changes.resolve,
@@ -439,14 +492,14 @@ function readCopy(db: Database): ReadCopy {
       const day = (latestTradeDate.get(symbol) as { tag: string | null } | undefined)?.tag;
       const target = changes.resolve(symbol, day);
       const candidates = changes.spans(target).map((span) => span.symbol);
-      const trades = (tradesWithSymbols.all(JSON.stringify(candidates)) as Record<string, string | null>[])
+      const trades = (tradesWithSymbols.all(JSON.stringify(candidates)) as TradeRecord[])
         .map(toTrade)
         .filter((t) => changes.resolve(t.symbol as string, t.transactionDate) === target);
       return { symbol: target, trades };
     },
     listPtrFilings() {
       const filings = new Map<string, PtrFiling>();
-      for (const row of allTrades.all() as Record<string, string | null>[]) {
+      for (const row of allTrades.all() as TradeRecord[]) {
         const trade = toTrade(row);
         let filing = filings.get(trade.ptrId);
         if (!filing) {
@@ -455,11 +508,9 @@ function readCopy(db: Database): ReadCopy {
             link: trade.link,
             chamber: trade.chamber,
             bioguide: trade.bioguide,
-            disclosureDate: trade.disclosureDate ?? "",
-            senateID: trade.senateID,
-            firstName: trade.firstName,
-            lastName: trade.lastName,
-            office: trade.office,
+            disclosureDate: trade.disclosureDate,
+            politicianId: trade.politicianId,
+            name: trade.name,
             district: trade.district,
             trades: [],
           };
@@ -472,14 +523,22 @@ function readCopy(db: Database): ReadCopy {
   };
 }
 
-function toTrade(row: Record<string, string | null>): Trade {
+/** Eine Zeile der Tabelle `trades`. */
+type TradeRecord = Record<string, string | number | null>;
+
+function toTrade(row: TradeRecord): Trade {
+  const von = row.betrag_von as number | null;
+  const gains = row.kapitalertrag_ueber_200;
   const trade = {
     tradeId: row.trade_id,
     ptrId: row.ptr_id,
     chamber: row.chamber,
     link: row.link,
     bioguide: row.bioguide ?? null,
-    ...Object.fromEntries(FIELDS.map((field) => [field, row[field] ?? null])),
+    ...Object.fromEntries(TEXT_FIELDS.map((field) => [field, row[field] ?? null])),
+    amount: von === null ? null : { von, bis: row.betrag_bis as number | null },
+    capitalGainsOver200: gains === null ? null : gains === 1,
+    original: JSON.parse(row.original as string),
   };
   return trade as Trade;
 }

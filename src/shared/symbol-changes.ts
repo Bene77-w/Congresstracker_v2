@@ -1,6 +1,6 @@
-import { isoDate } from "./fmp.ts";
+import { isoDate } from "./dates.ts";
 
-/** Tickerwechsel laut FMP `symbol-change`: `alt` heißt ab `datum` `neu`. */
+/** Tickerwechsel laut Kurs-Quelle: `alt` heißt ab `datum` `neu`. */
 export interface SymbolChange {
   alt: string;
   neu: string;
@@ -36,7 +36,7 @@ export function symbolChanges(list: readonly SymbolChange[]) {
 
   return {
     /**
-     * Symbol, unter dem FMP das Wertpapier führt, das am Tag `day` `symbol` hieß. Ohne gültigen Tag
+     * Symbol, unter dem die Kurs-Quelle das Wertpapier führt, das am Tag `day` `symbol` hieß. Ohne gültigen Tag
      * gilt das Symbol vor allen Wechseln.
      */
     resolve(symbol: string, day?: string | null): string {
@@ -50,7 +50,7 @@ export function symbolChanges(list: readonly SymbolChange[]) {
     },
 
     /**
-     * Abschnitte des Wertpapiers, das FMP unter `symbol` führt (Umkehrung von `resolve`): zuerst
+     * Abschnitte des Wertpapiers, das die Kurs-Quelle unter `symbol` führt (Umkehrung von `resolve`): zuerst
      * `symbol` selbst, dann jedes alte Symbol, das über Wechsel dorthin führt. Ein Symbol kann
      * mehrfach vorkommen, wenn es mehrmals vergeben wurde.
      */

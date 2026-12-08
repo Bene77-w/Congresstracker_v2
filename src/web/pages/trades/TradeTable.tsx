@@ -7,6 +7,7 @@ import {
   type TradeListSection,
   type TradeRow,
 } from "../../../shared/trade-filter.ts";
+import { amountLabel } from "../../../shared/trade-values.ts";
 import { cn } from "../../lib/cn.ts";
 import { chamberLabel, formatDay, formatPercent, plural } from "../../lib/format.ts";
 import { TradeChip, UnassignedBadge } from "../inbox/InboxPage.tsx";
@@ -45,21 +46,21 @@ const columns = column.columns([
         <Link to="/trades/$tradeId" params={{ tradeId: r.trade.tradeId }} className={link}>
           {r.trade.symbol || "ohne Symbol"}
         </Link>
-        <span className="block text-ink-muted text-sm">{r.trade.assetDescription}</span>
+        <span className="block text-ink-muted text-sm">{r.trade.description}</span>
       </>
     ),
   }),
   column.accessor((r) => r.trade.type, {
     id: "typ",
     header: "Typ",
-    cell: (info) => <TradeChip type={info.getValue()} label={info.getValue() ?? "–"} />,
+    cell: (info) => <TradeChip type={info.getValue()} />,
   }),
   column.accessor((r) => r.trade.transactionDate, {
     id: "handelsdatum",
     header: "Handelsdatum",
     cell: (info) => formatDay(info.getValue()),
   }),
-  column.accessor((r) => r.trade.amount ?? "–", { id: "betrag", header: "Betrag" }),
+  column.accessor((r) => amountLabel(r.trade.amount), { id: "betrag", header: "Betrag" }),
   // Rendite bis zum letzten Kurs nach den Regeln der Trade-Seite, als reine Anzeige; leer, wenn keine
   // berechenbar ist.
   column.accessor((r) => r.returns?.stock ?? null, {
@@ -88,7 +89,7 @@ function groupLabel(
   if (by === "meldung") return `${person} · Meldung vom ${formatDay(trade.disclosureDate)}`;
   if (by === "sektor") return key;
   if (by === "ausschuss") return key === NO_VALUE ? "ohne Ausschuss am Handelsdatum" : committeeLabel(key);
-  return [trade.symbol, trade.assetDescription].filter(Boolean).join(" · ") || NO_VALUE;
+  return [trade.symbol, trade.description].filter(Boolean).join(" · ") || NO_VALUE;
 }
 
 const cell = "px-2 py-2 align-top";

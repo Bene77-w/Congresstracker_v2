@@ -35,7 +35,17 @@ test("die Trade-Seite aus dem Lesebereich zeigt Kurschart, Rendite gegen ^GSPC u
   ]);
   const others = page.getByRole("table", { name: "Weitere Trades dieser PTR-Meldung" });
   await expect(others.getByRole("row")).toHaveCount(3); // Kopfzeile, das zweite Lot, der Verkauf
-  await expect(page.getByText("Kursgewinn über 200 USD")).toBeVisible();
+  // Alle Felder: einheitliche Werte, darunter der Originaltext der Quelle.
+  const fields = page.getByRole("region", { name: "Alle Felder" });
+  await expect(fields.getByRole("definition")).toContainText([
+    "ACME",
+    "Acme Corp",
+    "Aktielaut Quelle: Stock",
+    "Kauflaut Quelle: Purchase",
+    /^1\.001\s\$ – 15\.000\s\$laut Quelle: \$1,001 - \$15,000$/,
+    "ohne Angabelaut Quelle: leer",
+  ]);
+  await expect(fields).toContainText("Kapitalertrag über 200 $nein");
   await expectNoA11yViolations(page);
 
   await page.getByRole("link", { name: "Erika Muster" }).click();

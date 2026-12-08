@@ -5,6 +5,7 @@ import {
   type Classification,
   type ClassificationChange,
 } from "../../../shared/classification.ts";
+import { ASSET_TYPE_LABELS } from "../../../shared/trade-values.ts";
 import {
   CLASSIFICATION_LABELS,
   ClassificationList,
@@ -13,7 +14,7 @@ import {
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
 import { PriceChart } from "../../components/PriceChart.tsx";
 import { TradeTable } from "../../components/TradeTable.tsx";
-import { useSecurity } from "../../lib/api.ts";
+import { useSecurity, useSourceLabel } from "../../lib/api.ts";
 import { formatDay, plural, tradeDirection } from "../../lib/format.ts";
 
 /** Wertpapier-Seite: Klassifikation mit ihren Änderungen, Kurschart seit 2025 mit allen Trades, Liste der Trades. */
@@ -40,9 +41,11 @@ const DIRECTION_LABELS = { buy: "Kauf", sell: "Verkauf", other: "Sonstiger Trade
 
 function SecurityView({ detail }: { detail: SecurityDetail }) {
   const { symbol, fetchedSymbol, classification, trades } = detail;
-  const description = trades.find((t) => t.assetDescription)?.assetDescription;
-  const assetTypes = [...new Set(trades.map((t) => t.assetType).filter(Boolean))].join(", ") || "–";
+  const description = trades.find((t) => t.description)?.description;
+  const assetTypes = [...new Set(trades.map((t) => ASSET_TYPE_LABELS[t.assetType]))].join(", ") || "–";
   const current = classification.at(-1);
+  const sectorSource = useSourceLabel("sektor");
+  const priceSource = useSourceLabel("kurse");
   return (
     <Page title={description ? `${symbol} · ${description}` : symbol}>
       <p className="-mt-2 mb-6 text-ink-muted">
@@ -63,7 +66,7 @@ function SecurityView({ detail }: { detail: SecurityDetail }) {
                 extra={
                   <>
                     <dt className="pt-2 text-ink-muted sm:py-2">
-                      Asset-Typ <span className="text-ink-subtle text-xs">laut Trades</span>
+                      Wertpapierart <span className="text-ink-subtle text-xs">laut Trades</span>
                     </dt>
                     <dd className="pb-2 sm:py-2">{assetTypes}</dd>
                   </>
@@ -72,7 +75,8 @@ function SecurityView({ detail }: { detail: SecurityDetail }) {
             </>
           ) : (
             <p className="mt-2 text-ink-muted">
-              FMP liefert für {fetchedSymbol} keine Klassifikation. Asset-Typ laut Trades: {assetTypes}.
+              Für {fetchedSymbol} liefert {sectorSource} keine Klassifikation. Wertpapierart laut Trades:{" "}
+              {assetTypes}.
             </p>
           )}
         </section>
@@ -104,7 +108,9 @@ function SecurityView({ detail }: { detail: SecurityDetail }) {
               }))}
           />
         ) : (
-          <p className="text-ink-muted">Für {fetchedSymbol} liefert FMP keine Kurse.</p>
+          <p className="text-ink-muted">
+            Für {fetchedSymbol} liefert {priceSource} keine Kurse.
+          </p>
         )}
       </section>
 

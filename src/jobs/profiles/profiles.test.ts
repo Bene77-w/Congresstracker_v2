@@ -3,17 +3,22 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import type { CommitteeDirectory } from "../../shared/committees.ts";
 import type { ProfileFile } from "../../shared/legislators.ts";
 import { dataLayout } from "../../shared/paths.ts";
 import { createReadCopySource } from "../../storage/read-copy.ts";
-import { runWeeklyJob } from "../jobs.ts";
+import * as jobs from "../jobs.ts";
 import {
   createFakeFmp,
   createLegislatorsRepo,
   createTestClock,
+  type FmpTestContext,
   fakeLegislator,
   fakeTrade,
+  withSources,
 } from "../testing.ts";
+
+const runWeeklyJob = (context: FmpTestContext) => jobs.runWeeklyJob(withSources(context));
 
 const newRoot = () => mkdtempSync(join(tmpdir(), "ct-profile-"));
 const OLD = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/house/alt.pdf" });
@@ -433,6 +438,108 @@ describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {
       ["119:HSAG15", "2025-01-03", "2027-01-03"],
       ["119:JSEC", "2025-05-01", "2027-01-03"],
     ]);
+  });
+
+  test("Titelvarianten derselben Rolle ändern keinen Sitz und beenden keine Korrektur", async () => {
+    const root = newRoot();
+    const { profiles } = dataLayout(root);
+    mkdirSync(profiles, { recursive: true });
+    // Erfundene Korrektur: ab März unbesetzt, angelegt vor dem Quellstand mit „Chairman“.
+    writeFileSync(
+      join(profiles, "korrekturen.json"),
+      JSON.stringify([
+        {
+          id: "vakanz",
+          bioguide: "X000001",
+          ausschuss: "119:HSAG",
+          von: "2025-03-01",
+          wert: null,
+          angelegt: "2025-03-02",
+          beleg: "https://clerk.house.gov/",
+          notiz: "",
+        },
+      ]),
+    );
+    const repo = createLegislatorsRepo([
+      {
+        datum: "2025-01-03",
+        current: [erika],
+        committees: committees("Forestry"),
+        membership: { HSAG: [seat("X000001", "majority", 1, "Chair")] },
+      },
+      {
+        datum: "2025-04-01",
+        current: [erika],
+        membership: { HSAG: [seat("X000001", "majority", 1, "Chairman")] },
+      },
+    ]);
+    await weekly(root, repo.url, "2025-04-04T06:00:00Z");
+
+    expect(
+      profileFile(root, "X000001").mitgliedschaften["119:HSAG"]?.map((c) => [c.datum, c.wert?.title]),
+    ).toEqual([["2025-01-03", "Chair"]]);
+    const copy = readCopyIn(root);
+    // Die Vakanz aus der Korrektur gilt bis zum Kongressende, „Chairman“ hebt sie nicht auf.
+    expect(
+      copy
+        .member("X000001")
+        ?.mitgliedschaften.map((m) => [m.von, m.bis, m.seat?.title ?? null, m.korrektur?.id ?? null]),
+    ).toEqual([
+      ["2025-01-03", "2025-03-01", "Chair", null],
+      ["2025-03-01", "2027-01-03", null, "vakanz"],
+    ]);
+    expect(copy.listProblems().map((p) => p.titel)).not.toContain("Korrektur durch Quelle aufgehoben");
+  });
+
+  test("Quellstände aus der Zeit vor der Auswahl der Quellen (nur Commit) setzt der nächste Lauf fort", async () => {
+    const root = newRoot();
+    const repo = createLegislatorsRepo([
+      {
+        datum: "2025-01-03",
+        current: [erika],
+        committees: committees("Forestry"),
+        membership: { HSAG: [seat("X000001", "majority", 1)] },
+      },
+    ]);
+    await weekly(root, repo.url, "2025-01-05T06:00:00Z");
+    // Bestand wie vor #49: Liste und Verweise nur mit Commit.
+    const { profiles } = dataLayout(root);
+    const statesFile = join(profiles, "quellstaende.json");
+    const legacy = (text: string) => text.replaceAll("congress-legislators:", "");
+    const states = JSON.parse(readFileSync(statesFile, "utf8")) as { stand: string }[];
+    writeFileSync(
+      statesFile,
+      JSON.stringify(
+        states.map(({ stand, quelle: _, ...rest }: Record<string, string>) => ({ commit: stand, ...rest })),
+      ),
+    );
+    const personFile = join(profiles, "politiker", "X000001.json");
+    writeFileSync(personFile, legacy(readFileSync(personFile, "utf8")));
+    const directoryFile = join(profiles, "ausschuesse.json");
+    writeFileSync(directoryFile, legacy(readFileSync(directoryFile, "utf8")));
+    const commit = states[0]?.stand as string;
+
+    repo.commit({
+      datum: "2025-02-01",
+      current: [erika],
+      membership: { HSAG: [seat("X000001", "majority", 2)] },
+    });
+    const entry = await weekly(root, repo.url, "2025-02-04T06:00:00Z");
+
+    expect(entry.profile).toEqual({ quellstaende: 1 });
+    const changes = profileFile(root, "X000001").mitgliedschaften["119:HSAG"] ?? [];
+    expect(
+      changes.map((c) => [c.quellstand.startsWith("congress-legislators:"), c.datum, c.wert?.rank]),
+    ).toEqual([
+      [false, "2025-01-03", 1],
+      [true, "2025-02-01", 2],
+    ]);
+    expect(changes[0]?.quellstand).toBe(commit);
+    const directory = JSON.parse(readFileSync(directoryFile, "utf8")) as CommitteeDirectory;
+    expect(directory["119:HSAG"]?.map((c) => c.quellstand)).toEqual([commit]);
+    expect(entry.meldungen.map((m) => m.schluessel)).not.toContainEqual(
+      expect.stringMatching(/^kongress-quelle-gewechselt/),
+    );
   });
 });
 

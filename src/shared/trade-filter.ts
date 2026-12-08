@@ -2,8 +2,17 @@
 // in gespeicherten Filtern; der Server wendet ihn auf den Bestand an und liefert eine Seite.
 import { z } from "zod";
 import type { Trade } from "./api.ts";
-import { isoDate } from "./fmp.ts";
+import { isoDate } from "./dates.ts";
 import type { ReturnSpan } from "./prices.ts";
+import {
+  amountFromPtr,
+  amountKey,
+  amountOfKey,
+  EXACT_AMOUNT,
+  TRADE_TYPES,
+  type TradeType,
+  tradeTypeFromPtr,
+} from "./trade-values.ts";
 
 /**
  * Ein Trade der Tabelle mit den Angaben aus dem Profil, dem Gelesen-Status seiner PTR-Meldung und
@@ -11,7 +20,7 @@ import type { ReturnSpan } from "./prices.ts";
  */
 export interface TradeRow {
   trade: Trade;
-  /** Name aus dem Profil, ohne Profil aus den FMP-Feldern. */
+  /** Name aus dem Profil, ohne Profil der Name laut Trade-Quelle. */
   person: string;
   /** Partei aus dem Profil; ohne Profil {@link NOT_ASSIGNED}. */
   party: string;
@@ -30,7 +39,7 @@ export interface TradeRow {
 
 /** Facettenwert der Trades ohne zugeordnetes Profil. */
 export const NOT_ASSIGNED = "nicht zugeordnet";
-/** Facettenwert, wenn FMP ein Feld leer lässt. */
+/** Facettenwert, wenn die Quelle ein Feld leer lässt oder es nicht lesbar ist. */
 export const NO_VALUE = "ohne Angabe";
 
 /**
@@ -40,8 +49,8 @@ export const NO_VALUE = "ohne Angabe";
 const FACETS = {
   kammer: (row: TradeRow) => [row.trade.chamber],
   partei: (row: TradeRow) => [row.party],
-  typ: (row: TradeRow) => [row.trade.type || NO_VALUE],
-  betrag: (row: TradeRow) => [row.trade.amount || NO_VALUE],
+  typ: (row: TradeRow) => [row.trade.type],
+  betrag: (row: TradeRow) => [amountKey(row.trade.amount) ?? NO_VALUE],
   sektor: (row: TradeRow) => [row.sector || NO_VALUE],
   ausschuss: (row: TradeRow) => row.committees,
 } satisfies Record<string, (row: TradeRow) => readonly string[]>;
@@ -89,16 +98,33 @@ export interface SavedFilter {
 /**
  * Liest einen Filterzustand nachsichtig (etwa aus einer von Hand geänderten URL): Ungültige Angaben
  * fallen weg, der Rest bleibt. Das Ergebnis hat immer dieselbe Reihenfolge der Schlüssel und sortierte
- * Listen, damit gleicher Zustand dieselbe URL ergibt.
+ * Listen, damit gleicher Zustand dieselbe URL ergibt. Werte aus der Zeit vor den einheitlichen Werten
+ * (FMP-Schreibweise in Lesezeichen und gespeicherten Filtern) werden übersetzt.
  */
 export function parseTradeFilter(search: Record<string, unknown>): TradeFilter {
   const filter: Record<string, unknown> = {};
   for (const [key, schema] of Object.entries(tradeFilterSchema.shape)) {
     const value = schema.safeParse(search[key]);
     if (value.success && value.data !== undefined)
-      filter[key] = Array.isArray(value.data) ? value.data.toSorted() : value.data; // Klickfolge egal
+      filter[key] = Array.isArray(value.data) ? normalized(key, value.data) : value.data;
   }
   return filter as TradeFilter;
+}
+
+/** Übersetzt alte Werte von Typ und Betrag, ohne Doppelte, sortiert (Klickfolge egal). */
+function normalized(key: string, values: readonly string[]): string[] {
+  const translate = key === "typ" ? tradeTypeValue : key === "betrag" ? amountValue : (v: string) => v;
+  return [...new Set(values.map(translate))].toSorted();
+}
+
+/** Typ: einheitlicher Wert oder alte Schreibweise der PTR-Formulare („Purchase“; leer war „ohne Angabe“). */
+const tradeTypeValue = (value: string): TradeType =>
+  TRADE_TYPES.includes(value as TradeType) ? (value as TradeType) : tradeTypeFromPtr(value);
+
+/** Betrag: Spanne `von-bis`, exakt, ohne Angabe oder alte Schreibweise („$1,001 - $15,000“). */
+function amountValue(value: string): string {
+  if (value === EXACT_AMOUNT || value === NO_VALUE || amountOfKey(value)) return value;
+  return amountKey(amountFromPtr(value)) ?? NO_VALUE;
 }
 
 /** Filterzustand mit Seite, wie er in der URL der Trade-Tabelle steht; die erste Seite fehlt. */
@@ -153,15 +179,23 @@ function matches(row: TradeRow, filter: TradeFilter, skip?: FacetKey | "status")
 export const filterTrades = (rows: TradeRow[], filter: TradeFilter) =>
   rows.filter((row) => matches(row, filter));
 
-const lowerBound = (amount: string) =>
-  Number(/\$([\d,]+)/.exec(amount)?.[1]?.replaceAll(",", "") ?? Infinity);
+/** Spannen aufsteigend nach „von“ und „bis“ (offen zuletzt), dann exakter Betrag, „ohne Angabe“ zuletzt. */
+function compareAmounts(a: string, b: string): number {
+  const rank = (value: string) => {
+    const amount = amountOfKey(value);
+    if (amount) return [0, amount.von, amount.bis ?? Number.MAX_VALUE];
+    return [value === EXACT_AMOUNT ? 1 : 2, 0, 0];
+  };
+  const [x, y] = [rank(a), rank(b)];
+  return x.map((v, i) => v - (y[i] ?? 0)).find((d) => d !== 0) ?? 0;
+}
 const lastThen = (last: string) => (a: string, b: string) =>
   Number(a === last) - Number(b === last) || a.localeCompare(b, "en");
 const FACET_ORDER: Record<FacetKey, (a: string, b: string) => number> = {
   kammer: (a, b) => a.localeCompare(b),
   partei: lastThen(NOT_ASSIGNED),
-  typ: lastThen(NO_VALUE),
-  betrag: (a, b) => lowerBound(a) - lowerBound(b) || a.localeCompare(b, "en"),
+  typ: (a, b) => TRADE_TYPES.indexOf(a as TradeType) - TRADE_TYPES.indexOf(b as TradeType),
+  betrag: compareAmounts,
   sektor: lastThen(NO_VALUE),
   // Nach Code: Unterausschüsse stehen direkt unter ihrem Ausschuss.
   ausschuss: (a, b) => a.localeCompare(b, "en"),
@@ -198,7 +232,7 @@ export function facetCounts(rows: TradeRow[], filter: TradeFilter): FacetCounts 
 /** Schlüssel der Gruppen eines Trades; nach Ausschuss steht er in jedem seiner Ausschüsse. */
 const GROUP_KEYS: Record<Grouping, (row: TradeRow) => readonly string[]> = {
   person: (row) => [row.trade.bioguide ?? `${NOT_ASSIGNED}:${row.person}`],
-  wertpapier: (row) => [row.trade.symbol || row.trade.assetDescription || NO_VALUE],
+  wertpapier: (row) => [row.trade.symbol || row.trade.description || NO_VALUE],
   sektor: FACETS.sektor,
   ausschuss: (row) => (row.committees.length > 0 ? row.committees : [NO_VALUE]),
   meldung: (row) => [row.trade.ptrId],

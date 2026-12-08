@@ -3,7 +3,7 @@
 // Zustand des „Hosts“ in Dateien. Ob die Units, Compose und Tailscale auf einem echten Host so laufen,
 // prüft die Inbetriebnahme (#37).
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "vitest";
@@ -118,6 +118,26 @@ describe("Installationsskript", () => {
     expect(result.out + result.err).not.toContain("erfunden");
   });
 
+  test("verlangt den FMP-Key nur, wenn ein Teil FMP nutzt", () => {
+    mkdirSync(config, { recursive: true, mode: 0o700 });
+    writeFileSync(join(config, "deploy-key"), "erfunden\n", { mode: 0o600 });
+    expect(install().err).toContain("fmp-key fehlt oder ist leer");
+    const others = {
+      CT_QUELLE_TRADES: "erfunden",
+      CT_QUELLE_KURSE: "erfunden",
+      CT_QUELLE_SEKTOR: "erfunden",
+    };
+    rmSync(join(config, "einstellungen"));
+    const result = run("installieren.sh", [], {
+      CT_ROOT: root,
+      CT_DATA_REPO_REMOTE: "git@github.com:beispiel/daten.git",
+      ...others,
+    });
+    expect(result.err).not.toContain("fmp-key");
+    expect(result.code).toBe(0);
+    expect(readFileSync(join(config, "einstellungen"), "utf8")).toContain("CT_QUELLE_TRADES=erfunden");
+  });
+
   test("lehnt einen GitHub-Host-Schlüssel mit fremdem Fingerabdruck ab", () => {
     writeSecrets();
     const result = run("installieren.sh", [], {
@@ -226,6 +246,19 @@ describe("Joblauf auf dem Host", () => {
     expect(readJobStatus(join(root, "job-status", "laeufe.jsonl"))).toEqual([
       expect.objectContaining({ typ: "container", image: { tag: "aaa111", sha: "aaa111" }, exitCode: 0 }),
     ]);
+  });
+
+  test("reicht die Quelle je Teil an den Container durch; ohne FMP-Key bekommt er keinen", () => {
+    const settings = join(config, "einstellungen");
+    writeFileSync(settings, `${readFileSync(settings, "utf8")}CT_QUELLE_KONGRESS=erfunden\n`);
+    rmSync(join(config, "fmp-key"));
+    expect(joblauf({ STUB_LABELS: "aaa111 aaa111" }).code).toBe(0);
+    const run = calls().find((c) => c.startsWith("docker run")) ?? "";
+    expect(run).toContain(
+      "--env CT_QUELLE_TRADES --env CT_QUELLE_KURSE --env CT_QUELLE_SEKTOR --env CT_QUELLE_KONGRESS",
+    );
+    expect(run).not.toContain("fmp-key");
+    expect(run).not.toContain("CT_FMP_KEY_FILE");
   });
 
   test("scheitert ein Job mit neuem Image, bleibt das Dashboard und eine Meldung nennt Tag und SHA", async () => {

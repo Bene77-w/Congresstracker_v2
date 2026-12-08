@@ -4,14 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { dataLayout } from "../shared/paths.ts";
-import { tradeId } from "../shared/trade-id.ts";
+import { type JobRunEntry, readJobStatus, SOURCES_BEFORE_SELECTION } from "../storage/job-status.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
-import { readRawRecords } from "./fmp/raw-data.ts";
-import { readProtocols } from "./fmp/runs.ts";
-import { fmpUrl } from "./fmp/transport.ts";
-import { runDailyJob, runScheduledJobs, runWeeklyJob } from "./jobs.ts";
-import { createSourceRepo } from "./profiles/source.ts";
+import { congressLegislatorsPort } from "./adapters/congress-legislators/snapshots.ts";
+import { createSourceRepo } from "./adapters/congress-legislators/source.ts";
+import { readRawRecords } from "./adapters/fmp/raw-data.ts";
+import { readProtocols } from "./adapters/fmp/runs.ts";
+import { tradeId } from "./adapters/fmp/trade-id.ts";
+import { fmpUrl } from "./adapters/fmp/transport.ts";
+import { createSourceRegistry } from "./adapters/index.ts";
+import * as jobs from "./jobs.ts";
 import { updateProfiles } from "./profiles/update-profiles.ts";
 import {
   createFakeFmp,
@@ -19,12 +22,19 @@ import {
   createTestClock,
   type FakeDeliveries,
   type FakePage,
+  type FmpTestContext,
   fakeLegislator,
   fakePriceRows,
   fakeProfileRow,
   fakeSecProfileRow,
   fakeTrade,
+  withSources,
 } from "./testing.ts";
+
+// Die Jobs mit den Quellen des Betriebs (FMP, congress-legislators) über erfundene Lieferungen.
+const runDailyJob = (context: FmpTestContext) => jobs.runDailyJob(withSources(context));
+const runWeeklyJob = (context: FmpTestContext) => jobs.runWeeklyJob(withSources(context));
+const runScheduledJobs = (context: FmpTestContext) => jobs.runScheduledJobs(withSources(context));
 
 /** Profile zu den IDs der erfundenen Trades (`X000001`, `Y000002`). */
 const { url: legislators } = createLegislatorsRepo([
@@ -46,10 +56,12 @@ const { url: legislators } = createLegislatorsRepo([
 function newRoot() {
   const root = mkdtempSync(join(tmpdir(), "ct-job-"));
   const layout = dataLayout(root);
-  updateProfiles(createSourceRepo(layout.legislators, legislators), layout.profiles, {
-    now: new Date("2026-12-01T00:00:00Z"),
-    laufId: "vorbereitung",
-  });
+  updateProfiles(
+    congressLegislatorsPort(createSourceRepo(layout.legislators, legislators)),
+    { name: "congress-legislators", label: "congress-legislators" },
+    layout.profiles,
+    { now: new Date("2026-12-01T00:00:00Z"), laufId: "vorbereitung" },
+  );
   return root;
 }
 
@@ -66,7 +78,7 @@ const OLD = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org
 const OLD_SENATE = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/senate/alt/" });
 
 describe("Tagesjob", () => {
-  test("übernimmt jede Trade-Zeile mit allen Feldern unverändert in die Lesekopie", async () => {
+  test("übersetzt jede Trade-Zeile in den neutralen Trade mit Originaltexten", async () => {
     const root = newRoot();
     const trade = fakeTrade({ comment: "Teilverkauf", capitalGainsOver200USD: "True", symbol: "" });
     await runDailyJob({
@@ -79,11 +91,25 @@ describe("Tagesjob", () => {
     const filing = filingsIn(root).find((f) => f.link === trade.link);
     expect(filing?.chamber).toBe("house");
     expect(filing?.trades[0]).toEqual({
-      ...trade,
-      chamber: "house",
-      bioguide: "X000001",
-      ptrId: filing?.ptrId,
       tradeId: expect.any(String),
+      ptrId: filing?.ptrId,
+      chamber: "house",
+      link: trade.link,
+      bioguide: "X000001",
+      politicianId: "X000001",
+      district: "XX01",
+      name: "Erika Muster",
+      disclosureDate: "2026-11-20",
+      transactionDate: "2026-11-02",
+      symbol: null,
+      description: "Acme Corp",
+      assetType: "aktie",
+      type: "kauf",
+      amount: { von: 1001, bis: 15000 },
+      owner: null,
+      comment: "Teilverkauf",
+      capitalGainsOver200: true,
+      original: { type: "Purchase", amount: "$1,001 - $15,000", assetType: "Stock", owner: null },
     });
     expect(filingsIn(root).map((f) => f.link)).not.toContain(OLD.link); // vor 2025 gemeldet
   });
@@ -241,9 +267,9 @@ describe("Tagesjob", () => {
       clock,
     });
 
-    const [run] = readdirSync(join(dataLayout(root).fmpRaw, "2026"));
+    const [run] = readdirSync(join(dataLayout(root).raw("fmp"), "2026"));
     const records = readRawRecords(
-      join(dataLayout(root).fmpRaw, "2026", String(run), "house-latest.jsonl.gz"),
+      join(dataLayout(root).raw("fmp"), "2026", String(run), "house-latest.jsonl.gz"),
     );
     const [limited, retried] = records;
     expect(limited).toMatchObject({ status: 429, body: "Limit Reach", seite: 0 });
@@ -360,7 +386,7 @@ describe("Prüfung der Lieferungen", () => {
   describe("Sortierung nach Meldedatum", () => {
     /** Protokoll des letzten Abrufs eines Endpunkts. */
     const lastProtocol = (root: string, endpunkt: string) =>
-      readProtocols(dataLayout(root).fmpRaw)
+      readProtocols(dataLayout(root).raw("fmp"))
         .filter((p) => p.protocol.endpunkt === endpunkt)
         .at(-1);
     const pagesFetched = (calls: readonly string[], endpoint: string) =>
@@ -428,7 +454,7 @@ describe("Prüfung der Lieferungen", () => {
           `Lauf ${laufId}, Versuch 1, Seite ${stelle.seite}`,
           "nichts übernommen",
           "keine neuen Trades, bis die Ursache behoben ist",
-          "src/jobs/trades/fetch-trades.ts",
+          "src/jobs/adapters/fmp/fetch-trades.ts",
         ])
           expect(text).toContain(part);
       },
@@ -650,7 +676,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, fixed), clock });
 
     const trades = filingsIn(root).flatMap((f) => f.trades);
-    expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
+    expect(trades.map((t) => [t.symbol, t.original.amount]).sort()).toEqual([
       ["AAA", "$1,001 - $15,000"],
       ["ALT", "$1,001 - $15,000"],
       ["KOR", "$15,001 - $50,000"],
@@ -665,7 +691,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, changed), clock });
 
     const trades = filingsIn(root).flatMap((f) => f.trades);
-    expect(trades.map((t) => [t.symbol, t.amount]).sort()).toEqual([
+    expect(trades.map((t) => [t.symbol, t.original.amount]).sort()).toEqual([
       ["AAA", "$1,001 - $15,000"],
       ["BBB", "$15,001 - $50,000"],
     ]);
@@ -689,6 +715,101 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     expect(await run()).toEqual(["taeglich"]);
     clock.set("2026-12-14T06:00:00Z"); // Montag; der Sonntag fiel aus, der letzte Wochenlauf ist 8 Tage alt
     expect(await run()).toEqual(["taeglich", "woechentlich"]);
+  });
+});
+
+describe("Quelle je Teil", () => {
+  const deliveries: FakeDeliveries = {
+    "house-latest": [[fakeTrade(), OLD]],
+    "senate-latest": [[OLD_SENATE]],
+  };
+
+  test("der Wochenjob ist fällig, wenn Kongress- oder Sektor-Quelle von der des letzten erfolgreichen Wochenlaufs abweicht", () => {
+    // Erfolgreicher Wochenlauf vom Montag, vor der Auswahl der Quellen (zählt als FMP und congress-legislators).
+    const weekly: JobRunEntry = {
+      typ: "joblauf",
+      lauf: "w",
+      art: "woechentlich",
+      beginn: "2026-12-07T06:00:00.000Z",
+      ende: "2026-12-07T06:10:00.000Z",
+      abrufe: { house: { vollstaendig: true, zeitgrenze: "2025-01-01", grund: "zeitgrenze erreicht" } },
+      profile: { quellstaende: 1 },
+      lesekopie: "neu gebaut",
+      meldungen: [],
+    };
+    const tuesday = new Date("2026-12-08T06:00:00Z");
+    const current = { ...SOURCES_BEFORE_SELECTION };
+    expect(jobs.weeklyJobDue([weekly], tuesday, current)).toBe(false);
+    expect(jobs.weeklyJobDue([weekly], tuesday, { ...current, trades: "erfunden", kurse: "erfunden" })).toBe(
+      false,
+    );
+    expect(jobs.weeklyJobDue([weekly], tuesday, { ...current, kongress: "erfunden" })).toBe(true);
+    expect(jobs.weeklyJobDue([weekly], tuesday, { ...current, sektor: "erfunden" })).toBe(true);
+    // Nach dem erfolgreichen Wochenlauf mit der neuen Quelle ist er nicht mehr fällig.
+    const switched = { ...current, kongress: "erfunden" };
+    const after = { ...weekly, lauf: "w2", ende: "2026-12-08T06:10:00.000Z", quellen: switched };
+    expect(jobs.weeklyJobDue([weekly, after], new Date("2026-12-09T06:00:00Z"), switched)).toBe(false);
+  });
+
+  test("ohne Einstellung gelten FMP und congress-legislators, der Job-Status nennt sie je Teil", async () => {
+    const root = newRoot();
+    const entry = await runDailyJob({
+      dataRoot: root,
+      legislators,
+      transport: createFakeFmp(deliveries),
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+    });
+    expect(entry.quellen).toEqual({
+      trades: "fmp",
+      kurse: "fmp",
+      sektor: "fmp",
+      kongress: "congress-legislators",
+    });
+    expect(readJobStatus(dataLayout(root).jobStatus).at(-1)).toMatchObject({ quellen: entry.quellen });
+    expect(tradeIdsIn(root)).toHaveLength(1);
+  });
+
+  test("eine unbekannte Quelle oder eine, die den Teil nicht bedient, bricht vor dem ersten Abruf ab", async () => {
+    const root = newRoot();
+    const fmp = createFakeFmp(deliveries);
+    const entries = await jobs.runScheduledJobs({
+      ...withSources({
+        dataRoot: root,
+        legislators,
+        transport: fmp,
+        clock: createTestClock("2026-12-06T06:00:00Z"), // Sonntag: der Wochenjob wäre fällig
+      }),
+      auswahl: { trades: "quiver", kongress: "fmp", kurse: "" },
+    });
+
+    expect(fmp.calls).toEqual([]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ lesekopie: "fehlgeschlagen", abgebrochen: "vor dem ersten Abruf" });
+    expect(entries[0]?.meldungen.map((m) => [m.schluessel.replace(/:[^:]+:/, ":<lauf>:"), m.titel])).toEqual([
+      ["quelle-ungueltig:<lauf>:trades", "Ungültige Quelle für Trades: „quiver“"],
+      ["quelle-ungueltig:<lauf>:kongress", "Ungültige Quelle für Kongress: „fmp“"],
+    ]);
+    expect(entries[0]?.meldungen[1]?.text).toContain("bedient den Teil Kongress nicht");
+    expect(createReadCopySource(dataLayout(root).readCopy).current().state).toBe("missing");
+    expect(readJobStatus(dataLayout(root).jobStatus)).toEqual(entries);
+  });
+
+  test("fehlt der Zugang einer gewählten Quelle, bricht der Job mit Meldung ab, ohne etwas abzurufen", async () => {
+    const root = newRoot();
+    const entry = await jobs.runDailyJob({
+      dataRoot: root,
+      clock: createTestClock("2026-12-04T06:00:00Z"),
+      quellen: createSourceRegistry({
+        fmp: () => {
+          throw new Error("CT_FMP_KEY_FILE fehlt");
+        },
+        legislators,
+      }),
+    });
+    expect(entry).toMatchObject({ lesekopie: "fehlgeschlagen", abgebrochen: "vor dem ersten Abruf" });
+    expect(entry.meldungen[0]?.text).toContain(
+      "Zugang zu FMP fehlt (FMP-Key (CT_FMP_KEY_FILE)): CT_FMP_KEY_FILE fehlt",
+    );
   });
 });
 

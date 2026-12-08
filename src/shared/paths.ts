@@ -7,13 +7,13 @@ export function dataLayout(root: string) {
   return {
     /** Klon des privaten Daten-Repos. */
     dataRepo: repo,
-    /** Rohdaten von FMP, je Abruflauf ein Verzeichnis. */
-    fmpRaw: `${repo}/rohdaten/fmp`,
+    /** Rohdaten einer Quelle (Glossar), Format und Aufbau bestimmt ihr Adapter. */
+    raw: (source: string) => `${repo}/rohdaten/${source}`,
     /** Standard-Sicherungsziel der Nutzerdaten (Einstellung `CT_USER_DATA_BACKUP`). */
     userDataBackup: `${repo}/nutzerdaten/nutzerdaten.sqlite`,
     /** Profil-JSON je BioGuide-ID und Liste der verarbeiteten Quellstände. */
     profiles: `${repo}/profile`,
-    /** Lokale Git-Kopie von congress-legislators. */
+    /** Lokale Git-Kopie von congress-legislators, die Rohdaten dieser Quelle. */
     legislators: `${root}/congress-legislators`,
     /** Lesekopien und Verweis auf die aktive. */
     readCopy: `${root}/lesekopie`,

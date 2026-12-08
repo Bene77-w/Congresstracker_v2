@@ -14,6 +14,7 @@ import type {
   SetReadRequest,
   TradeDetail,
 } from "../../shared/api.ts";
+import type { Part } from "../../shared/sources.ts";
 import {
   type SavedFilter,
   type TradeListPage,
@@ -55,6 +56,10 @@ export const useOperationsStatus = () =>
     queryFn: () => request<OperationsStatus>("/api/status"),
     refetchInterval: 60_000,
   });
+
+/** Anzeigename der Quelle eines Teils laut angezeigter Lesekopie, solange unbekannt „die Quelle“. */
+export const useSourceLabel = (part: Part) =>
+  useOperationsStatus().data?.sources?.[part].label ?? "die Quelle";
 
 /** Alle PTR-Meldungen als Übersicht (Kopf und Vorschau); neu geladen wird höchstens minütlich. */
 export const usePtrFilings = () =>

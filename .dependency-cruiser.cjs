@@ -3,7 +3,10 @@
  * - shared hängt von nichts ab und läuft auch im Browser (keine Node-Module),
  * - web nutzt nur shared,
  * - server und jobs nutzen shared und storage, aber nicht einander,
- * - storage kapselt die gemeinsamen Speicher (SQLite, Job-Status) und ist die einzige Stelle mit `node:sqlite`.
+ * - storage kapselt die gemeinsamen Speicher (SQLite, Job-Status) und ist die einzige Stelle mit `node:sqlite`,
+ * - in jobs kennt der Kern keine Adapter (nur `main.ts` setzt das Quellen-Verzeichnis zusammen), Adapter nutzen
+ *   nur shared, die Schnittstellen (`sources.ts`) und die Hilfen `entry-check.ts` und `clock.ts`, keine
+ *   anderen Adapter (#49).
  */
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
@@ -52,6 +55,31 @@ module.exports = {
       to: { path: "^src/(web|server|jobs)/" },
     },
     {
+      name: "kern-nicht-von-adaptern",
+      comment: "Der Kern arbeitet nur über die Schnittstellen in jobs/sources.ts; main.ts wählt die Adapter.",
+      severity: "error",
+      from: { path: "^src/jobs/", pathNot: "^src/jobs/(adapters/|main\\.ts$|testing\\.ts$)|\\.test\\.ts$" },
+      to: { path: "^src/jobs/adapters/" },
+    },
+    {
+      name: "adapter-nur-shared-und-schnittstellen",
+      comment:
+        "Ein Adapter ruft ab und übersetzt; aus jobs nutzt er nur die Schnittstellen und die Hilfen für Eintrittsprüfung und Uhr.",
+      severity: "error",
+      from: { path: "^src/jobs/adapters/([^/]+)/", pathNot: "\\.test\\.ts$" },
+      to: {
+        path: "^src/(jobs|storage|server|web)/",
+        pathNot: "^src/jobs/(adapters/$1/|sources\\.ts$|entry-check\\.ts$|clock\\.ts$)",
+      },
+    },
+    {
+      name: "adapter-nicht-von-anderen-adaptern",
+      comment: "Jeder Adapter steht für sich; gemeinsame Hilfen gehören in den Kern oder nach shared.",
+      severity: "error",
+      from: { path: "^src/jobs/adapters/([^/]+)/" },
+      to: { path: "^src/jobs/adapters/", pathNot: "^src/jobs/adapters/$1/" },
+    },
+    {
       name: "sqlite-nur-in-storage",
       comment: "Kein Modul außer src/storage spricht SQLite direkt an.",
       severity: "error",
@@ -60,10 +88,11 @@ module.exports = {
     },
     {
       name: "test-adapter-nur-in-tests",
-      comment: "Erfundene Lieferungen und Test-Uhr gehören nicht in den Produktionscode.",
+      comment:
+        "Erfundene Lieferungen, Testdaten, Test-Uhr und der erfundene Adapter gehören nicht in den Produktionscode.",
       severity: "error",
       from: { path: "^src/", pathNot: "\\.test\\.tsx?$" },
-      to: { path: "^src/jobs/testing\\.ts$" },
+      to: { path: "^src/(jobs|shared)/testing\\.ts$|^src/jobs/adapters/erfunden/" },
     },
     {
       name: "keine-zyklen",

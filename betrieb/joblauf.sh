@@ -24,13 +24,16 @@ read -r tag sha <<<"$labels"
 data=(daten-repo congress-legislators lesekopie job-status nutzerdaten)
 mounts=()
 for dir in "${data[@]}"; do mounts+=(--volume "$CT_ROOT/$dir:/data/$dir"); done
+# Den FMP-Key braucht der Job nur, wenn ein Teil FMP nutzt; ohne Datei bekommt er keinen.
+if [ -s "$config_dir/fmp-key" ]; then
+  mounts+=(--volume "$config_dir/fmp-key:/run/secrets/fmp-key:ro" --env CT_FMP_KEY_FILE=/run/secrets/fmp-key)
+fi
 docker run --rm --name congresstracker-joblauf \
   "${mounts[@]}" \
-  --volume "$config_dir/fmp-key:/run/secrets/fmp-key:ro" \
   --volume "$config_dir/deploy-key:/run/secrets/deploy-key:ro" \
   --volume "$config_dir/known_hosts:/etc/ssh/ssh_known_hosts:ro" \
-  --env CT_USER_ID --env CT_DATA_REPO_REMOTE \
-  --env CT_FMP_KEY_FILE=/run/secrets/fmp-key --env CT_DEPLOY_KEY_FILE=/run/secrets/deploy-key \
+  --env CT_USER_ID --env CT_DATA_REPO_REMOTE --env CT_DEPLOY_KEY_FILE=/run/secrets/deploy-key \
+  --env CT_QUELLE_TRADES --env CT_QUELLE_KURSE --env CT_QUELLE_SEKTOR --env CT_QUELLE_KONGRESS \
   "$ref" node src/jobs/main.ts
 code=$?
 

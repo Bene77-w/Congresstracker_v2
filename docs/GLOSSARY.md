@@ -26,7 +26,7 @@
 
 **Rohdaten** sind die unveränderten Eingaben einer Quelle, je Quelle getrennt und für den Neubau abspielbar; bei FMP die Antworten mit Abrufzeit und HTTP-Status, auch von fehlgeschlagenen Abrufen, als eine `jsonl.gz` je Abruflauf und Endpunkt unter `rohdaten/fmp/` im privaten Daten-Repo. Sie werden nie geändert; die von FMP müssen bei Ende des FMP-Abos samt Kopien gelöscht werden.
 
-**Lesekopie** ist die SQLite-Datei mit Trades, Wertpapieren, Kursen und Meldungen, die nach jedem Lauf vollständig aus Rohdaten und Profil-JSON neu gebaut wird. Sie ist wegwerfbar und liegt nicht in Git.
+**Lesekopie** ist die SQLite-Datei mit Trades, Wertpapieren, Kursen und Meldungen, die nach jedem Lauf vollständig aus Rohdaten und Profil-JSON der aktiven Quellen neu gebaut wird; sie nennt die Quelle je Teil. Sie ist wegwerfbar und liegt nicht in Git.
 
 **Nutzerdaten** sind, was ein Nutzer selbst setzt: „gelesen“ für PTR-Meldungen und Probleme sowie gespeicherte Filter, je `user_id`. Sie lassen sich nicht neu bauen und liegen deshalb in einer eigenen SQLite-Datei.
 

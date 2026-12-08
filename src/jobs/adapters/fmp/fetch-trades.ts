@@ -1,9 +1,10 @@
-import { isoDate, TRADE_ENDPOINTS } from "../../shared/fmp.ts";
-import type { Chamber } from "../../shared/trade-id.ts";
-import type { JobKind } from "../../storage/job-status.ts";
-import type { Clock } from "../clock.ts";
-import type { FmpClient } from "../fmp/client.ts";
-import { parseRows } from "../fmp/entry-check.ts";
+import { isoDate } from "../../../shared/dates.ts";
+import type { Chamber } from "../../../shared/trade-id.ts";
+import type { Clock } from "../../clock.ts";
+import { parseRows } from "../../entry-check.ts";
+import type { JobKind } from "../../sources.ts";
+import type { FmpClient } from "./client.ts";
+import { TRADE_ENDPOINTS } from "./trade-id.ts";
 
 /** FMP liefert höchstens Seite 100 („Page maxed at 100“). */
 export const MAX_PAGE = 100;
@@ -187,3 +188,29 @@ export async function fetchTrades({
     return { pages, reason, reached, check, sortError };
   }
 }
+
+/** Warum ein Abruf unvollständig blieb, für die Meldung. */
+const INCOMPLETE_REASON: Record<FetchReason, string> = {
+  "zeitgrenze erreicht": "Der Abruf erreichte die Zeitgrenze, wurde aber nicht angenommen.",
+  "ende der daten": "FMP lieferte schon auf Seite 0 keine Trades.",
+  seitengrenze: "FMP liefert höchstens Seite 100; die Zeitgrenze lag dahinter.",
+  "seite fehlgeschlagen": "Eine Seite kam auch nach allen Wiederholungen nicht an.",
+  "unerwartetes format": "Eine Antwort war keine Liste von Trades.",
+  "seite 0 nicht stabil":
+    "Seite 0 änderte sich 6 Stunden lang in jedem Versuch; der nächste Lauf versucht es erneut.",
+  unsortiert: "FMP lieferte die Trades nicht absteigend nach Meldedatum.",
+};
+
+/** Erklärung für die Meldung „Abruf unvollständig“. */
+export const incompleteText = (laufId: string, p: Omit<FetchProtocol, "art">) =>
+  p.sortierfehler
+    ? unsortedText(laufId, p, p.sortierfehler)
+    : `${INCOMPLETE_REASON[p.grund]}\n\nZeitgrenze ${p.zeitgrenze}, ${p.versuche.length} Versuch(e), Lauf ${laufId}. Bis zum nächsten vollständigen Abruf fehlen eventuell Trades.`;
+
+/** Ein unsortierter Abruf sperrt die Kammer, bis jemand die Ursache behebt; die Meldung sagt, wo nachsehen. */
+const unsortedText = (laufId: string, p: Omit<FetchProtocol, "art">, s: SortError) =>
+  `${INCOMPLETE_REASON.unsortiert} Auf Seite ${s.seite}, Zeile ${s.zeile} steht das Meldedatum ${s.meldedatum}, davor auf Seite ${s.vorigeSeite}, Zeile ${s.vorigeZeile} der ${s.vorigesMeldedatum} (Seiten und Zeilen ab 0 gezählt, Zeilen ohne gültiges Meldedatum übersprungen).
+
+Aus diesem Abruf wurde nichts übernommen, auch nicht die Seiten davor, und nichts gilt als „nicht mehr geliefert“; bestehende Trades bleiben. Sortiert FMP nicht mehr nach Meldedatum, kommen aus dieser Kammer keine neuen Trades, bis die Ursache behoben ist. Hat FMP nur zwischen zwei Seitenabrufen Zeilen nach Seite 0 eingeschoben, wiederholen sich Zeilen am Seitenanfang; dann ist der nächste Lauf wieder vollständig.
+
+Rohdaten: Lauf ${laufId}, Versuch ${p.versuche.at(-1)?.nummer}, Seite ${s.seite} in ${p.endpunkt}.jsonl.gz. Der Abruf hört an der Zeitgrenze (${p.zeitgrenze}) auf und setzt dafür voraus, dass FMP absteigend nach Meldedatum liefert. Hat FMP die Sortierung geändert, muss die Abbruchregel in src/jobs/adapters/fmp/fetch-trades.ts angepasst werden.`;
