@@ -14,7 +14,7 @@ import {
   seatEquals,
 } from "../../shared/committees.ts";
 import { addDays, laterDay } from "../../shared/dates.ts";
-import type { ProfileFile, ProfileValue } from "../../shared/legislators.ts";
+import type { ProfileFile } from "../../shared/legislators.ts";
 import { SOURCES_BEFORE_SELECTION } from "../../storage/job-status.ts";
 import type { CongressArea, CongressPort, CongressSnapshot } from "../sources.ts";
 
@@ -324,9 +324,10 @@ function replayStates(
         const value = werte.get(id);
         const changes = directory[code] ?? [];
         if (!value) {
-          // Ein fehlerhafter Eintrag (auch eines Oberausschusses) behält seinen Stand.
-          if ([...geschuetzt].some((g) => id.startsWith(g)) || !changes.at(-1)?.wert) {
-            if (changes.length === 0) report(missingCommitteeProblem(code, state));
+          // Ein fehlerhafter Eintrag (auch eines Oberausschusses) behält seinen Stand; die Quelle meldet ihn.
+          const broken = [...geschuetzt].some((g) => id.startsWith(g));
+          if (broken || !changes.at(-1)?.wert) {
+            if (!broken && changes.length === 0) report(missingCommitteeProblem(code, state));
             continue;
           }
         }
@@ -345,8 +346,8 @@ function replayStates(
     if (port.aufbauphase && !takenOver.has(congress) && firstDay < deadline) {
       // Aufbauphase (Glossar): Ausschüsse und Sitze erst mit dem Übernahme-Stand, dann ab Kongressbeginn.
       if (!references.has(congress)) references.set(congress, port.aufbauphase.sitzeVor(congress));
-      const check = takeoverCheck(sourceSeats, state.personen, congress, references.get(congress) ?? null);
-      if (!check.uebernahme(state.datum)) {
+      const check = takeoverCheck(sourceSeats, state, congress, references.get(congress) ?? null);
+      if (!check.uebernahme) {
         processed.push({ ...entry, aufbauphase: check.stand });
         switchState = { ...state, tag: day };
         continue;
@@ -409,9 +410,9 @@ function replayStates(
 }
 
 /** Anteil der Sitze des Vorkongresses, ab dem ein Stand als vollständig gilt (Glossar: Übernahme-Stand). */
-export const TAKEOVER_SHARE = 0.9;
+const TAKEOVER_SHARE = 0.9;
 /** Ab so vielen Tagen nach Kongressbeginn genügt ein Stand mit neuen Abgeordneten. */
-export const TAKEOVER_DEADLINE_DAYS = 240;
+const TAKEOVER_DEADLINE_DAYS = 240;
 
 /** Code ohne Kongress (`thomas_id`), wie die Quelle ihn liefert. */
 const thomasIdOf = (code: string) => code.slice(code.indexOf(":") + 1);
@@ -423,10 +424,10 @@ const thomasIdOf = (code: string) => code.slice(code.indexOf(":") + 1);
  */
 function takeoverCheck(
   lists: ReadonlyMap<string, CongressArea<Seat>> | null,
-  personen: ReadonlyMap<string, ProfileValue>,
+  { personen, datum }: CongressSnapshot,
   kongress: number,
   bezug: number | null,
-) {
+): { stand: PendingTakeover; uebernahme: boolean } {
   const ids = [...(lists?.values() ?? [])].flatMap((list) => [...list.werte.keys()]);
   const start = congressStart(kongress);
   const previous = congressStart(kongress - 1);
@@ -436,11 +437,8 @@ function takeoverCheck(
   });
   const stand: PendingTakeover = { kongress, sitze: ids.length, bezug, neueAbgeordnete };
   const complete = bezug === null || ids.length >= TAKEOVER_SHARE * bezug;
-  return {
-    stand,
-    uebernahme: (datum: string) =>
-      neueAbgeordnete && (complete || datum >= addDays(start, TAKEOVER_DEADLINE_DAYS)),
-  };
+  const late = datum >= addDays(start, TAKEOVER_DEADLINE_DAYS);
+  return { stand, uebernahme: neueAbgeordnete && (complete || late) };
 }
 
 /** Tag eines Eintritts im Übernahme-Stand: Kongressbeginn oder der spätere Amtsantritt bis `datum`. */
@@ -462,9 +460,13 @@ const longDay = (day: string) =>
 
 /**
  * Mitteilung, solange der jüngste Quellstand in der Aufbauphase liegt (Glossar), mit den Zahlen
- * dieses Stands; mit der Übernahme entfällt sie.
+ * dieses Stands; mit der Übernahme entfällt sie. `heute` ist der Tag des Neubaus.
  */
-export function pendingTakeoverProblem(profilesDir: string, sourceLabel: string): Problem | null {
+export function pendingTakeoverProblem(
+  profilesDir: string,
+  sourceLabel: string,
+  heute: string,
+): Problem | null {
   const last = readProcessedStates(profilesDir).at(-1);
   const pending = last?.aufbauphase;
   if (!last || !pending) return null;
@@ -477,9 +479,9 @@ export function pendingTakeoverProblem(profilesDir: string, sourceLabel: string)
     ...(neueAbgeordnete ? [] : ["noch ohne neue Abgeordnete"]),
   ].join(", ");
   const until =
-    last.zeitpunkt.slice(0, 10) < deadline
+    heute < deadline
       ? `spätestens am ${longDay(deadline)} wird der dann vorliegende Stand übernommen`
-      : `seit dem ${longDay(deadline)} genügt der erste Stand mit neuen Abgeordneten`;
+      : `seit dem ${longDay(deadline)} genügt der nächste Stand mit neuen Abgeordneten`;
   return {
     schluessel: `profil-kongresswechsel-offen:${kongress}`,
     zeitpunkt: last.zeitpunkt,

@@ -244,7 +244,11 @@ async function runTradesJob(
     const { problems: priceProblems, ...priceData } = prices.result();
     const corrected = correctedMemberships(layout.profiles, profiles, clock.now().toISOString());
     const { problems: classificationProblems, history } = classifications.result();
-    const takeover = pendingTakeoverProblem(layout.profiles, sources.aktiv.kongress.label);
+    const takeover = pendingTakeoverProblem(
+      layout.profiles,
+      sources.aktiv.kongress.label,
+      clock.now().toISOString().slice(0, 10),
+    );
     publishReadCopy(layout.readCopy, laufId, {
       builtAt: clock.now().toISOString(),
       sources: sources.aktiv,

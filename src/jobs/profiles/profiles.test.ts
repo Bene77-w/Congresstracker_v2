@@ -600,6 +600,34 @@ describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {
       ]);
     });
 
+    test("Bezug der 90 % ist der letzte nicht leere Stand vor Kongressbeginn", async () => {
+      const root = newRoot();
+      const repo = createLegislatorsRepo([
+        previous,
+        // 2021 und 2023 leerte die Quelle die Datei vor dem 3. Januar.
+        { datum: "2027-01-01", current: people, membership: {} },
+        // Ein Stand vom 3. Januar zählt nicht mehr zum Vorkongress.
+        { datum: "2027-01-03", current: people, membership: { HSAG: [seat("X000001", "majority", 1)] } },
+        ...states.slice(2),
+      ]);
+      await weekly(root, repo.url, "2027-02-20T06:00:00Z");
+      expect(pending(root)).toEqual([
+        expect.objectContaining({ text: expect.stringContaining("(zurzeit 2 von 4 Sitzen)") }),
+      ]);
+    });
+
+    test("ein besetzter Unterausschuss bringt seinen Oberausschuss ins Verzeichnis", async () => {
+      const root = newRoot();
+      const repo = createLegislatorsRepo([
+        { ...previous, membership: { HSAG: [], HSAG15: [seat("X000001", "majority", 1)], JSEC: [] } },
+      ]);
+      await weekly(root, repo.url, "2026-06-07T06:00:00Z");
+      expect(Object.keys(readCommitteeDirectory(dataLayout(root).profiles)).sort()).toEqual([
+        "119:HSAG",
+        "119:HSAG15",
+      ]);
+    });
+
     test("Sitze in einem Ausschuss, den das Verzeichnis der Quelle nicht führt: Meldung", async () => {
       const root = newRoot();
       const repo = createLegislatorsRepo([
@@ -781,7 +809,8 @@ describe("Profil-Replay", () => {
     const stepRemote = join(stepwise, "remote.git");
     git("clone", "--quiet", "--bare", bundle, stepRemote);
     const states = join(dataLayout(stepwise).profiles, "quellstaende.json");
-    for (const [week, step] of [1, 10, 25, 40, commits.length].entries()) {
+    // Commit 1 ist der Stand von 2024 vor dem Bestand; Stand 2 der erste abgespielte.
+    for (const [week, step] of [2, 10, 25, 40, commits.length].entries()) {
       git("-C", stepRemote, "update-ref", "refs/heads/main", String(commits[step - 1]));
       await weekly(stepwise, stepRemote, `2026-12-0${week + 1}T06:00:00Z`);
       // Bis zur Übernahme (Stand 10 liegt im Januar 2025) steht die Mitteilung im Meldungsfach.
