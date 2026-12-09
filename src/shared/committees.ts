@@ -3,9 +3,6 @@
 import { z } from "zod";
 import { laterDay } from "./dates.ts";
 
-/** Erste Tage eines Kongresses, in denen ein erster Eintritt ab Kongressbeginn gilt (Glossar). */
-export const AUFBAUPHASE_DAYS = 100;
-
 /** Gespeicherter Wert einer Mitgliedschaft mit dem Originaltitel der Quelle; ohne Titel kein `title`. */
 export interface Seat {
   side: "majority" | "minority";

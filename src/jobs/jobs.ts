@@ -19,7 +19,12 @@ import { type Clock, isoDay, oneMonthBefore } from "./clock.ts";
 import { createDataRepo, type DataRepoRemote } from "./data-repo.ts";
 import { replayPrices } from "./prices/prices.ts";
 import { correctedMemberships } from "./profiles/corrections.ts";
-import { readCommitteeDirectory, readProfiles, updateProfiles } from "./profiles/update-profiles.ts";
+import {
+  pendingTakeoverProblem,
+  readCommitteeDirectory,
+  readProfiles,
+  updateProfiles,
+} from "./profiles/update-profiles.ts";
 import { replayClassifications } from "./securities/classifications.ts";
 import {
   type OpenedSources,
@@ -239,6 +244,7 @@ async function runTradesJob(
     const { problems: priceProblems, ...priceData } = prices.result();
     const corrected = correctedMemberships(layout.profiles, profiles, clock.now().toISOString());
     const { problems: classificationProblems, history } = classifications.result();
+    const takeover = pendingTakeoverProblem(layout.profiles, sources.aktiv.kongress.label);
     publishReadCopy(layout.readCopy, laufId, {
       builtAt: clock.now().toISOString(),
       sources: sources.aktiv,
@@ -249,7 +255,13 @@ async function runTradesJob(
       }),
       memberships: corrected.memberships,
       trades,
-      problems: [...problems, ...priceProblems, ...corrected.problems, ...classificationProblems],
+      problems: [
+        ...problems,
+        ...priceProblems,
+        ...corrected.problems,
+        ...classificationProblems,
+        ...(takeover ? [takeover] : []),
+      ],
       prices: priceData,
       classifications: history,
     });

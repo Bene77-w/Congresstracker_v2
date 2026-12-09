@@ -86,7 +86,7 @@ const sitzSchema = z.object({
 export type ErfundenerSitz = z.infer<typeof sitzSchema>;
 const SITZ_FIELDS: ReadonlySet<string> = new Set(Object.keys(sitzSchema.shape));
 
-/** Ein Stand der Kongressdaten; Ausschuss-Codes `<Kongress>:<id>`. */
+/** Ein Stand der Kongressdaten; Ausschuss-Codes ohne Kongress (`HSAG`, `HSAG15`). */
 export interface ErfundenerStand {
   id: string;
   zeitpunkt: string;
@@ -399,7 +399,7 @@ export function erfundenSource(server: ErfundenerServer): SourceDefinition {
           },
         },
         kongress: {
-          aufbauphase: false,
+          aufbauphase: null,
           *snapshots({ nach, nurAktuell }, report) {
             server.abrufe.push(nurAktuell ? "kongress aktuell" : `kongress nach ${nach}`);
             if (server.kongressFehler) throw new Error(server.kongressFehler);

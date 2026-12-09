@@ -29,7 +29,7 @@ test("die Ausschuss-Seite zeigt Unterausschüsse, Mitglieder mit Rolle und Zeitr
   ]);
   await expect(page.getByRole("table", { name: "Frühere Mitgliedschaften" }).getByRole("row")).toHaveText([
     /Name/,
-    // Eingetragen am 25. Januar, in der Aufbauphase gilt der Kongressbeginn.
+    // Eingetragen am 25. Januar im Übernahme-Stand: Es gilt der Kongressbeginn.
     /Hanna Frueher.*Committee Ranking Member.*Minderheit.*03\.01\.2025.*10\.07\.2025/,
     /Erika Muster.*Committee Member.*03\.01\.2025.*15\.11\.2026/,
   ]);

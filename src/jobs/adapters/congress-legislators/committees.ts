@@ -102,10 +102,16 @@ function reportBroken(file: string, item: unknown, issues: string, state: Source
 const issuesOf = (error: { issues: { path: PropertyKey[]; message: string }[] }) =>
   error.issues.map((i) => `${i.path.join(".") || "Eintrag"}: ${i.message}`).join("\n");
 
-/** Ausschüsse und Unterausschüsse je Ausschuss-Code im Kongress `congress`; `null` bei geändertem Format. */
+/** Zahl der Sitze in `committee-membership-current.yaml`; 0 bei geändertem Format. */
+export function seatCount(content: string): number {
+  const parsed = parse(content);
+  if (!isRecord(parsed)) return 0;
+  return Object.values(parsed).reduce<number>((n, list) => n + (Array.isArray(list) ? list.length : 0), 0);
+}
+
+/** Ausschüsse und Unterausschüsse je `thomas_id`; `null` bei geändertem Format. */
 export function readCommittees(
   content: string,
-  congress: number,
   state: SourceState,
   report: Report,
 ): ReadResult<CommitteeValue> | null {
@@ -119,24 +125,21 @@ export function readCommittees(
       reportUnknownFields(COMMITTEES_FILE, sub, knownSub, "subcommittees.", state, report);
     const checked = committeeSchema.safeParse(item);
     if (!checked.success) {
-      if (isRecord(item) && typeof item.thomas_id === "string")
-        result.geschuetzt.add(`${congress}:${item.thomas_id}`);
+      if (isRecord(item) && typeof item.thomas_id === "string") result.geschuetzt.add(item.thomas_id);
       reportBroken(COMMITTEES_FILE, item, issuesOf(checked.error), state, report);
       continue;
     }
     const { type: kammer, name, thomas_id, subcommittees = [] } = checked.data;
-    const code = `${congress}:${thomas_id}`;
-    result.werte.set(code, { name, kammer });
+    result.werte.set(thomas_id, { name, kammer });
     for (const sub of subcommittees)
-      result.werte.set(`${code}${sub.thomas_id}`, { name: sub.name, kammer, oberausschuss: code });
+      result.werte.set(`${thomas_id}${sub.thomas_id}`, { name: sub.name, kammer, oberausschuss: thomas_id });
   }
   return result;
 }
 
-/** Sitze je Ausschuss-Code im Kongress `congress`, je BioGuide-ID; `null` bei geändertem Format. */
+/** Sitze je `thomas_id`, je BioGuide-ID; `null` bei geändertem Format. */
 export function readMembership(
   content: string,
-  congress: number,
   state: SourceState,
   report: Report,
 ): Map<string, ReadResult<Seat>> | null {
@@ -150,7 +153,7 @@ export function readMembership(
   const result = new Map<string, ReadResult<Seat>>();
   for (const [thomasId, list] of lists) {
     const seats: ReadResult<Seat> = { werte: new Map(), geschuetzt: new Set() };
-    result.set(`${congress}:${thomasId}`, seats);
+    result.set(thomasId, seats);
     for (const item of (list ?? []) as unknown[]) {
       reportUnknownFields(MEMBERSHIP_FILE, item, KNOWN_COMMITTEE_FIELDS.seat, "", state, report);
       const checked = seatSchema.safeParse(item);

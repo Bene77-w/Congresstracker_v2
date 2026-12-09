@@ -1,13 +1,13 @@
 // Momentaufnahmen von congress-legislators: je Commit auf `main`, der eine gelesene Datei ändert, ein
-// Quellstand mit Personen, Ausschüssen und Sitzen. Ausschüsse und Sitze werden nur gelesen, wenn ihr
-// Blob sich gegenüber dem vorigen Stand ändert; Personen einer unlesbaren Datei behalten ihren zuletzt
-// gelesenen Stand.
+// Quellstand mit Personen, Ausschüssen und Sitzen. Ausschüsse und Sitze liest der erste Stand eines
+// Abrufs ganz, danach nur, wenn ihr Blob sich gegenüber dem vorigen Stand ändert; Personen einer
+// unlesbaren Datei behalten ihren zuletzt gelesenen Stand.
 import type { Problem } from "../../../shared/api.ts";
-import { congressOn } from "../../../shared/committees.ts";
+import { congressStart } from "../../../shared/committees.ts";
 import { CONGRESS_119_START, type ProfileValue } from "../../../shared/legislators.ts";
 import { hash16 } from "../../../shared/trade-id.ts";
 import type { CongressPort, CongressSnapshot } from "../../sources.ts";
-import { formatProblem, readCommittees, readMembership } from "./committees.ts";
+import { formatProblem, readCommittees, readMembership, seatCount } from "./committees.ts";
 import {
   LEGISLATOR_FILES,
   legislatorSchema,
@@ -27,14 +27,22 @@ type Report = (p: Problem) => void;
 
 export function congressLegislatorsPort(repo: SourceRepo): CongressPort {
   return {
-    // Die Quelle trägt Ausschusssitze zu Kongressbeginn mit Wochen Verzögerung nach.
-    aufbauphase: true,
+    // Die Quelle trägt einen neuen Kongress erst nach Wochen bis Monaten vollständig ein (#47).
+    aufbauphase: {
+      sitzeVor(congress) {
+        for (const blob of repo.blobsBefore(MEMBERSHIP_FILE, congressStart(congress))) {
+          const seats = seatCount(repo.read(blob));
+          if (seats > 0) return seats;
+        }
+        return null;
+      },
+    },
 
     *snapshots({ nach, nurAktuell }, report) {
       repo.fetch();
       const latest = nurAktuell ? repo.latestState() : null;
       const states = nurAktuell ? (latest ? [latest] : []) : repo.statesAfter(nach);
-      const lastBlob: Record<string, string | null> = nach && !nurAktuell ? repo.blobsAt(nach) : {};
+      const lastBlob: Record<string, string | null> = {};
       const current = new Map<string, { blob: string | null; values: Map<string, ProfileValue> }>();
       const cache = new Map<string, SourceEntry>();
 
@@ -65,7 +73,6 @@ export function congressLegislatorsPort(repo: SourceRepo): CongressPort {
         for (const file of [...LEGISLATOR_FILES].reverse())
           for (const [id, value] of current.get(file)?.values ?? []) personen.set(id, value);
 
-        const congress = congressOn(state.datum);
         const snapshot: CongressSnapshot = {
           stand: state.commit,
           zeitpunkt: state.zeitpunkt,
@@ -73,10 +80,10 @@ export function congressLegislatorsPort(repo: SourceRepo): CongressPort {
           hash: hash16(JSON.stringify(state.dateien)),
           personen,
           ausschuesse: readChanged(state, COMMITTEES_FILE, "YAML-Liste von Ausschüssen", (content) =>
-            readCommittees(content, congress, state, report),
+            readCommittees(content, state, report),
           ),
           sitze: readChanged(state, MEMBERSHIP_FILE, "Zuordnung von Ausschüssen zu Sitzen", (content) =>
-            readMembership(content, congress, state, report),
+            readMembership(content, state, report),
           ),
         };
         yield snapshot;

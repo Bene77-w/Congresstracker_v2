@@ -277,15 +277,22 @@ describe("Wechsel der Kongress-Quelle", () => {
       id,
       zeitpunkt,
       personen: { X000001: profile().profil.at(-1)?.wert as ProfileFile["profil"][number]["wert"] },
-      ausschuesse: { "119:HSAG": { titel: "House Committee on Agriculture", kammer: "H" } },
-      sitze: { "119:HSAG": [{ wer: "X000001", seite: "M", rang: rank }] },
+      ausschuesse: { HSAG: { titel: "House Committee on Agriculture", kammer: "H" } },
+      sitze: { HSAG: [{ wer: "X000001", seite: "M", rang: rank }] },
     });
     const b1 = stand("b1", "2026-10-20T10:00:00Z", 2);
-    // Bis zum abgebrochenen Lauf führt B noch einen Ausschuss, den der erneute Lauf nicht mehr sieht.
-    const extra = { "119:HSXX": { titel: "Erfundener Ausschuss", kammer: "H" as const } };
+    // Bis zum abgebrochenen Lauf führt B noch einen besetzten Ausschuss, den der erneute Lauf nicht
+    // mehr sieht.
+    const extra = { HSXX: { titel: "Erfundener Ausschuss", kammer: "H" as const } };
+    const extraSeat = { HSXX: [{ wer: "X000001", seite: "M" as const, rang: 1 }] };
     s.server.kongress = [
       stand("b0", "2026-09-01T00:00:00Z", 9),
-      { ...b1, id: "b1x", ausschuesse: { ...b1.ausschuesse, ...extra } },
+      {
+        ...b1,
+        id: "b1x",
+        ausschuesse: { ...b1.ausschuesse, ...extra },
+        sitze: { ...b1.sitze, ...extraSeat },
+      },
     ];
 
     // Ein Wechsel, der nach dem Schreiben der Profile und vor der Liste der Quellstände abbricht.
@@ -383,9 +390,9 @@ describe("Eintrittsprüfung einer anderen Quelle", () => {
       id,
       zeitpunkt,
       personen: {},
-      ausschuesse: { "119:HSAG": { titel: "House Committee on Agriculture", kammer: "H" } },
+      ausschuesse: { HSAG: { titel: "House Committee on Agriculture", kammer: "H" } },
       // Ein zweiter, gültiger Sitz: Sonst wäre die Liste leer, und die bliebe ohnehin unverändert.
-      sitze: { "119:HSAG": [sitz as ErfundenerSitz, { wer: "Y000002", seite: "m", rang: 1 }] },
+      sitze: { HSAG: [sitz as ErfundenerSitz, { wer: "Y000002", seite: "m", rang: 1 }] },
     });
     const both = { trades: ERFUNDEN, kongress: ERFUNDEN };
     const seatsOfErika = () =>

@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Problem } from "../../shared/api.ts";
 import {
-  AUFBAUPHASE_DAYS,
   type Change,
   type CommitteeDirectory,
   type CommitteeValue,
@@ -14,10 +13,10 @@ import {
   type Seat,
   seatEquals,
 } from "../../shared/committees.ts";
-import { laterDay } from "../../shared/dates.ts";
-import type { ProfileFile } from "../../shared/legislators.ts";
+import { addDays, laterDay } from "../../shared/dates.ts";
+import type { ProfileFile, ProfileValue } from "../../shared/legislators.ts";
 import { SOURCES_BEFORE_SELECTION } from "../../storage/job-status.ts";
-import type { CongressPort, CongressSnapshot } from "../sources.ts";
+import type { CongressArea, CongressPort, CongressSnapshot } from "../sources.ts";
 
 /** Ab so vielen Tagen ohne neuen Quellstand entsteht eine Meldung. */
 export const SOURCE_STALE_DAYS = 90;
@@ -31,6 +30,8 @@ export type ProcessedState = {
   zeitpunkt: string;
   /** Hash über die Eingabe: gleicher Hash, gleiche Eingabe. */
   hash: string;
+  /** Gesetzt, wenn der Stand in der Aufbauphase liegt: Ausschüsse und Sitze wurden nicht übernommen. */
+  aufbauphase?: PendingTakeover;
 } & (
   | {
       quelle: string;
@@ -40,6 +41,16 @@ export type ProcessedState = {
     }
   | { commit: string }
 );
+
+/** Stand der Übernahme in der Aufbauphase, für die Mitteilung. */
+export interface PendingTakeover {
+  kongress: number;
+  /** Sitze im Stand. */
+  sitze: number;
+  /** Sitze im letzten nicht leeren Stand vor Kongressbeginn; `null`, wenn der Bestand keinen hat. */
+  bezug: number | null;
+  neueAbgeordnete: boolean;
+}
 
 /** Quelle, Stand und Verweis (`quellstand` der Änderungen) eines verarbeiteten Quellstands. */
 export function stateOf(state: ProcessedState): { quelle: string; stand: string; ref: string } {
@@ -87,7 +98,9 @@ export function profileLayout(profilesDir: string) {
  * Zahl. Je BioGuide-ID mit Amtszeit ab dem 119. Kongress wird eine neue
  * Version des Profilwerts angehängt, wenn er sich ändert. Ändert ein Quellstand die Ausschüsse oder
  * Mitgliedschaften, bekommen Verzeichnis und Profile je Ausschuss-Code eine Änderung (Eintritt,
- * Austritt, neuer Sitzwert). Nichts wird gelöscht. Fehlerhafte Einträge und unbekannte Felder werden
+ * Austritt, neuer Sitzwert); ins Verzeichnis kommt ein Code erst mit Sitzen. In der Aufbauphase
+ * eines Kongresses (Glossar) bleiben Ausschüsse und Sitze liegen, bis der Übernahme-Stand sie ab
+ * Kongressbeginn übernimmt. Nichts wird gelöscht. Fehlerhafte Einträge und unbekannte Felder werden
  * gemeldet, die gültigen übernommen; eine unlesbare Datei behält ihren vorigen Stand. Erst am Ende
  * wird die Liste der Quellstände fortgeschrieben, sodass ein abgebrochener Lauf beim nächsten Mal
  * dieselben Stände erneut und ohne doppelte Änderungen abspielt.
@@ -205,6 +218,18 @@ function replayStates(
         .at(-1)
     : undefined;
 
+  // Inhalt der Quelle im zuletzt gelesenen Stand, Codes ohne Kongress.
+  let sourceCommittees: CongressArea<CommitteeValue> | null = null;
+  let sourceSeats: ReadonlyMap<string, CongressArea<Seat>> | null = null;
+  // Kongresse mit Ausschüssen oder Sitzen sind übernommen; Bezug der Übernahme je Kongress.
+  const takenOver = new Set(
+    [
+      ...Object.keys(directory),
+      ...[...profiles.values()].flatMap((p) => Object.keys(p.mitgliedschaften)),
+    ].map(congressOf),
+  );
+  const references = new Map<number, number | null>();
+
   let count = 0;
   const switchedPersons = new Set<string>();
   let switchedSeats = 0;
@@ -228,63 +253,117 @@ function replayStates(
       if (switched) switchedPersons.add(id);
     }
 
+    // Der erste Stand eines Abrufs liefert alle lesbaren Bereiche; danach nur geänderte.
+    if (state.ausschuesse) sourceCommittees = state.ausschuesse;
+    if (state.sitze) sourceSeats = state.sitze;
     const congress = congressOn(state.datum);
+    const codeOf = (id: string) => `${congress}:${id}`;
     const change = <T>(wert: T | null, datum = day): Change<T> => ({ quellstand: ref, datum, wert });
 
-    const committees = state.ausschuesse;
-    if (committees) {
-      for (const [code, wert] of committees.werte) {
-        const changes = directory[code] ?? [];
-        if (isDeepStrictEqual(changes.at(-1)?.wert, wert)) continue;
-        directory[code] = [...changes, change(wert)];
-        directoryChanged = true;
-      }
-      for (const [code, changes] of Object.entries(directory)) {
-        const kept = [...committees.geschuetzt].some((c) => code.startsWith(c));
-        if (congressOf(code) !== congress || committees.werte.has(code) || kept || !changes.at(-1)?.wert)
+    /** Übernimmt die Sitze der Listen; `dayOf` ist der Tag eines Eintritts. */
+    const applySeats = (
+      lists: ReadonlyMap<string, CongressArea<Seat>>,
+      dayOf: (p: ProfileFile) => string,
+    ) => {
+      for (const [id, list] of lists)
+        for (const seat of list.werte.values())
+          if (roleOf(seat.title) === null) report(unknownTitleProblem(seat.title ?? "", codeOf(id), state));
+      const codes = new Set([
+        ...[...lists.keys()].map(codeOf),
+        ...[...seated.keys()].filter((c) => congressOf(c) === congress),
+      ]);
+      for (const code of codes) {
+        const list = lists.get(thomasIdOf(code)) ?? { werte: new Map<string, Seat>(), geschuetzt: new Set() };
+        const before = seated.get(code) ?? new Map<string, Change<Seat>>();
+        if (list.werte.size === 0 && list.geschuetzt.size === 0 && before.size > 0) {
+          report(emptyListProblem(code, before, state));
           continue;
-        changes.push(change<CommitteeValue>(null));
+        }
+        for (const [id, seat] of list.werte) {
+          const profile = profileOf(id);
+          const changes = profile.mitgliedschaften[code] ?? [];
+          // Titelvarianten derselben Rolle sind kein neuer Sitz; der gespeicherte Titel bleibt.
+          if (seatEquals(changes.at(-1)?.wert ?? null, seat)) continue;
+          const added = change(seat, dayOf(profile));
+          profile.mitgliedschaften[code] = [...changes, added];
+          before.set(id, added);
+          changed.add(id);
+          if (switched) switchedSeats++;
+        }
+        for (const id of [...before.keys()]) {
+          if (list.werte.has(id) || list.geschuetzt.has(id)) continue;
+          profileOf(id).mitgliedschaften[code]?.push(change<Seat>(null));
+          before.delete(id);
+          changed.add(id);
+          if (switched) switchedSeats++;
+        }
+        seated.set(code, before);
+      }
+    };
+
+    /**
+     * Gleicht das Verzeichnis mit der Quelle ab: Ein Code des Kongresses kommt hinein, sobald er oder
+     * einer seiner Unterausschüsse Sitze hat; danach folgt er der Quelle bis „nicht mehr geführt“.
+     */
+    const syncDirectory = (datum: string) => {
+      if (!sourceCommittees) return;
+      const { werte, geschuetzt } = sourceCommittees;
+      const withSeats = [...seated]
+        .filter(([c, s]) => congressOf(c) === congress && s.size > 0)
+        .map(([c]) => c);
+      const codes = new Set([
+        ...Object.keys(directory).filter((c) => congressOf(c) === congress),
+        ...withSeats,
+      ]);
+      for (const code of withSeats) {
+        const parent = werte.get(thomasIdOf(code))?.oberausschuss;
+        if (parent) codes.add(codeOf(parent));
+      }
+      for (const code of [...codes].sort()) {
+        const id = thomasIdOf(code);
+        const value = werte.get(id);
+        const changes = directory[code] ?? [];
+        if (!value) {
+          // Ein fehlerhafter Eintrag (auch eines Oberausschusses) behält seinen Stand.
+          if ([...geschuetzt].some((g) => id.startsWith(g)) || !changes.at(-1)?.wert) {
+            if (changes.length === 0) report(missingCommitteeProblem(code, state));
+            continue;
+          }
+        }
+        const wert: CommitteeValue | null = value
+          ? { ...value, ...(value.oberausschuss && { oberausschuss: codeOf(value.oberausschuss) }) }
+          : null;
+        if (isDeepStrictEqual(changes.at(-1)?.wert ?? null, wert)) continue;
+        directory[code] = [...changes, change(wert, datum)];
         directoryChanged = true;
       }
-    }
+    };
 
-    const membership = state.sitze;
-    for (const [code, list] of membership ?? [])
-      for (const seat of list.werte.values())
-        if (roleOf(seat.title) === null) report(unknownTitleProblem(seat.title ?? "", code, state));
-    const codes = new Set([
-      ...(membership?.keys() ?? []),
-      ...[...seated.keys()].filter((c) => congressOf(c) === congress),
-    ]);
-    for (const code of membership ? codes : []) {
-      const list = membership?.get(code) ?? { werte: new Map<string, Seat>(), geschuetzt: new Set<string>() };
-      const before = seated.get(code) ?? new Map<string, Change<Seat>>();
-      if (list.werte.size === 0 && list.geschuetzt.size === 0 && before.size > 0) {
-        report(emptyListProblem(code, before, state));
+    // Die Aufbauphase gilt nur für Kongresse, deren Beginn der Bestand miterlebt (vor Ablauf der Frist).
+    const firstDay = (processed[0]?.zeitpunkt ?? state.zeitpunkt).slice(0, 10);
+    const deadline = addDays(congressStart(congress), TAKEOVER_DEADLINE_DAYS);
+    if (port.aufbauphase && !takenOver.has(congress) && firstDay < deadline) {
+      // Aufbauphase (Glossar): Ausschüsse und Sitze erst mit dem Übernahme-Stand, dann ab Kongressbeginn.
+      if (!references.has(congress)) references.set(congress, port.aufbauphase.sitzeVor(congress));
+      const check = takeoverCheck(sourceSeats, state.personen, congress, references.get(congress) ?? null);
+      if (!check.uebernahme(state.datum)) {
+        processed.push({ ...entry, aufbauphase: check.stand });
+        switchState = { ...state, tag: day };
         continue;
       }
-      for (const [id, seat] of list.werte) {
-        const profile = profileOf(id);
-        const changes = profile.mitgliedschaften[code] ?? [];
-        // Titelvarianten derselben Rolle sind kein neuer Sitz; der gespeicherte Titel bleibt.
-        if (seatEquals(changes.at(-1)?.wert ?? null, seat)) continue;
-        const added = change(
-          seat,
-          changes.length === 0 && port.aufbauphase ? entryDay(profile, congress, day) : day,
-        );
-        profile.mitgliedschaften[code] = [...changes, added];
-        before.set(id, added);
-        changed.add(id);
-        if (switched) switchedSeats++;
-      }
-      for (const id of [...before.keys()]) {
-        if (list.werte.has(id) || list.geschuetzt.has(id)) continue;
-        profileOf(id).mitgliedschaften[code]?.push(change<Seat>(null));
-        before.delete(id);
-        changed.add(id);
-        if (switched) switchedSeats++;
-      }
-      seated.set(code, before);
+      takenOver.add(congress);
+      const start = laterDay(congressStart(congress), floor ?? "");
+      applySeats(sourceSeats ?? new Map(), (profile) =>
+        laterDay(takeoverDay(profile, congress, state.datum), start),
+      );
+      syncDirectory(start);
+    } else {
+      // Eine ganz leere Mitgliedsdatei (vor Kongressbeginn geleert) ist ein Ereignis, nicht eines je Liste.
+      const open = [...seated].filter(([c, s]) => congressOf(c) === congress && s.size > 0);
+      const emptied = [...(state.sitze?.values() ?? [])].every((l) => l.werte.size + l.geschuetzt.size === 0);
+      if (state.sitze && emptied && open.length > 0) report(emptyFileProblem(open, state));
+      else if (state.sitze) applySeats(state.sitze, () => day);
+      syncDirectory(day);
     }
 
     processed.push(entry);
@@ -329,20 +408,104 @@ function replayStates(
   return count;
 }
 
+/** Anteil der Sitze des Vorkongresses, ab dem ein Stand als vollständig gilt (Glossar: Übernahme-Stand). */
+export const TAKEOVER_SHARE = 0.9;
+/** Ab so vielen Tagen nach Kongressbeginn genügt ein Stand mit neuen Abgeordneten. */
+export const TAKEOVER_DEADLINE_DAYS = 240;
+
+/** Code ohne Kongress (`thomas_id`), wie die Quelle ihn liefert. */
+const thomasIdOf = (code: string) => code.slice(code.indexOf(":") + 1);
+
 /**
- * Tag eines ersten Eintritts: in der Aufbauphase der Kongressbeginn oder der spätere Amtsantritt,
- * sonst das Commit-Datum.
+ * Prüft einen Stand in der Aufbauphase: Er ist Übernahme-Stand, wenn seine Sitze einen neuen
+ * Abgeordneten enthalten (ohne Amtszeit im Vorkongress) und mindestens 90 % der Sitze des
+ * Vorkongresses (`bezug`, ohne Bezug genügt der neue Abgeordnete) oder die Frist verstrichen ist.
  */
-function entryDay(profile: ProfileFile, congress: number, day: string): string {
+function takeoverCheck(
+  lists: ReadonlyMap<string, CongressArea<Seat>> | null,
+  personen: ReadonlyMap<string, ProfileValue>,
+  kongress: number,
+  bezug: number | null,
+) {
+  const ids = [...(lists?.values() ?? [])].flatMap((list) => [...list.werte.keys()]);
+  const start = congressStart(kongress);
+  const previous = congressStart(kongress - 1);
+  const neueAbgeordnete = ids.some((id) => {
+    const value = personen.get(id);
+    return value !== undefined && !value.terms.some((t) => t.start < start && t.end > previous);
+  });
+  const stand: PendingTakeover = { kongress, sitze: ids.length, bezug, neueAbgeordnete };
+  const complete = bezug === null || ids.length >= TAKEOVER_SHARE * bezug;
+  return {
+    stand,
+    uebernahme: (datum: string) =>
+      neueAbgeordnete && (complete || datum >= addDays(start, TAKEOVER_DEADLINE_DAYS)),
+  };
+}
+
+/** Tag eines Eintritts im Übernahme-Stand: Kongressbeginn oder der spätere Amtsantritt bis `datum`. */
+function takeoverDay(profile: ProfileFile, congress: number, datum: string): string {
   const start = congressStart(congress);
-  const phaseEnd = new Date(Date.parse(start) + AUFBAUPHASE_DAYS * 24 * 60 * 60_000)
-    .toISOString()
-    .slice(0, 10);
-  if (day >= phaseEnd) return day;
   const terms = profile.profil.at(-1)?.wert.terms ?? [];
   return terms
-    .filter((t) => t.start <= day && t.end > start)
+    .filter((t) => t.start <= datum && t.end > start)
     .reduce((latest, t) => laterDay(latest, t.start), start);
+}
+
+const longDay = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("de-DE", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+/**
+ * Mitteilung, solange der jüngste Quellstand in der Aufbauphase liegt (Glossar), mit den Zahlen
+ * dieses Stands; mit der Übernahme entfällt sie.
+ */
+export function pendingTakeoverProblem(profilesDir: string, sourceLabel: string): Problem | null {
+  const last = readProcessedStates(profilesDir).at(-1);
+  const pending = last?.aufbauphase;
+  if (!last || !pending) return null;
+  const { kongress, sitze, bezug, neueAbgeordnete } = pending;
+  const start = longDay(congressStart(kongress));
+  const deadline = addDays(congressStart(kongress), TAKEOVER_DEADLINE_DAYS);
+  const number = (n: number) => n.toLocaleString("de-DE");
+  const current = [
+    bezug === null ? `${number(sitze)} Sitze` : `${number(sitze)} von ${number(bezug)} Sitzen`,
+    ...(neueAbgeordnete ? [] : ["noch ohne neue Abgeordnete"]),
+  ].join(", ");
+  const until =
+    last.zeitpunkt.slice(0, 10) < deadline
+      ? `spätestens am ${longDay(deadline)} wird der dann vorliegende Stand übernommen`
+      : `seit dem ${longDay(deadline)} genügt der erste Stand mit neuen Abgeordneten`;
+  return {
+    schluessel: `profil-kongresswechsel-offen:${kongress}`,
+    zeitpunkt: last.zeitpunkt,
+    titel: `Ausschüsse des ${kongress}. Kongresses noch nicht übernommen`,
+    text: `Der ${kongress}. Kongress hat am ${start} begonnen, ${sourceLabel} trägt seine Ausschüsse und Mitgliedschaften aber erst nach Wochen bis Monaten vollständig ein. Bis dahin zeigt das Dashboard für den neuen Kongress keine Ausschüsse, und Trades ab dem ${start} haben keine Ausschüsse am Handelsdatum. Übernommen wird der erste Stand mit neuen Abgeordneten und mindestens ${TAKEOVER_SHARE * 100} % der Sitze des Vorkongresses (zurzeit ${current}), er gilt dann rückwirkend ab dem ${start}. Bisher war das zwischen Anfang März und Mitte August der Fall, meist Anfang Mai; ${until}.`,
+  };
+}
+
+function emptyFileProblem(open: [string, Map<string, Change<Seat>>][], state: CongressSnapshot): Problem {
+  // Stabil, solange die Datei leer bleibt (wie bei einer leeren Liste).
+  const since = open.flatMap(([, seats]) => [...seats.values()]).reduce((a, c) => laterDay(a, c.datum), "");
+  return {
+    schluessel: `profil-mitgliedsdatei-leer:${since}`,
+    zeitpunkt: state.zeitpunkt,
+    titel: "Mitgliedsdatei der Quelle leer",
+    text: `Im Quellstand ${state.stand.slice(0, 7)} vom ${state.datum} führt die Quelle keine Ausschusssitze mehr. Vor einem Kongresswechsel leert sie die Datei oft schon vor dem 3. Januar. Die bisherigen Mitgliedschaften bleiben bis zum Kongressende oder bis die Quelle die Datei wieder füllt.`,
+  };
+}
+
+function missingCommitteeProblem(code: string, state: CongressSnapshot): Problem {
+  return {
+    schluessel: `profil-ausschuss-ohne-verzeichnis:${code}`,
+    zeitpunkt: state.zeitpunkt,
+    titel: `Ausschuss ${code} fehlt im Verzeichnis der Quelle`,
+    text: `Im Quellstand ${state.stand.slice(0, 7)} vom ${state.datum} hat ${code} Sitze, steht aber nicht im Ausschussverzeichnis der Quelle. Seine Mitgliedschaften erscheinen erst, wenn die Quelle ihn einträgt.`,
+  };
 }
 
 function emptyListProblem(code: string, before: Map<string, Change<Seat>>, state: CongressSnapshot): Problem {
