@@ -116,7 +116,7 @@ describe("Korrekturen beim Lesen", () => {
   });
 
   test("ein späterer Quellstand mit anderem Wert hebt die Korrektur ab seinem Commit-Datum auf", () => {
-    // Die Quelle meldet am 2025-05-20 einen Eintritt, rückdatiert in die Aufbauphase.
+    // Die Quelle meldet am 2025-05-20 einen Eintritt, rückdatiert auf den Kongressbeginn (Übernahme-Stand).
     const source = { "119:HSAG": [at("2025-05-20", "2025-01-03", member)] };
     expect(read(source, correction({ wert: chair }))).toEqual({
       periods: [

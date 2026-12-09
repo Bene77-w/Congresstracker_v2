@@ -17,6 +17,7 @@ import {
   fakeTrade,
   withSources,
 } from "../testing.ts";
+import { readCommitteeDirectory } from "./update-profiles.ts";
 
 const runWeeklyJob = (context: FmpTestContext) => jobs.runWeeklyJob(withSources(context));
 
@@ -356,7 +357,7 @@ describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {
     bioguide,
   });
 
-  test("Aufbauphase, Wiedereintritt, späterer Amtsantritt, leere Liste und unbekannter Titel", async () => {
+  test("Übernahme-Stand ab Kongressbeginn, danach Commit-Datum: Wiedereintritt, leere Liste und unbekannter Titel", async () => {
     const root = newRoot();
     const repo = createLegislatorsRepo([
       {
@@ -404,17 +405,18 @@ describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {
         c.datum,
         c.wert?.title ?? c.wert?.rank ?? null,
       ]);
-    // HSAG: Ende Januar eingetragen gilt ab Kongressbeginn; der Wiedereintritt behält sein Commit-Datum.
+    // HSAG: Der erste Stand mit Sitzen ist der Übernahme-Stand (ohne Stand vor 2025 kein Bezug für die
+    // 90 %) und gilt ab Kongressbeginn; danach gilt das Commit-Datum, auch für den Wiedereintritt.
     expect(changes("X000001", "119:HSAG")).toEqual([
       ["2025-01-03", "Chairman"],
       ["2025-02-01", null],
       ["2025-03-01", "Chairman"],
     ]);
     // HSAG15 wird im Mai leer: Der Sitz bleibt, es gibt eine Meldung.
-    expect(changes("X000001", "119:HSAG15")).toEqual([["2025-01-03", 3]]);
-    // Ein Senator mit Amtsantritt am 21. Januar sitzt ab diesem Tag; Joint hat einen Code für beide Kammern.
+    expect(changes("X000001", "119:HSAG15")).toEqual([["2025-02-01", 3]]);
+    // Joint hat einen Code für beide Kammern.
     expect(changes("Y000002", "119:JSEC")).toEqual([
-      ["2025-01-21", 1],
+      ["2025-02-01", 1],
       ["2025-05-01", "Vice Chairman"],
     ]);
     expect(entry.meldungen.map((m) => m.titel)).toEqual([
@@ -435,9 +437,224 @@ describe("Mitgliedschaften und Ausschüsse im Profil-Update", () => {
     expect(member?.mitgliedschaften.map((m) => [m.code, m.von, m.bis])).toEqual([
       ["119:HSAG", "2025-01-03", "2025-02-01"],
       ["119:HSAG", "2025-03-01", "2027-01-03"],
-      ["119:HSAG15", "2025-01-03", "2027-01-03"],
+      ["119:HSAG15", "2025-02-01", "2027-01-03"],
       ["119:JSEC", "2025-05-01", "2027-01-03"],
     ]);
+  });
+
+  describe("Kongresswechsel: Übernahme erst bei vollständigem Stand", () => {
+    const term = (start: string, end: string) => ({
+      type: "rep",
+      start,
+      end,
+      state: "CA",
+      district: 1,
+      party: "Democrat",
+    });
+    const reelected = fakeLegislator("X000001", {
+      terms: [term("2025-01-03", "2027-01-03"), term("2027-01-03", "2029-01-03")],
+    });
+    const leaving = fakeLegislator("Y000002", { terms: [term("2025-01-03", "2027-01-03")] });
+    const freshman = fakeLegislator("N000001", { terms: [term("2027-01-03", "2029-01-03")] });
+    const appointed = fakeLegislator("S000004", {
+      terms: [
+        { type: "sen", start: "2027-02-10", end: "2033-01-03", state: "NY", class: 1, party: "Democrat" },
+      ],
+    });
+    const people = [reelected, leaving, freshman, appointed];
+    const withGhost = (subName: string) => [
+      ...committees(subName),
+      { type: "house", name: "Erfundener Altausschuss", thomas_id: "HSXX" },
+    ];
+    // Vorkongress mit 4 Sitzen: Übernommen wird ab 4 Sitzen (90 %) mit einem neuen Abgeordneten.
+    const previous = {
+      datum: "2026-06-01",
+      current: people,
+      committees: withGhost("Forestry"),
+      membership: {
+        HSAG: [seat("X000001", "majority", 1, "Chair"), seat("Y000002", "majority", 2)],
+        HSAG15: [seat("X000001", "majority", 1)],
+        JSEC: [{ ...seat("Y000002", "minority", 1), chamber: "house" }],
+      },
+    };
+    const states = [
+      previous,
+      // Nach Kongressbeginn noch alte Listen (genug Sitze, aber kein neuer Abgeordneter).
+      {
+        datum: "2027-01-05",
+        current: people,
+        membership: {
+          HSAG: [seat("X000001", "majority", 1, "Chairman"), seat("Y000002", "majority", 3)],
+          HSAG15: [seat("X000001", "majority", 1)],
+          JSEC: [{ ...seat("Y000002", "minority", 1), chamber: "house" }],
+        },
+      },
+      // Erste Daten des neuen Kongresses, erst halb gefüllt.
+      {
+        datum: "2027-02-01",
+        current: people,
+        membership: { HSAG: [seat("X000001", "majority", 1, "Chair"), seat("N000001", "minority", 1)] },
+      },
+      { datum: "2027-02-15", current: people, committees: withGhost("Forestry and Horticulture") },
+    ];
+    const full = {
+      datum: "2027-03-01",
+      current: people,
+      membership: {
+        HSAG: [seat("X000001", "majority", 1, "Chair"), seat("N000001", "minority", 1)],
+        HSAG15: [seat("N000001", "minority", 1)],
+        JSEC: [{ ...seat("S000004", "majority", 1), chamber: "senate" }],
+      },
+    };
+    // Nach der Übernahme bekommt der bisher leere Altausschuss einen Sitz: Er gilt ab Commit-Datum.
+    const later = {
+      datum: "2027-04-01",
+      current: people,
+      membership: {
+        ...full.membership,
+        HSAG15: [seat("X000001", "majority", 1)],
+        HSXX: [seat("N000001", "minority", 1)],
+      },
+    };
+    const pending = (root: string) =>
+      readCopyIn(root)
+        .listProblems()
+        .filter((p) => p.schluessel === "profil-kongresswechsel-offen:120");
+
+    test("alte Listen und halb gefüllte Stände bleiben liegen, der vollständige Stand gilt ab Kongressbeginn", async () => {
+      const root = newRoot();
+      const repo = createLegislatorsRepo(states);
+      await weekly(root, repo.url, "2027-02-20T06:00:00Z");
+
+      const seats = (id: string) => profileFile(root, id).mitgliedschaften;
+      expect(Object.keys(seats("X000001")).filter((c) => c.startsWith("120:"))).toEqual([]);
+      expect(Object.keys(readCommitteeDirectory(dataLayout(root).profiles))).toEqual([
+        "119:HSAG",
+        "119:HSAG15",
+        "119:JSEC",
+      ]);
+      expect(pending(root)).toEqual([
+        expect.objectContaining({
+          titel: "Ausschüsse des 120. Kongresses noch nicht übernommen",
+          text: expect.stringContaining("(zurzeit 2 von 4 Sitzen)"),
+        }),
+      ]);
+
+      repo.commit(full);
+      repo.commit(later);
+      await weekly(root, repo.url, "2027-04-04T06:00:00Z");
+
+      const changes = (id: string, code: string) =>
+        seats(id)[code]?.map((c) => [c.datum, c.wert?.title ?? c.wert?.rank ?? null]);
+      // Die alten Listen vom 5. Januar ändern weder den alten noch den neuen Kongress.
+      expect(changes("X000001", "119:HSAG")).toEqual([["2026-06-01", "Chair"]]);
+      expect(changes("Y000002", "119:HSAG")).toEqual([["2026-06-01", 2]]);
+      expect(changes("X000001", "120:HSAG")).toEqual([["2027-01-03", "Chair"]]);
+      expect(changes("N000001", "120:HSAG15")).toEqual([
+        ["2027-01-03", 1],
+        ["2027-04-01", null], // nach der Übernahme gilt das Commit-Datum
+      ]);
+      expect(changes("X000001", "120:HSAG15")).toEqual([["2027-04-01", 1]]);
+      expect(changes("S000004", "120:JSEC")).toEqual([["2027-02-10", 1]]); // späterer Amtsantritt
+
+      // Nur Codes mit Sitzen kommen ins Verzeichnis: im Übernahme-Stand mit dessen Namen ab
+      // Kongressbeginn, später ab dem Stand ihres ersten Sitzes.
+      const directory = readCommitteeDirectory(dataLayout(root).profiles);
+      const named = (code: string) => directory[code]?.map((c) => [c.datum, c.wert?.name]);
+      expect(Object.keys(directory).sort()).toEqual([
+        "119:HSAG",
+        "119:HSAG15",
+        "119:JSEC",
+        "120:HSAG",
+        "120:HSAG15",
+        "120:HSXX",
+        "120:JSEC",
+      ]);
+      expect(named("120:HSAG15")).toEqual([["2027-01-03", "Forestry and Horticulture"]]);
+      expect(named("120:HSXX")).toEqual([["2027-04-01", "Erfundener Altausschuss"]]);
+      expect(pending(root)).toEqual([]);
+
+      // Ein Lauf über alle Quellstände ergibt dasselbe.
+      const atOnce = newRoot();
+      await weekly(atOnce, createLegislatorsRepo([...states, full, later]).url, "2027-04-04T06:00:00Z");
+      const stored = (r: string) =>
+        ["politiker/X000001.json", "politiker/N000001.json", "ausschuesse.json"].map((f) =>
+          readFileSync(join(dataLayout(r).profiles, f), "utf8").replace(
+            /congress-legislators:[0-9a-f]+/g,
+            "",
+          ),
+        );
+      expect(stored(atOnce)).toEqual(stored(root));
+    });
+
+    test("eine vor Kongressbeginn geleerte Mitgliedsdatei ergibt eine Meldung statt einer je Liste", async () => {
+      const root = newRoot();
+      const repo = createLegislatorsRepo([
+        previous,
+        { datum: "2027-01-01", current: people, membership: {} },
+      ]);
+      const entry = await weekly(root, repo.url, "2027-01-02T06:00:00Z");
+      expect(entry.meldungen.map((m) => m.titel)).toEqual(["Mitgliedsdatei der Quelle leer"]);
+      expect(profileFile(root, "X000001").mitgliedschaften["119:HSAG"]?.map((c) => c.datum)).toEqual([
+        "2026-06-01",
+      ]);
+    });
+
+    test("Bezug der 90 % ist der letzte nicht leere Stand vor Kongressbeginn", async () => {
+      const root = newRoot();
+      const repo = createLegislatorsRepo([
+        previous,
+        // 2021 und 2023 leerte die Quelle die Datei vor dem 3. Januar.
+        { datum: "2027-01-01", current: people, membership: {} },
+        // Ein Stand vom 3. Januar zählt nicht mehr zum Vorkongress.
+        { datum: "2027-01-03", current: people, membership: { HSAG: [seat("X000001", "majority", 1)] } },
+        ...states.slice(2),
+      ]);
+      await weekly(root, repo.url, "2027-02-20T06:00:00Z");
+      expect(pending(root)).toEqual([
+        expect.objectContaining({ text: expect.stringContaining("(zurzeit 2 von 4 Sitzen)") }),
+      ]);
+    });
+
+    test("ein besetzter Unterausschuss bringt seinen Oberausschuss ins Verzeichnis", async () => {
+      const root = newRoot();
+      const repo = createLegislatorsRepo([
+        { ...previous, membership: { HSAG: [], HSAG15: [seat("X000001", "majority", 1)], JSEC: [] } },
+      ]);
+      await weekly(root, repo.url, "2026-06-07T06:00:00Z");
+      expect(Object.keys(readCommitteeDirectory(dataLayout(root).profiles)).sort()).toEqual([
+        "119:HSAG",
+        "119:HSAG15",
+      ]);
+    });
+
+    test("Sitze in einem Ausschuss, den das Verzeichnis der Quelle nicht führt: Meldung", async () => {
+      const root = newRoot();
+      const repo = createLegislatorsRepo([
+        { ...previous, membership: { ...previous.membership, HSZZ: [seat("X000001", "majority", 1)] } },
+      ]);
+      const entry = await weekly(root, repo.url, "2026-06-07T06:00:00Z");
+      expect(entry.meldungen.map((m) => m.titel)).toEqual([
+        "Ausschuss 119:HSZZ fehlt im Verzeichnis der Quelle",
+      ]);
+      expect(readCommitteeDirectory(dataLayout(root).profiles)["119:HSZZ"]).toBeUndefined();
+    });
+
+    test("ohne 90 % bis Tag 240 gilt der erste spätere Stand mit neuen Abgeordneten", async () => {
+      const root = newRoot();
+      const repo = createLegislatorsRepo(states);
+      await weekly(root, repo.url, "2027-08-29T06:00:00Z");
+      expect(pending(root)).toEqual([
+        expect.objectContaining({ text: expect.stringContaining("spätestens am 31. August 2027") }),
+      ]);
+
+      repo.commit({ datum: "2027-08-31", current: [...people, fakeLegislator("Z000009")] });
+      await weekly(root, repo.url, "2027-09-05T06:00:00Z");
+      expect(profileFile(root, "N000001").mitgliedschaften["120:HSAG"]?.map((c) => c.datum)).toEqual([
+        "2027-01-03",
+      ]);
+      expect(pending(root)).toEqual([]);
+    });
   });
 
   test("Titelvarianten derselben Rolle ändern keinen Sitz und beenden keine Korrektur", async () => {
@@ -577,7 +794,7 @@ describe("Profil-Replay", () => {
           ...{ von: "2026-04-15", wert: { side: "majority" }, angelegt: "2026-04-20" },
         }),
         correction("gl-luecke", "G000553", "119:HSBA", {
-          ...{ von: "2025-03-20", bis: "2025-04-03", wert: null, angelegt: "2026-12-01" },
+          ...{ von: "2025-06-01", bis: "2025-06-15", wert: null, angelegt: "2026-12-01" },
         }),
         // Fehlerhaft und doppelt: eine Meldung, der Neubau gelingt trotzdem.
         correction("ohne-anlage", "K000401", "119:HSED14", { von: "2025-02-01", wert: null }),
@@ -592,9 +809,18 @@ describe("Profil-Replay", () => {
     const stepRemote = join(stepwise, "remote.git");
     git("clone", "--quiet", "--bare", bundle, stepRemote);
     const states = join(dataLayout(stepwise).profiles, "quellstaende.json");
-    for (const [week, step] of [1, 10, 25, 40, commits.length].entries()) {
+    // Commit 1 ist der Stand von 2024 vor dem Bestand; Stand 2 der erste abgespielte.
+    for (const [week, step] of [2, 10, 25, 40, commits.length].entries()) {
       git("-C", stepRemote, "update-ref", "refs/heads/main", String(commits[step - 1]));
       await weekly(stepwise, stepRemote, `2026-12-0${week + 1}T06:00:00Z`);
+      // Bis zur Übernahme (Stand 10 liegt im Januar 2025) steht die Mitteilung im Meldungsfach.
+      if (week === 1)
+        expect(readCopyIn(stepwise).listProblems()).toContainEqual(
+          expect.objectContaining({
+            schluessel: "profil-kongresswechsel-offen:119",
+            text: expect.stringMatching(/\(zurzeit [\d.]+ von 3\.870 Sitzen\)/),
+          }),
+        );
       // Nach dem dritten Lauf ein Abbruch vor dem Schreiben der Quellstände: Der nächste Lauf spielt
       // die letzten 15 Stände erneut ab, über bereits geschriebene Profile.
       if (week === 2)
@@ -630,22 +856,39 @@ describe("Profil-Replay", () => {
       ["2025-01-03", "2027-01-03", "Republican"],
       ["2026-03-24", "2027-01-03", "Independent"], // Kevin Kiley, Parteiwechsel
     ]);
-    // Mitgliedschaften: Aufbauphase, späterer Amtsantritt, Austritt in der Aufbauphase, Lücke und Rückkehr.
+    // Übernahme-Stand des 119. Kongresses ist der Stand vom 3. April 2025 (3.807 von 3.870 Sitzen):
+    // Verzeichnis und Sitze gelten ab Kongressbeginn, Codes ohne Sitze fehlen, Namen sind die neuen.
+    const committees = readCommitteeDirectory(dataLayout(atOnce).profiles);
+    const first = committees["119:HSBA"]?.[0];
+    expect(first?.datum).toBe("2025-01-03");
+    expect(git("-C", remote, "log", "-1", "--format=%s", first?.quellstand.split(":")[1] ?? "")).toBe(
+      "upstream 647223f5cf5c335839b6e75481fa6bd64a749deb",
+    );
+    for (const ghost of ["HSBA01", "HSFA06", "HSHA06", "HSVC", "HSFD", "HSZT", "SSCM39", "SSJU27"])
+      expect(committees[`119:${ghost}`]).toBeUndefined();
+    expect(committees["119:SSGA20"]?.map((c) => [c.datum, c.wert?.name])).toEqual([
+      ["2025-01-03", "Disaster Management, District of Columbia, and Census"],
+    ]);
+    expect(replay.meldungen.map((m) => m.schluessel)).not.toContainEqual(
+      expect.stringMatching(/^profil-ausschuss-ohne-verzeichnis/),
+    );
+
+    // Mitgliedschaften: Übernahme-Stand, späterer Amtsantritt, Austritt, Lücke und Rückkehr.
     const seats = (id: string, code: string) =>
       profileFile(atOnce, id).mitgliedschaften[code]?.map((c) => [
         c.datum,
         c.wert?.title ?? c.wert?.rank ?? null,
       ]);
     expect(seats("K000401", "119:HSED14")).toEqual([
-      ["2025-01-03", "Chairman"], // eingetragen am 3. April 2025, Aufbauphase
+      ["2025-01-03", "Chairman"], // eingetragen am 3. April 2025, Übernahme-Stand
       ["2026-03-25", null], // Kevin Kiley verliert seine Sitze, die Quelle trägt es am 25. März nach
       ["2026-07-15", "Chairman"], // Rückkehr behält das Commit-Datum
     ]);
     expect(seats("H001104", "119:SSHR")?.[0]?.[0]).toBe("2025-01-21"); // Jon Husted, Amtsantritt 21. Januar
-    expect(seats("G000553", "119:HSBA")?.slice(0, 3)).toEqual([
-      ["2025-01-03", 7],
-      ["2025-04-03", null], // Austritt in der Aufbauphase behält das Commit-Datum
-      ["2025-05-13", 7], // Wiedereintritt ebenso
+    // Al Green fehlt im Übernahme-Stand vom 3. April 2025: Sein Sitz gilt erst ab der Rückkehr.
+    expect(seats("G000553", "119:HSBA")?.slice(0, 2)).toEqual([
+      ["2025-05-13", 7],
+      ["2026-07-15", 6],
     ]);
 
     // Korrekturen wirken beim Lesen; die gespeicherten Änderungen oben bleiben unverändert.
@@ -661,9 +904,9 @@ describe("Profil-Replay", () => {
       ["2026-07-15", "2027-01-03", "Chairman", null],
     ]);
     expect(periods("G000553", "119:HSBA")?.slice(0, 3)).toEqual([
-      ["2025-01-03", "2025-03-20", 7, null],
-      ["2025-03-20", "2025-04-03", null, "gl-luecke"],
-      ["2025-05-13", expect.any(String), 7, null],
+      ["2025-05-13", "2025-06-01", 7, null],
+      ["2025-06-01", "2025-06-15", null, "gl-luecke"],
+      ["2025-06-15", "2026-07-15", 7, null],
     ]);
     // Der fehlerhafte Eintrag ohne Anlagedatum wird gemeldet und ignoriert.
     expect(

@@ -51,8 +51,6 @@ export function createSourceRepo(dir: string, remote: string) {
   };
 
   return {
-    blobsAt,
-
     /** Klont beim ersten Mal (ohne Blobs, sie kommen bei Bedarf), holt sonst `main`. */
     fetch() {
       if (!existsSync(join(dir, ".git"))) {
@@ -114,6 +112,29 @@ export function createSourceRepo(dir: string, remote: string) {
         .trim()
         .split(" ");
       return commit && zeitpunkt ? { commit, zeitpunkt } : null;
+    },
+
+    /**
+     * Blobs von `file` in den letzten Commits auf `main` vor dem Tag `day` (Commit-Datum), jüngster
+     * zuerst, auch vor dem Beginn des Bestands.
+     */
+    blobsBefore(file: string, day: string, limit = 20): string[] {
+      return git(
+        "log",
+        "--first-parent",
+        "--format=%H %cs",
+        `--until=${day}T23:59:59Z`,
+        `-n${limit + 5}`,
+        `origin/${BRANCH}`,
+        "--",
+        file,
+      )
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.split(" ") as [string, string])
+        .filter(([, datum]) => datum < day)
+        .slice(0, limit)
+        .flatMap(([commit]) => blobsAt(commit)[file] ?? []);
     },
 
     /** Inhalt eines Blobs. */

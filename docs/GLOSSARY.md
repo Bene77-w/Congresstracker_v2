@@ -4,11 +4,13 @@
 
 **Rolle** ist die Funktion eines Mitglieds in genau einem Ausschuss oder Unterausschuss: `chair`, `vice_chair`, `ranking_member`, `ex_officio` oder `member`. Gespeichert wird der Originaltitel der Quelle (`Chair`, `Chairman`, `Chairwoman` und `Cochairman` werden zu `chair`); ob es eine Rolle im Haupt- oder Unterausschuss ist, ergibt sich aus dem Ausschuss-Code, nicht aus dem Rollennamen.
 
-**Ausschuss-Code** ist der Schlüssel `<Kongress>:<thomas_id>` eines Ausschusses, z. B. `119:HSED` oder für einen Unterausschuss `119:HSED14`. Der Kongress gehört dazu, weil Unterausschuss-Nummern zwischen Kongressen neu vergeben werden.
+**Ausschuss-Code** ist der Schlüssel `<Kongress>:<thomas_id>` eines Ausschusses, z. B. `119:HSED` oder für einen Unterausschuss `119:HSED14`. Der Kongress gehört dazu, weil Unterausschuss-Nummern zwischen Kongressen neu vergeben werden. Die Quelle liefert nur die `thomas_id`; den Kongress ordnet der Kern zu. Ins Ausschussverzeichnis kommt ein Code erst, wenn er oder einer seiner Unterausschüsse Sitze hat.
 
 **Quellstand** ist eine Momentaufnahme der aktiven Kongress-Quelle mit ID und Zeitpunkt, bei congress-legislators ein Commit (`main`), der eine der gelesenen YAML-Dateien ändert. Sein Zeitpunkt ist das Datum eines daraus erkannten Wechsels.
 
-**Aufbauphase** sind die ersten 100 Tage eines Kongresses. Der erste Eintritt einer Person in einen Ausschuss gilt in dieser Phase ab dem 3. Januar oder dem späteren Amtsantritt, weil congress-legislators die Erstbesetzung erst Tage bis Wochen nach dem Beschluss nachträgt; ein Wiedereintritt nach einem Austritt behält das Commit-Datum.
+**Aufbauphase** ist die Zeit von Kongressbeginn (3. Januar) bis zum Übernahme-Stand. congress-legislators trägt einen neuen Kongress erst nach Wochen bis Monaten vollständig ein und führt bis dahin teils noch alte Listen; deshalb übernimmt der Kern in dieser Zeit weder Ausschüsse noch Sitze, und eine Mitteilung im Meldungsfach sagt es. Sie gilt nur für Kongresse, deren Beginn der Bestand miterlebt (erster Quellstand vor Tag 240).
+
+**Übernahme-Stand** ist der erste Quellstand der Aufbauphase, dessen Sitze einen neuen Abgeordneten (ohne Amtszeit im Vorkongress) enthalten und mindestens 90 % der Sitze des letzten nicht leeren Stands vor Kongressbeginn; ab Tag 240 genügt der neue Abgeordnete. Seine Ausschüsse und Sitze gelten ab Kongressbeginn, ein Sitz ab dem späteren Amtsantritt; jede spätere Änderung ab ihrem Commit-Datum.
 
 **Korrektur** ist ein Handeintrag mit Anlagedatum, der für ein Zeitfenster `[von, bis)` den vollständigen Wert einer Mitgliedschaft festlegt und dort Vorrang vor der Quelle hat, bis ein Quellstand mit Commit-Datum nach dem Anlagedatum genau diese Mitgliedschaft auf einen anderen Wert ändert. Er ändert keine gespeicherten Quellstände; sein wirksames Ende wird beim Lesen berechnet.
 

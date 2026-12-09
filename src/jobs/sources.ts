@@ -148,9 +148,11 @@ export interface CongressArea<T> {
 }
 
 /**
- * Momentaufnahme der Kongress-Quelle (Quellstand, Glossar). Ausschüsse und Sitze haben Codes
- * `<Kongress>:<thomas_id>` im Kongress von `datum`; ein Bereich ist `null`, wenn er in diesem Stand
- * nicht neu gelesen wurde (unverändert) oder fehlt bzw. unlesbar ist: Dann bleibt sein letzter Stand.
+ * Momentaufnahme der Kongress-Quelle (Quellstand, Glossar). Ausschüsse und Sitze haben Codes ohne
+ * Kongress (`thomas_id`, etwa `HSAG` oder `HSAG15`, auch in `oberausschuss`); welchem Kongress sie
+ * gelten, entscheidet der Kern. Ein Bereich ist `null`, wenn er in diesem Stand nicht neu gelesen
+ * wurde (unverändert) oder fehlt bzw. unlesbar ist: Dann bleibt sein letzter Stand. Der erste
+ * gelieferte Stand enthält jeden lesbaren Bereich.
  */
 export interface CongressSnapshot {
   /** ID des Stands in der Quelle (congress-legislators: Commit). */
@@ -168,8 +170,12 @@ export interface CongressSnapshot {
 
 /** Teil Kongress: Momentaufnahmen der Quelle; Wechsel, Korrekturen und Rollen erledigt der Kern. */
 export interface CongressPort {
-  /** Gilt die Aufbauphase für erste Eintritte (verzögerte Nachträge zu Kongressbeginn)? */
-  aufbauphase: boolean;
+  /**
+   * Aufbauphase (Glossar), wenn die Quelle einen neuen Kongress verzögert einträgt: `sitzeVor` nennt
+   * die Sitze im letzten nicht leeren Stand vor Beginn des Kongresses, `null`, wenn ihr Bestand
+   * keinen hat. Ohne Aufbauphase (`null`) gelten Ausschüsse und Sitze ab ihrem Stand.
+   */
+  aufbauphase: { sitzeVor(congress: number): number | null } | null;
   /**
    * Holt die Quelle und liefert ihre Momentaufnahmen nach dem Stand `nach` in Reihenfolge (ohne
    * `nach` alle seit Beginn des Bestands), bei `nurAktuell` nur den aktuellen Stand mit allen
