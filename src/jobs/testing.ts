@@ -5,6 +5,8 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dump } from "js-yaml";
+import { dataLayout } from "../shared/paths.ts";
+import { createReadCopySource } from "../storage/read-copy.ts";
 import type { FmpResponse, FmpTransport } from "./adapters/fmp/transport.ts";
 import { createSourceRegistry } from "./adapters/index.ts";
 import type { Clock } from "./clock.ts";
@@ -85,6 +87,20 @@ export function fakeTrade(overrides: Record<string, unknown> = {}): Record<strin
     senateID: "X000001",
     ...overrides,
   };
+}
+
+/** Zeilen vor 2025-01-01: Eine Lieferung, die damit endet, reicht bis zum Ende des Erstabrufs. */
+export const OLD = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/house/alt.pdf" });
+export const OLD_SENATE = fakeTrade({
+  disclosureDate: "2024-12-20",
+  link: "https://example.org/senate/alt/",
+});
+
+/** Die aktive Lesekopie unter `dataRoot`; wirft, wenn sie fehlt oder nicht lesbar ist. */
+export function readCopyIn(dataRoot: string) {
+  const lookup = createReadCopySource(dataLayout(dataRoot).readCopy).current();
+  if (lookup.state !== "ok") throw new Error(`Lesekopie nicht lesbar: ${lookup.state}`);
+  return lookup.readCopy;
 }
 
 /**

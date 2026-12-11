@@ -31,10 +31,9 @@ import {
 } from "../shared/trade-filter.ts";
 import { appendJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
+import { readCopyContent } from "../storage/testing.ts";
 import { openUserData } from "../storage/user-data.ts";
 import { type AppOptions, createApp } from "./app.ts";
-
-const NO_PRICES = { series: new Map(), changes: [] };
 
 let webRoot: string;
 
@@ -128,17 +127,14 @@ describe("Betriebsstatus", () => {
       run("2026-12-03T06:10:00.000Z", { trades: "erfunden", kurse: "fmp", sektor: "fmp", kongress: "x" }),
     );
     const publish = (sources: ActiveSources) =>
-      publishReadCopy(dataLayout(dataRoot).readCopy, `lauf-${sources.trades.name}`, {
-        builtAt: "2026-12-03T06:05:00Z",
-        sources,
-        members: [],
-        committees: [],
-        memberships: [],
-        trades: [],
-        problems: [],
-        prices: NO_PRICES,
-        classifications: new Map(),
-      });
+      publishReadCopy(
+        dataLayout(dataRoot).readCopy,
+        `lauf-${sources.trades.name}`,
+        readCopyContent({
+          builtAt: "2026-12-03T06:05:00Z",
+          sources,
+        }),
+      );
     const status = async () =>
       (await (await app(dataRoot).request("/api/status")).json()) as OperationsStatus;
 
@@ -206,17 +202,14 @@ describe("Meldungen", () => {
     });
     appendJobStatus(dataLayout(dataRoot).jobStatus, run("1", [problem("neubau:1", "2026-12-01T06:00:00Z")]));
     appendJobStatus(dataLayout(dataRoot).jobStatus, run("2", [problem("neubau:2", "2026-12-03T06:00:00Z")]));
-    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
-      builtAt: "2026-12-03T06:00:00Z",
-      sources: FAKE_SOURCES,
-      members: [],
-      committees: [],
-      memberships: [],
-      trades: [],
-      problems: [problem("neues-feld:x", "2026-12-02T06:00:00Z")],
-      prices: NO_PRICES,
-      classifications: new Map(),
-    });
+    publishReadCopy(
+      dataLayout(dataRoot).readCopy,
+      "lauf",
+      readCopyContent({
+        builtAt: "2026-12-03T06:00:00Z",
+        problems: [problem("neues-feld:x", "2026-12-02T06:00:00Z")],
+      }),
+    );
 
     const problems = (await (await app(dataRoot).request("/api/meldungen")).json()) as Problem[];
     expect(problems.map((p) => p.schluessel)).toEqual(["neubau:2", "neues-feld:x", "neubau:1"]);
@@ -242,17 +235,13 @@ describe("PTR-Meldungen", () => {
       link: "https://example.org/ptr/p1/",
       bioguide: null,
     });
-    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
-      builtAt: "2026-12-04T06:05:00Z",
-      sources: FAKE_SOURCES,
-      members: [],
-      committees: [],
-      memberships: [],
-      trades: [trade],
-      problems: [],
-      prices: NO_PRICES,
-      classifications: new Map(),
-    });
+    publishReadCopy(
+      dataLayout(dataRoot).readCopy,
+      "lauf",
+      readCopyContent({
+        trades: [trade],
+      }),
+    );
 
     const filings = (await (await app(dataRoot).request("/api/ptr-meldungen")).json()) as PtrFilingSummary[];
     expect(filings).toHaveLength(1);
@@ -304,17 +293,13 @@ describe("PTR-Meldungen", () => {
           },
         });
       });
-      publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
-        builtAt: "2026-12-04T06:05:00Z",
-        sources: FAKE_SOURCES,
-        members: [],
-        committees: [],
-        memberships: [],
-        trades,
-        problems: [],
-        prices: NO_PRICES,
-        classifications: new Map(),
-      });
+      publishReadCopy(
+        dataLayout(dataRoot).readCopy,
+        "lauf",
+        readCopyContent({
+          trades,
+        }),
+      );
     });
 
     const get = async <T>(path: string) => {
@@ -448,51 +433,50 @@ describe("Abgeordnete und Ausschüsse", () => {
 
   function withMembers() {
     const dataRoot = newDataRoot();
-    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
-      builtAt: "2026-12-04T06:05:00Z",
-      sources: FAKE_SOURCES,
-      members: [
-        { bioguide: "X000001", profile: profile("Muster", "2027-01-03") },
-        { bioguide: "Y000002", profile: profile("Ausgeschieden", "2025-06-30") },
-      ],
-      committees: [committee("119:HSAG", "Agriculture"), committee("119:HSAG15", "Forestry", "119:HSAG")],
-      memberships: [
-        {
-          bioguide: "X000001",
-          code: "119:HSAG",
-          von: "2025-01-03",
-          bis: "2026-03-01",
-          seat: { side: "majority" },
-          korrektur: null,
-        },
-        {
-          bioguide: "X000001",
-          code: "119:HSAG",
-          von: "2026-03-01",
-          bis: "2027-01-03",
-          seat: { side: "majority", rank: 1, title: "Chairman" },
-          korrektur: { id: "k1", beleg: "https://clerk.house.gov/", notiz: "Vorsitz laut Clerk" },
-        },
-        {
-          bioguide: "Y000002",
-          code: "119:HSAG",
-          von: "2025-01-03",
-          bis: "2025-06-30",
-          seat: { side: "minority" },
-          korrektur: null,
-        },
-      ],
-      trades: [
-        { ...trade("t1", "X000001", "2026-11-01", "2026-10-30"), type: "verkauf" },
-        trade("t2", "X000001", "2026-11-20"),
-        trade("t3", null, "2026-11-21", "2026-11-01"),
-        trade("t4", "Y000002", "2025-03-10", "2025-03-01"),
-        trade("t5", "Y000002", "2025-08-10", "2025-08-01"),
-      ],
-      problems: [],
-      prices: NO_PRICES,
-      classifications: new Map(),
-    });
+    publishReadCopy(
+      dataLayout(dataRoot).readCopy,
+      "lauf",
+      readCopyContent({
+        members: [
+          { bioguide: "X000001", profile: profile("Muster", "2027-01-03") },
+          { bioguide: "Y000002", profile: profile("Ausgeschieden", "2025-06-30") },
+        ],
+        committees: [committee("119:HSAG", "Agriculture"), committee("119:HSAG15", "Forestry", "119:HSAG")],
+        memberships: [
+          {
+            bioguide: "X000001",
+            code: "119:HSAG",
+            von: "2025-01-03",
+            bis: "2026-03-01",
+            seat: { side: "majority" },
+            korrektur: null,
+          },
+          {
+            bioguide: "X000001",
+            code: "119:HSAG",
+            von: "2026-03-01",
+            bis: "2027-01-03",
+            seat: { side: "majority", rank: 1, title: "Chairman" },
+            korrektur: { id: "k1", beleg: "https://clerk.house.gov/", notiz: "Vorsitz laut Clerk" },
+          },
+          {
+            bioguide: "Y000002",
+            code: "119:HSAG",
+            von: "2025-01-03",
+            bis: "2025-06-30",
+            seat: { side: "minority" },
+            korrektur: null,
+          },
+        ],
+        trades: [
+          { ...trade("t1", "X000001", "2026-11-01", "2026-10-30"), type: "verkauf" },
+          trade("t2", "X000001", "2026-11-20"),
+          trade("t3", null, "2026-11-21", "2026-11-01"),
+          trade("t4", "Y000002", "2025-03-10", "2025-03-01"),
+          trade("t5", "Y000002", "2025-08-10", "2025-08-01"),
+        ],
+      }),
+    );
     return app(dataRoot);
   }
 
@@ -623,17 +607,13 @@ describe("Gespeicherte Filter", () => {
       fakeNeutralTrade("s", { ptrId: "p1", type: "verkauf" }),
       fakeNeutralTrade("x", { ptrId: "p2", type: "sonstiges", amount: { von: 823.45, bis: 823.45 } }),
     ];
-    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
-      builtAt: "2026-12-04T06:05:00Z",
-      sources: FAKE_SOURCES,
-      members: [],
-      committees: [],
-      memberships: [],
-      trades,
-      problems: [],
-      prices: NO_PRICES,
-      classifications: new Map(),
-    });
+    publishReadCopy(
+      dataLayout(dataRoot).readCopy,
+      "lauf",
+      readCopyContent({
+        trades,
+      }),
+    );
     const stored = JSON.stringify({
       name: "Alt",
       filter: { typ: ["Purchase", "Sale (Full)"], betrag: ["$1,001 - $15,000"] },
@@ -748,42 +728,41 @@ describe("Trade- und Wertpapier-Seite", () => {
   let dataRoot: string;
   beforeAll(() => {
     dataRoot = newDataRoot();
-    publishReadCopy(dataLayout(dataRoot).readCopy, "lauf", {
-      builtAt: "2026-12-04T06:05:00Z",
-      sources: FAKE_SOURCES,
-      members: [
-        {
-          bioguide: "X000001",
-          profile: {
-            name: { first: "Erika", last: "Muster" },
-            terms: [{ type: "rep", start: "2025-01-03", end: "2027-01-03", state: "CA", district: 1 }],
+    publishReadCopy(
+      dataLayout(dataRoot).readCopy,
+      "lauf",
+      readCopyContent({
+        members: [
+          {
+            bioguide: "X000001",
+            profile: {
+              name: { first: "Erika", last: "Muster" },
+              terms: [{ type: "rep", start: "2025-01-03", end: "2027-01-03", state: "CA", district: 1 }],
+            },
           },
-        },
-      ],
-      committees: [],
-      memberships: [],
-      trades: [stock, bond, other, renamed, reused, treasury],
-      problems: [],
-      prices: {
-        series: new Map([
-          ["NEWCO", points([100, 110, 120, 150])],
-          // Kurse des neuen Inhabers von OLDCO.
-          [
-            "OLDCO",
+        ],
+        trades: [stock, bond, other, renamed, reused, treasury],
+        prices: {
+          series: new Map([
+            ["NEWCO", points([100, 110, 120, 150])],
+            // Kurse des neuen Inhabers von OLDCO.
             [
-              { date: "2026-08-03", close: 20 },
-              { date: "2026-08-04", close: 30 },
+              "OLDCO",
+              [
+                { date: "2026-08-03", close: 20 },
+                { date: "2026-08-04", close: 30 },
+              ],
             ],
-          ],
-          ["^GSPC", points([50, 50, 55, 60])],
+            ["^GSPC", points([50, 50, 55, 60])],
+          ]),
+          changes: [{ alt: "OLDCO", neu: "NEWCO", datum: "2026-06-01" }],
+        },
+        classifications: new Map([
+          ["OLDCO", [...oldHistory, ...reusedHistory]],
+          ["NEWCO", history],
         ]),
-        changes: [{ alt: "OLDCO", neu: "NEWCO", datum: "2026-06-01" }],
-      },
-      classifications: new Map([
-        ["OLDCO", [...oldHistory, ...reusedHistory]],
-        ["NEWCO", history],
-      ]),
-    });
+      }),
+    );
   });
   const detail = async (id: string) =>
     (await (await app(dataRoot).request(`/api/trades/${id}`)).json()) as TradeDetail;

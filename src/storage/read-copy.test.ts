@@ -3,22 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Trade } from "../shared/api.ts";
-import { FAKE_SOURCES, fakeNeutralTrade } from "../shared/testing.ts";
+import { fakeNeutralTrade } from "../shared/testing.ts";
 import { createReadCopySource, publishReadCopy, READ_COPY_SCHEMA_VERSION } from "./read-copy.ts";
+import { readCopyContent } from "./testing.ts";
 
-const NO_PRICES = { series: new Map(), changes: [] };
-
-const content = (builtAt: string) => ({
-  builtAt,
-  sources: FAKE_SOURCES,
-  members: [],
-  committees: [],
-  memberships: [],
-  trades: [],
-  problems: [],
-  prices: NO_PRICES,
-  classifications: new Map(),
-});
+const content = (builtAt: string) => readCopyContent({ builtAt });
 
 const trade = (tradeId: string, ptrId: string, disclosureDate: string): Trade =>
   fakeNeutralTrade(tradeId, {
@@ -43,21 +32,17 @@ describe("Lesekopie", () => {
 
   test("gruppiert Trades zu PTR-Meldungen, neueste Meldetage zuerst", () => {
     const dir = mkdtempSync(join(tmpdir(), "ct-rc-"));
-    publishReadCopy(dir, "lauf-1", {
-      builtAt: "2026-12-04T06:05:00Z",
-      sources: FAKE_SOURCES,
-      trades: [
-        trade("a", "p1", "2026-11-01"),
-        trade("b", "p2", "2026-11-20"),
-        trade("c", "p1", "2026-11-01"),
-      ],
-      members: [],
-      committees: [],
-      memberships: [],
-      problems: [],
-      prices: NO_PRICES,
-      classifications: new Map(),
-    });
+    publishReadCopy(
+      dir,
+      "lauf-1",
+      readCopyContent({
+        trades: [
+          trade("a", "p1", "2026-11-01"),
+          trade("b", "p2", "2026-11-20"),
+          trade("c", "p1", "2026-11-01"),
+        ],
+      }),
+    );
     const lookup = createReadCopySource(dir).current();
     if (lookup.state !== "ok") throw new Error(lookup.state);
     expect(lookup.readCopy.listPtrFilings().map((f) => [f.ptrId, f.trades.length])).toEqual([

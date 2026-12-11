@@ -28,6 +28,9 @@ import {
   fakeProfileRow,
   fakeSecProfileRow,
   fakeTrade,
+  OLD,
+  OLD_SENATE,
+  readCopyIn,
   withSources,
 } from "./testing.ts";
 
@@ -65,17 +68,8 @@ function newRoot() {
   return root;
 }
 
-function readCopyIn(dataRoot: string) {
-  const lookup = createReadCopySource(dataLayout(dataRoot).readCopy).current();
-  if (lookup.state !== "ok") throw new Error(`Lesekopie nicht lesbar: ${lookup.state}`);
-  return lookup.readCopy;
-}
 const filingsIn = (dataRoot: string) => readCopyIn(dataRoot).listPtrFilings();
 const tradeIdsIn = (dataRoot: string) => filingsIn(dataRoot).flatMap((f) => f.trades.map((t) => t.tradeId));
-
-/** Zeilen vor 2025-01-01: Eine Lieferung, die damit endet, reicht bis zum Ende des Erstabrufs. */
-const OLD = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/house/alt.pdf" });
-const OLD_SENATE = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/senate/alt/" });
 
 describe("Tagesjob", () => {
   test("übersetzt jede Trade-Zeile in den neutralen Trade mit Originaltexten", async () => {

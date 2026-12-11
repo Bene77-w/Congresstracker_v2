@@ -6,7 +6,6 @@ import { describe, expect, test } from "vitest";
 import type { CommitteeDirectory } from "../../shared/committees.ts";
 import type { ProfileFile } from "../../shared/legislators.ts";
 import { dataLayout } from "../../shared/paths.ts";
-import { createReadCopySource } from "../../storage/read-copy.ts";
 import * as jobs from "../jobs.ts";
 import {
   createFakeFmp,
@@ -15,6 +14,9 @@ import {
   type FmpTestContext,
   fakeLegislator,
   fakeTrade,
+  OLD,
+  OLD_SENATE,
+  readCopyIn,
   withSources,
 } from "../testing.ts";
 import { readCommitteeDirectory } from "./update-profiles.ts";
@@ -22,8 +24,6 @@ import { readCommitteeDirectory } from "./update-profiles.ts";
 const runWeeklyJob = (context: FmpTestContext) => jobs.runWeeklyJob(withSources(context));
 
 const newRoot = () => mkdtempSync(join(tmpdir(), "ct-profile-"));
-const OLD = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/house/alt.pdf" });
-const OLD_SENATE = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/senate/alt/" });
 
 /** Ein Wochenlauf mit Trades im House; `legislators` ist das Remote von congress-legislators. */
 function weekly(root: string, legislators: string, at: string, ...trades: Record<string, unknown>[]) {
@@ -33,12 +33,6 @@ function weekly(root: string, legislators: string, at: string, ...trades: Record
     transport: createFakeFmp({ "house-latest": [[...trades, OLD]], "senate-latest": [[OLD_SENATE]] }),
     clock: createTestClock(at),
   });
-}
-
-function readCopyIn(root: string) {
-  const lookup = createReadCopySource(dataLayout(root).readCopy).current();
-  if (lookup.state !== "ok") throw new Error(`Lesekopie nicht lesbar: ${lookup.state}`);
-  return lookup.readCopy;
 }
 
 const profileFile = (root: string, id: string): ProfileFile =>
