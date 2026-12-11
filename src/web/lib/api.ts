@@ -84,19 +84,24 @@ const tradeListKey = ["trade-liste"];
  * Eine Seite der Trade-Liste; der Server filtert und gruppiert. Beim Wechsel des Filters bleibt die
  * bisherige Seite stehen, bis die neue da ist.
  */
-const tradeListQuery = <T>(query: TradeListQuery, counted: boolean) => ({
+const tradeListOptions = <T>(query: TradeListQuery, counted: boolean) => ({
   queryKey: [...tradeListKey, query, counted],
-  queryFn: () => request<T>(`/api/trades?${tradeListSearch(query)}${counted ? "&zaehler=true" : ""}`),
+  queryFn: () => {
+    const search = new URLSearchParams(tradeListSearch(query));
+    if (counted) search.set("zaehler", "true");
+    return request<T>(`/api/trades?${search}`);
+  },
   placeholderData: keepPreviousData,
   staleTime: 60_000,
 });
 
 /** Seite einer fest gefilterten Trade-Liste (Profil, Ausschuss), ohne Zähler. */
-export const useTradeList = (query: TradeListQuery) => useQuery(tradeListQuery<TradeListPage>(query, false));
+export const useTradeList = (query: TradeListQuery) =>
+  useQuery(tradeListOptions<TradeListPage>(query, false));
 
 /** Seite der Trade-Tabelle mit den Zählern der Facetten. */
 export const useCountedTradeList = (query: TradeListQuery) =>
-  useQuery(tradeListQuery<CountedTradeListPage>(query, true));
+  useQuery(tradeListOptions<CountedTradeListPage>(query, true));
 
 /** Alle Mitglieder ab dem 119. Kongress. */
 export const useMembers = () =>
@@ -106,7 +111,7 @@ export const useMembers = () =>
     staleTime: 60_000,
   });
 
-/** Ein Profil mit seinen Trades. */
+/** Ein Profil mit Kennzahlen seiner Trades; die Trades selbst liefert {@link useTradeList}. */
 export const useMember = (bioguide: string) =>
   useQuery({
     queryKey: ["abgeordnete", bioguide],
@@ -122,7 +127,7 @@ export const useCommittees = () =>
     staleTime: 60_000,
   });
 
-/** Ein Ausschuss mit Mitgliedern und Trades. */
+/** Ein Ausschuss mit Unterausschüssen und Mitgliedern; die Trades liefert {@link useTradeList}. */
 export const useCommittee = (code: string) =>
   useQuery({
     queryKey: ["ausschuesse", code],
