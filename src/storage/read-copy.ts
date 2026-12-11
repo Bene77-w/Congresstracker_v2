@@ -262,17 +262,16 @@ export interface ReadCopy {
   listProblems(): Problem[];
   /** Alle Mitglieder mit der Zahl ihrer Trades. */
   listMembers(): (Member & { tradeCount: number })[];
-  /** Ein Mitglied mit seinen Trades (neueste zuerst) und Mitgliedschaften, `null` ohne Profil. */
-  member(bioguide: string): (Member & { trades: Trade[]; mitgliedschaften: CommitteeMembership[] }) | null;
+  /** Ein Mitglied mit seinen Mitgliedschaften, `null` ohne Profil. */
+  member(bioguide: string): (Member & { mitgliedschaften: CommitteeMembership[] }) | null;
   /** Alle Ausschüsse mit der Zahl ihrer Mitglieder am Tag `day`. */
   listCommittees(day: string): (Committee & { mitglieder: number })[];
-  /** Ein Ausschuss mit Unterausschüssen, Mitgliedschaften und den Trades während der Mitgliedschaft. */
+  /** Ein Ausschuss mit Unterausschüssen und Mitgliedschaften. */
   committee(code: string): {
     committee: Committee;
     parent: Committee | null;
     unterausschuesse: Committee[];
     mitglieder: (MembershipRow & { seat: Seat; profile: Member["profile"] })[];
-    trades: Trade[];
   } | null;
   /**
    * Mitgliedschaften der Person am Handelsdatum (Glossar: Mitgliedschaften zu einem Datum, mit
@@ -362,7 +361,8 @@ const TRADE_ORDER = `"disclosureDate" DESC, sortiername, ptr_id, "transactionDat
  * Der Zeitraum `m` der Mitgliedschaft enthält das Handelsdatum des Trades `t`. Die Zeiträume sind die
  * der Lesefunktion „Mitgliedschaften zu einem Datum“ mit Korrekturen (`membershipPeriods`), die Suche
  * nach dem Zeitraum, der den Tag enthält, ergibt dieselben Sitze wie `membershipsOn`. Einzige Stelle
- * für Ausschuss-Seite, Trade-Seite und die Facette „Ausschuss am Handelsdatum“.
+ * für die Trade-Seite und die Facette „Ausschuss am Handelsdatum“, die auch die Trades der
+ * Ausschuss-Seite auswählt.
  */
 // Vakanzen aus Korrekturen (`sitz` = 'null') sind keine Mitgliedschaft.
 const ON_TRADE_DATE = `m.bioguide = t.bioguide AND m.sitz <> 'null' AND t."transactionDate" = date(t."transactionDate") AND t."transactionDate" >= m.von AND t."transactionDate" < m.bis`;
@@ -374,7 +374,6 @@ function readCopy(db: Database): ReadCopy {
     "SELECT a.bioguide, a.profil, (SELECT count(*) FROM trades t WHERE t.bioguide = a.bioguide) AS anzahl FROM abgeordnete a",
   );
   const oneMember = db.prepare("SELECT profil FROM abgeordnete WHERE bioguide = ?");
-  const memberTrades = db.prepare(`SELECT * FROM trades WHERE bioguide = ? ORDER BY ${TRADE_ORDER}`);
   const memberSeats = db.prepare(
     "SELECT m.*, c.name, c.kammer, c.oberausschuss, c.aktiv FROM mitgliedschaften m JOIN ausschuesse c USING (code) WHERE m.bioguide = ? ORDER BY m.code, m.von",
   );
@@ -385,10 +384,6 @@ function readCopy(db: Database): ReadCopy {
   const subcommittees = db.prepare("SELECT * FROM ausschuesse WHERE oberausschuss = ? ORDER BY name");
   const committeeSeats = db.prepare(
     "SELECT m.*, a.profil FROM mitgliedschaften m JOIN abgeordnete a USING (bioguide) WHERE m.code = ? AND m.sitz <> 'null' ORDER BY m.von, m.bioguide",
-  );
-  // Trades, deren Handelsdatum in einen Zeitraum der Mitgliedschaft fällt.
-  const committeeTrades = db.prepare(
-    `SELECT t.* FROM trades t JOIN mitgliedschaften m ON ${ON_TRADE_DATE} WHERE m.code = ? ORDER BY ${TRADE_ORDER}`,
   );
   const seatsOnTradeDate = `SELECT t.trade_id, m.*, c.name, c.kammer, c.oberausschuss, c.aktiv FROM trades t JOIN mitgliedschaften m ON ${ON_TRADE_DATE} JOIN ausschuesse c USING (code)`;
   const allSeatsOnTradeDate = db.prepare(`${seatsOnTradeDate} ORDER BY t.trade_id, m.code`);
@@ -425,12 +420,11 @@ function readCopy(db: Database): ReadCopy {
     member(bioguide) {
       const row = oneMember.get(bioguide) as { profil: string } | undefined;
       if (!row) return null;
-      const trades = (memberTrades.all(bioguide) as TradeRecord[]).map(toTrade);
       const mitgliedschaften = (memberSeats.all(bioguide) as unknown as CommitteeRow[]).map((r) => ({
         ...toMembership(r),
         committee: toCommittee(r),
       }));
-      return { bioguide, profile: JSON.parse(row.profil), trades, mitgliedschaften };
+      return { bioguide, profile: JSON.parse(row.profil), mitgliedschaften };
     },
     listCommittees: (day) =>
       (allCommittees.all(day, day) as unknown as (CommitteeRow & { anzahl: number })[]).map((r) => ({
@@ -454,7 +448,6 @@ function readCopy(db: Database): ReadCopy {
             profile: JSON.parse(r.profil),
           }),
         ),
-        trades: (committeeTrades.all(code) as TradeRecord[]).map(toTrade),
       };
     },
     membershipsOnTradeDate(tradeId) {

@@ -151,10 +151,21 @@ export interface MembershipRow {
   korrektur: CorrectionRef | null;
 }
 
-/** Profilseite: Steckbrief, alle Trades der Person (neueste zuerst) und der Zeitstrahl. */
+/**
+ * Profilseite: Steckbrief mit Kennzahlen über alle Trades der Person und der Zeitstrahl. Die Trades
+ * selbst liefert die Trade-Liste seitenweise (Filter `person`).
+ */
 export interface MemberDetail extends Member {
   serving: boolean;
-  trades: Trade[];
+  kennzahlen: {
+    trades: number;
+    ptrMeldungen: number;
+    kaeufe: number;
+    /** Verkäufe und Teilverkäufe. */
+    verkaeufe: number;
+    /** Meldedatum des neuesten Trades, `null` ohne Trades. */
+    letzteMeldung: string | null;
+  };
   mitgliedschaften: (CommitteeMembership & { aktuell: boolean })[];
   /** Sektor-Aufteilung der Trades (Sektor am Handelsdatum, `null`: ohne Angabe), häufigste zuerst. */
   sektoren: { sektor: string | null; trades: number }[];
@@ -165,12 +176,14 @@ export interface CommitteeSummary extends Committee {
   mitglieder: number;
 }
 
-/** Ausschuss-Seite: Ober- und Unterausschüsse, Mitglieder mit Zeiträumen, Trades während der Mitgliedschaft. */
+/**
+ * Ausschuss-Seite: Ober- und Unterausschüsse und Mitglieder mit Zeiträumen. Die Trades während der
+ * Mitgliedschaft liefert die Trade-Liste seitenweise (Filter `ausschuss`).
+ */
 export interface CommitteeDetail extends Committee {
   parent: Committee | null;
   unterausschuesse: Committee[];
   mitglieder: (MembershipRow & { seat: Seat; profile: ProfileValue; aktuell: boolean })[];
-  trades: Trade[];
 }
 
 export type ReadCopyState =

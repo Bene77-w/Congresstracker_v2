@@ -23,7 +23,8 @@ const columns = column.columns([
     header: "Meldedatum",
     cell: (info) => formatDay(info.getValue()),
   }),
-  column.accessor("person", {
+  column.accessor((r) => r.person, {
+    id: "person",
     header: "Person",
     cell: ({ row: { original: r } }) =>
       r.trade.bioguide ? (
@@ -92,6 +93,18 @@ function groupLabel(
   return [trade.symbol, trade.description].filter(Boolean).join(" · ") || NO_VALUE;
 }
 
+export type TradeColumn =
+  | "meldedatum"
+  | "person"
+  | "partei"
+  | "kammer"
+  | "wertpapier"
+  | "typ"
+  | "handelsdatum"
+  | "betrag"
+  | "rendite";
+
+const NO_COLUMNS: readonly TradeColumn[] = [];
 const cell = "px-2 py-2 align-top";
 // Daten und Typ brechen nicht um; der übrige Text darf, damit die Tabelle ab 1280 px ohne Scrollen passt.
 const NO_WRAP = new Set(["meldedatum", "typ", "handelsdatum"]);
@@ -106,6 +119,8 @@ export function TradeTable({
   grouping,
   busy,
   committeeLabel,
+  caption,
+  hidden = NO_COLUMNS,
 }: {
   ref?: Ref<HTMLTableElement>;
   sections: TradeListSection[];
@@ -114,13 +129,18 @@ export function TradeTable({
   /** Die Seite wird gerade ersetzt. */
   busy: boolean;
   committeeLabel: (code: string) => string;
+  /** Sichtbare Beschriftung; ohne heißt die Tabelle nur für Screenreader „Trades“. */
+  caption?: string | undefined;
+  /** Ausgeblendete Spalten, etwa die Person auf ihrem Profil. */
+  hidden?: readonly TradeColumn[] | undefined;
 }) {
+  const visible = useMemo(() => columns.filter((c) => !hidden.includes(c.id as TradeColumn)), [hidden]);
   // Jeder Trade einmal als Zeile von TanStack Table; die Abschnitte verweisen über die ID darauf.
   const data = useMemo(
     () => [...new Map(sections.flatMap((s) => s.zeilen).map((r) => [r.trade.tradeId, r])).values()],
     [sections],
   );
-  const table = useTable({ features, columns, data, getRowId: (r) => r.trade.tradeId });
+  const table = useTable({ features, columns: visible, data, getRowId: (r) => r.trade.tradeId });
   const rowsById = new Map(table.getRowModel().rows.map((row) => [row.id, row]));
   const groups = sections.map(({ schluessel, trades, zeilen }) => ({
     key: schluessel ?? "",
@@ -137,7 +157,9 @@ export function TradeTable({
         aria-busy={busy}
         className={cn("w-full border-collapse", busy && "opacity-60")}
       >
-        <caption className="sr-only">Trades</caption>
+        <caption className={caption ? "px-2 pt-3 pb-2 text-left font-semibold text-lg" : "sr-only"}>
+          {caption ?? "Trades"}
+        </caption>
         <thead>
           {table.getHeaderGroups().map((headerGroup) => (
             <tr
@@ -156,7 +178,7 @@ export function TradeTable({
           <tbody key={key}>
             {grouping && items[0] && (
               <tr className="border-line border-b bg-accent-soft">
-                <th scope="rowgroup" colSpan={columns.length} className={`${cell} text-left font-semibold`}>
+                <th scope="rowgroup" colSpan={visible.length} className={`${cell} text-left font-semibold`}>
                   {groupLabel(grouping, key, items[0].original, committeeLabel)}
                   <span className="ml-2 font-normal text-ink-muted text-sm">
                     {plural(trades, "Trade", "Trades")}

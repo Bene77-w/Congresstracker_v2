@@ -53,6 +53,7 @@ const FACETS = {
   betrag: (row: TradeRow) => [amountKey(row.trade.amount) ?? NO_VALUE],
   sektor: (row: TradeRow) => [row.sector || NO_VALUE],
   ausschuss: (row: TradeRow) => row.committees,
+  person: (row: TradeRow) => [row.trade.bioguide ?? NOT_ASSIGNED],
 } satisfies Record<string, (row: TradeRow) => readonly string[]>;
 export type FacetKey = keyof typeof FACETS;
 export const FACET_KEYS = Object.keys(FACETS) as FacetKey[];
@@ -80,6 +81,8 @@ export const tradeFilterSchema = z.strictObject({
   sektor: values.optional(),
   /** Ausschuss-Codes; ein Trade passt, wenn die Person am Handelsdatum in einem davon saß. */
   ausschuss: values.optional(),
+  /** BioGuide-IDs; {@link NOT_ASSIGNED} für Trades ohne Profil. */
+  person: values.optional(),
   /** Zeitraum nach Handelsdatum statt Meldedatum. */
   datum: z.literal("handel").optional(),
   von: z.iso.date().optional(),
@@ -127,16 +130,25 @@ function amountValue(value: string): string {
   return amountKey(amountFromPtr(value)) ?? NO_VALUE;
 }
 
-/** Filterzustand mit Seite, wie er in der URL der Trade-Tabelle steht; die erste Seite fehlt. */
-export type TradeListQuery = TradeFilter & { seite?: number };
+/** Seite einer Trade-Liste in der URL; die erste fehlt. */
+export type PageQuery = { seite?: number };
+
+/** Filterzustand mit Seite, wie er in der URL der Trade-Tabelle steht. */
+export type TradeListQuery = TradeFilter & PageQuery;
 
 const pageSchema = z.number().int().min(2);
 
-/** Liest Filter und Seite nachsichtig, wie {@link parseTradeFilter}; die Seite steht zuletzt. */
-export function parseTradeListQuery(search: Record<string, unknown>): TradeListQuery {
+/** Liest die Seite nachsichtig: Eine ungültige Angabe ergibt die erste. */
+export function parsePageQuery(search: Record<string, unknown>): PageQuery {
   const seite = pageSchema.safeParse(search.seite);
-  return { ...parseTradeFilter(search), ...(seite.success && { seite: seite.data }) };
+  return seite.success ? { seite: seite.data } : {};
 }
+
+/** Liest Filter und Seite nachsichtig, wie {@link parseTradeFilter}; die Seite steht zuletzt. */
+export const parseTradeListQuery = (search: Record<string, unknown>): TradeListQuery => ({
+  ...parseTradeFilter(search),
+  ...parsePageQuery(search),
+});
 
 /** Suchparameter der API zu einer Abfrage: jeder Wert als JSON. */
 export const tradeListSearch = (query: TradeListQuery) =>
@@ -199,6 +211,8 @@ const FACET_ORDER: Record<FacetKey, (a: string, b: string) => number> = {
   sektor: lastThen(NO_VALUE),
   // Nach Code: Unterausschüsse stehen direkt unter ihrem Ausschuss.
   ausschuss: (a, b) => a.localeCompare(b, "en"),
+  // Nach ID; die SPA ordnet nach Namen.
+  person: lastThen(NOT_ASSIGNED),
 };
 
 export interface FacetCounts {

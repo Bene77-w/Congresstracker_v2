@@ -41,6 +41,17 @@ test("ein Profil ist per Direktlink erreichbar, mit Trades, Links und Zurück", 
   await expect(page.getByText("Erfundene Führungsrolle")).toBeVisible();
 });
 
+test("vom Profil führt „weiter filtern“ zu den Trades der Person, gelesene eingeschlossen", async ({
+  page,
+}) => {
+  await page.goto("/abgeordnete/X000001");
+  await page.getByRole("link", { name: "Unter „Trades“ weiter filtern" }).click();
+  await expect(page).toHaveURL(/\/trades\?status=alle&person=/);
+  await expect(page.getByRole("group", { name: "Person" }).getByLabel(/Erika Muster/)).toBeChecked();
+  await expect(page.getByRole("table", { name: "Trades" }).getByRole("row")).toHaveCount(4);
+  await expectNoA11yViolations(page);
+});
+
 test("im Posteingang führt eine PTR-Meldung zum Profil, ohne Profil steht „nicht zugeordnet“", async ({
   page,
 }) => {

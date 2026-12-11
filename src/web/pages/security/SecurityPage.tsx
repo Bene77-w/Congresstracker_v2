@@ -5,7 +5,7 @@ import {
   type Classification,
   type ClassificationChange,
 } from "../../../shared/classification.ts";
-import { ASSET_TYPE_LABELS } from "../../../shared/trade-values.ts";
+import { ASSET_TYPE_LABELS, tradeDirection } from "../../../shared/trade-values.ts";
 import {
   CLASSIFICATION_LABELS,
   ClassificationList,
@@ -15,7 +15,7 @@ import { ErrorState, Loading, Page } from "../../components/Page.tsx";
 import { PriceChart } from "../../components/PriceChart.tsx";
 import { TradeTable } from "../../components/TradeTable.tsx";
 import { useSecurity, useSourceLabel } from "../../lib/api.ts";
-import { formatDay, plural, tradeDirection } from "../../lib/format.ts";
+import { formatDay, plural } from "../../lib/format.ts";
 
 /** Wertpapier-Seite: Klassifikation mit ihren Änderungen, Kurschart seit 2025 mit allen Trades, Liste der Trades. */
 export function SecurityPage() {
