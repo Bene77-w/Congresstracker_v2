@@ -57,7 +57,8 @@ export function TradesPage() {
   return (
     <Page title="Trades">
       <QueryState
-        queries={[list, committees, members]}
+        // Ohne Mitgliederliste stehen in der Facette „Person“ die BioGuide-IDs.
+        queries={[list, committees]}
         label="Trades werden geladen"
         render={() =>
           list.data && (

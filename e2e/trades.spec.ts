@@ -179,6 +179,17 @@ test("die Tabelle blättert seitenweise, die Seite steht in der URL, ein neuer F
       .check();
     await expect(count(page)).toHaveText("1 Trade");
     await expect(pager).toHaveCount(0);
+
+    // Das Profil blättert ebenso, per Direktlink und mit Zurück.
+    await page.goto(`${dashboard.url}/abgeordnete/X000001?seite=2`);
+    const profileTrades = page.getByRole("table", { name: "Trades" });
+    await expect(pager).toContainText("Seite 2 von 3");
+    await pager.getByRole("link", { name: "Nächste Seite" }).click();
+    await expect(page).toHaveURL(/\/abgeordnete\/X000001\?seite=3$/);
+    await expect(profileTrades.locator("tbody tr")).toHaveCount(53);
+    await expect(profileTrades).toBeFocused();
+    await page.goBack();
+    await expect(pager).toContainText("Seite 2 von 3");
   } finally {
     await dashboard.stop();
   }
