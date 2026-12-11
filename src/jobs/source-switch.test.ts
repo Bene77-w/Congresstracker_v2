@@ -10,7 +10,6 @@ import type { ProfileFile } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
 import type { Part } from "../shared/sources.ts";
 import { readJobStatus } from "../storage/job-status.ts";
-import { createReadCopySource } from "../storage/read-copy.ts";
 import {
   createErfundenerServer,
   ERFUNDEN,
@@ -30,13 +29,13 @@ import {
   fakeLegislator,
   fakePriceRows,
   fakeTrade,
+  OLD,
+  OLD_SENATE,
+  readCopyIn,
 } from "./testing.ts";
 
 type Selection = { [P in Part]?: string };
 type FmpFake = ReturnType<typeof createFakeFmp>;
-
-const OLD = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/house/alt.pdf" });
-const OLD_SENATE = fakeTrade({ disclosureDate: "2024-12-20", link: "https://example.org/senate/alt/" });
 
 /** FMP mit einem Kauf von ACME und Kursen bis `lastDay` ab dem verlangten Tag. */
 const fakeFmp = (lastDay = "2026-12-01") =>
@@ -81,11 +80,7 @@ function setup(legislators = createLegislatorsRepo([{ datum: "2026-10-01", curre
     daily: (auswahl: Selection = {}) => jobs.runDailyJob(context(auswahl)),
     weekly: (auswahl: Selection = {}) => jobs.runWeeklyJob(context(auswahl)),
     scheduled: (auswahl: Selection = {}) => jobs.runScheduledJobs(context(auswahl)),
-    readCopy() {
-      const lookup = createReadCopySource(dataLayout(root).readCopy).current();
-      if (lookup.state !== "ok") throw new Error(`Lesekopie nicht lesbar: ${lookup.state}`);
-      return lookup.readCopy;
-    },
+    readCopy: () => readCopyIn(root),
   };
 }
 
