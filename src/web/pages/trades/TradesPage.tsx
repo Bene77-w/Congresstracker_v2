@@ -2,6 +2,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { memberName } from "../../../shared/legislators.ts";
 import {
+  type CountedTradeListPage,
   FACET_KEYS,
   type FacetKey,
   GROUPINGS,
@@ -9,12 +10,11 @@ import {
   parseTradeFilter,
   selectedValues,
   type TradeFilter,
-  type TradeListPage,
 } from "../../../shared/trade-filter.ts";
 import { amountKeyLabel, TRADE_TYPE_LABELS, type TradeType } from "../../../shared/trade-values.ts";
 import { Page, QueryState } from "../../components/Page.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { newFilterId, useCommittees, useMembers, useSaveFilter, useTradeList } from "../../lib/api.ts";
+import { newFilterId, useCommittees, useCountedTradeList, useMembers, useSaveFilter } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { chamberLabel, plural } from "../../lib/format.ts";
 import { TradeList } from "./TradeList.tsx";
@@ -25,7 +25,7 @@ import { TradeList } from "./TradeList.tsx";
  */
 export function TradesPage() {
   const query = useSearch({ from: "/trades" });
-  const list = useTradeList(query);
+  const list = useCountedTradeList(query);
   const committees = useCommittees();
   const members = useMembers();
   // Ausschuss-Code → Name; ein Unterausschuss trägt den Namen seines Ausschusses voran.
@@ -103,7 +103,7 @@ function TradeExplorer({
   committeeLabel,
   person,
 }: {
-  page: TradeListPage;
+  page: CountedTradeListPage;
   /** Die angezeigte Seite gehört noch zum vorigen Filter oder zur vorigen Seite. */
   updating: boolean;
   committeeLabel: (code: string) => string;

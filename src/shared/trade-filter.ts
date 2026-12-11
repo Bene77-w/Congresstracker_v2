@@ -174,19 +174,27 @@ export const selectedValues = (filter: TradeFilter, key: FacetKey): readonly str
 
 const isDay = (value: string | null): value is string => isoDate.safeParse(value).success;
 
-/** Passt der Trade zum Filter? `skip` lässt eine Facette oder den Status außer Acht (für Zähler). */
-function matches(row: TradeRow, filter: TradeFilter, skip?: FacetKey | "status"): boolean {
-  if (skip !== "status" && filter.status !== "alle" && !row.unread) return false;
-  if (filter.von || filter.bis) {
+/** Einschränkungen des Filters: Status, Zeitraum und je Facette die gewählten Werte. */
+type Constraint = FacetKey | "status" | "zeitraum";
+
+/** Erfüllt der Trade die Einschränkung `key`? */
+function satisfies(row: TradeRow, filter: TradeFilter, key: Constraint): boolean {
+  if (key === "status") return filter.status === "alle" || row.unread;
+  if (key === "zeitraum") {
+    if (!filter.von && !filter.bis) return true;
     // Ein Handelsdatum, das kein Datum ist, liegt in keinem Zeitraum.
     const day = filter.datum === "handel" ? row.trade.transactionDate : row.trade.disclosureDate;
-    if (!isDay(day) || (filter.von && day < filter.von) || (filter.bis && day > filter.bis)) return false;
+    return isDay(day) && !(filter.von && day < filter.von) && !(filter.bis && day > filter.bis);
   }
-  return FACET_KEYS.every((key) => {
-    const selected = selectedValues(filter, key);
-    return key === skip || selected.length === 0 || FACETS[key](row).some((v) => selected.includes(v));
-  });
+  const selected = selectedValues(filter, key);
+  return selected.length === 0 || FACETS[key](row).some((v) => selected.includes(v));
 }
+
+const CONSTRAINTS: readonly Constraint[] = ["status", "zeitraum", ...FACET_KEYS];
+
+/** Passt der Trade zum Filter? */
+const matches = (row: TradeRow, filter: TradeFilter) =>
+  CONSTRAINTS.every((key) => satisfies(row, filter, key));
 
 export const filterTrades = (rows: TradeRow[], filter: TradeFilter) =>
   rows.filter((row) => matches(row, filter));
@@ -222,24 +230,32 @@ export interface FacetCounts {
   facets: Record<FacetKey, [value: string, count: number][]>;
 }
 
-/** Zähler zum aktuellen Filter: je Facette ohne deren eigene Auswahl, damit weitere Werte wählbar bleiben. */
+/**
+ * Zähler zum aktuellen Filter: je Facette ohne deren eigene Auswahl, damit weitere Werte wählbar
+ * bleiben. Ein Durchgang über den Bestand: Ein Trade zählt überall, wenn er den Filter erfüllt, und
+ * sonst nur dort, wo er an genau einer Einschränkung scheitert.
+ */
 export function facetCounts(rows: TradeRow[], filter: TradeFilter): FacetCounts {
   const status = { neu: 0, alle: 0 };
+  // Gewählte Werte bleiben sichtbar (und abwählbar), auch wenn der Bestand sie nicht mehr enthält.
+  const counts = Object.fromEntries(
+    FACET_KEYS.map((key) => [key, new Map(selectedValues(filter, key).map((value) => [value, 0]))]),
+  ) as Record<FacetKey, Map<string, number>>;
   for (const row of rows) {
-    if (!matches(row, filter, "status")) continue;
-    status.alle++;
-    if (row.unread) status.neu++;
-  }
-  const facets = {} as FacetCounts["facets"];
-  for (const key of FACET_KEYS) {
-    // Gewählte Werte bleiben sichtbar (und abwählbar), auch wenn der Bestand sie nicht mehr enthält.
-    const counts = new Map(selectedValues(filter, key).map((value) => [value, 0]));
-    for (const row of rows) {
-      const match = Number(matches(row, filter, key));
-      for (const value of FACETS[key](row)) counts.set(value, (counts.get(value) ?? 0) + match);
+    const failed = CONSTRAINTS.filter((key) => !satisfies(row, filter, key));
+    const countsFor = (key: Constraint) => failed.length === 0 || (failed.length === 1 && failed[0] === key);
+    if (countsFor("status")) {
+      status.alle++;
+      if (row.unread) status.neu++;
     }
-    facets[key] = [...counts].sort(([a], [b]) => FACET_ORDER[key](a, b));
+    for (const key of FACET_KEYS) {
+      const n = Number(countsFor(key));
+      for (const value of FACETS[key](row)) counts[key].set(value, (counts[key].get(value) ?? 0) + n);
+    }
   }
+  const facets = Object.fromEntries(
+    FACET_KEYS.map((key) => [key, [...counts[key]].sort(([a], [b]) => FACET_ORDER[key](a, b))]),
+  ) as FacetCounts["facets"];
   return { status, facets };
 }
 
@@ -284,11 +300,10 @@ export interface TradeListSection {
   zeilen: TradeRow[];
 }
 
-/** Eine Seite der Trade-Tabelle mit den Zählern über den ganzen Bestand. */
+/** Eine Seite der Trade-Tabelle. */
 export interface TradeListPage {
   /** Trades zum Filter; ein Trade in mehreren Gruppen zählt einmal. */
   trades: number;
-  zaehler: FacetCounts;
   seite: number;
   seiten: number;
   /** Gruppierung, zu der die Abschnitte gehören; `null` flach. */
@@ -298,8 +313,14 @@ export interface TradeListPage {
 }
 
 /**
- * Filtert, zählt und gruppiert den Bestand und schneidet die verlangte Seite heraus. Eine Seite
- * hinter der letzten zeigt die letzte.
+ * Eine Seite mit den Zählern über den ganzen Bestand, für die Trade-Tabelle mit Facetten. Fest
+ * gefilterte Listen (Profil, Ausschuss) brauchen sie nicht; `/api/trades` liefert sie auf Anfrage.
+ */
+export type CountedTradeListPage = TradeListPage & { zaehler: FacetCounts };
+
+/**
+ * Filtert und gruppiert den Bestand und schneidet die verlangte Seite heraus. Eine Seite hinter der
+ * letzten zeigt die letzte.
  */
 export function tradeListPage(rows: TradeRow[], query: TradeListQuery): TradeListPage {
   const visible = filterTrades(rows, query);
@@ -317,7 +338,6 @@ export function tradeListPage(rows: TradeRow[], query: TradeListQuery): TradeLis
   }
   return {
     trades: visible.length,
-    zaehler: facetCounts(rows, query),
     seite,
     seiten,
     gruppe: query.gruppe ?? null,

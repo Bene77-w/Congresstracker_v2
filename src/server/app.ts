@@ -27,6 +27,8 @@ import { latestTerm, memberName, servingOn } from "../shared/legislators.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL, noPriceReason, type PricePoint, tradeReturns } from "../shared/prices.ts";
 import {
+  type CountedTradeListPage,
+  facetCounts,
   NOT_ASSIGNED,
   parseTradeFilter,
   parseTradeListQuery,
@@ -264,13 +266,18 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     return c.json(filing);
   });
 
-  // Trade-Tabelle: Filter, Zähler, Gruppen und eine Seite; der Filterzustand kommt wie in der URL der SPA.
+  // Trade-Liste: Filter, Gruppen und eine Seite, mit `zaehler=true` auch die Zähler der Facetten; der
+  // Filterzustand kommt wie in der URL der SPA.
   app.get("/api/trades", (c) => {
     const lookup = readCopies.current();
     if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
     const read = readPtrIds();
     const rows = tradeRows(lookup.readCopy).map((row) => ({ ...row, unread: !read.has(row.trade.ptrId) }));
-    return c.json(tradeListPage(rows, parseTradeListQuery(readSearchParams(c.req.query()))));
+    const query = parseTradeListQuery(readSearchParams(c.req.query()));
+    const page = tradeListPage(rows, query);
+    if (c.req.query("zaehler") !== "true") return c.json(page);
+    const counted: CountedTradeListPage = { ...page, zaehler: facetCounts(rows, query) };
+    return c.json(counted);
   });
 
   app.get("/api/abgeordnete", (c) => {

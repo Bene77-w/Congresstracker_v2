@@ -16,6 +16,7 @@ import type {
 } from "../../shared/api.ts";
 import type { Part } from "../../shared/sources.ts";
 import {
+  type CountedTradeListPage,
   type SavedFilter,
   type TradeListPage,
   type TradeListQuery,
@@ -80,16 +81,22 @@ export const useFiling = (ptrId: string) =>
 const tradeListKey = ["trade-liste"];
 
 /**
- * Eine Seite der Trade-Tabelle mit Zählern; der Server filtert, zählt und gruppiert. Beim Wechsel
- * des Filters bleibt die bisherige Seite stehen, bis die neue da ist.
+ * Eine Seite der Trade-Liste; der Server filtert und gruppiert. Beim Wechsel des Filters bleibt die
+ * bisherige Seite stehen, bis die neue da ist.
  */
-export const useTradeList = (query: TradeListQuery) =>
-  useQuery({
-    queryKey: [...tradeListKey, query],
-    queryFn: () => request<TradeListPage>(`/api/trades?${tradeListSearch(query)}`),
-    placeholderData: keepPreviousData,
-    staleTime: 60_000,
-  });
+const tradeListQuery = <T>(query: TradeListQuery, counted: boolean) => ({
+  queryKey: [...tradeListKey, query, counted],
+  queryFn: () => request<T>(`/api/trades?${tradeListSearch(query)}${counted ? "&zaehler=true" : ""}`),
+  placeholderData: keepPreviousData,
+  staleTime: 60_000,
+});
+
+/** Seite einer fest gefilterten Trade-Liste (Profil, Ausschuss), ohne Zähler. */
+export const useTradeList = (query: TradeListQuery) => useQuery(tradeListQuery<TradeListPage>(query, false));
+
+/** Seite der Trade-Tabelle mit den Zählern der Facetten. */
+export const useCountedTradeList = (query: TradeListQuery) =>
+  useQuery(tradeListQuery<CountedTradeListPage>(query, true));
 
 /** Alle Mitglieder ab dem 119. Kongress. */
 export const useMembers = () =>

@@ -321,7 +321,7 @@ describe("Seiten der Trade-Tabelle", () => {
   test("ohne Treffer gibt es eine leere erste Seite, die Zähler bleiben", () => {
     const empty = tradeListPage(many, { typ: ["tausch"] });
     expect(empty).toMatchObject({ trades: 0, seite: 1, seiten: 1, gruppen: [] });
-    expect(empty.zaehler.facets.typ).toEqual([
+    expect(facetCounts(many, { typ: ["tausch"] }).facets.typ).toEqual([
       ["kauf", 150],
       ["tausch", 0],
     ]);
