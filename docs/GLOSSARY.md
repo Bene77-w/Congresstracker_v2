@@ -2,8 +2,6 @@
 
 ## Kongress und Profile
 
-**Abgeordnete** sind alle Mitglieder von House und Senat ab dem 119. Kongress, je mit BioGuide-ID und Profil.
-
 **Mitgliedschaft** ist der Verlauf der Sitze einer Person in genau einem Ausschuss-Code als Zeiträume `[von, bis)`; ein **Sitz** besteht aus Seite, Rang und Originaltitel, `null` heißt kein Mitglied. Ein Zeitraum endet spätestens am Beginn des nächsten Kongresses.
 
 **Rolle** ist die Funktion eines Mitglieds in genau einem Ausschuss oder Unterausschuss: `chair`, `vice_chair`, `ranking_member`, `ex_officio` oder `member`. Gespeichert wird der Originaltitel der Quelle (`Chair`, `Chairman`, `Chairwoman` und `Cochairman` werden zu `chair`); ob es eine Rolle im Haupt- oder Unterausschuss ist, ergibt sich aus dem Ausschuss-Code.
@@ -28,25 +26,17 @@
 
 **Tagesjob** holt Trades (ein Monat zurück), Tickerwechsel und Kurse; **Wochenjob** holt Trades (365 Tage zurück), Profile und Klassifikation und entfernt als einziger Trades als „nicht mehr geliefert“. Beide bauen am Ende die Lesekopie neu.
 
-**Bestand** sind die Trades mit Meldedatum ab 2025-01-01 und die Abgeordneten ab dem 119. Kongress.
-
 **Meldedatum** ist der Tag der Einreichung einer PTR-Meldung (FMP `disclosureDate`), **Handelsdatum** der Tag des Trades (`transactionDate`, kann Text sein). Abruf und Bestand richten sich nach dem Meldedatum, Ausschüsse, Klassifikation, Tickerwechsel und Rendite nach dem Handelsdatum.
 
 **Zeitgrenze** ist das älteste Meldedatum, bis zu dem ein Trade-Abruf reicht: täglich ein Kalendermonat, wöchentlich 365 Tage, nie vor 2025-01-01, nach einer Lücke (Quellwechsel, Stillstand) ein Monat vor dem letzten vollständigen Abruf. Der **Erstabruf** reicht je Kammer bis 2025-01-01, solange bei der Trade-Quelle kein vollständiger Abruf bis dorthin vorliegt.
 
 **Vollständiger Abruf** ist ein Trade-Abruf einer Kammer, bei dem jede Seite vor der Seitengrenze ankam, jede Antwort das erwartete Format hat, die gültigen Meldedaten nie steigen (sonst „unsortiert“, nichts wird übernommen) und die Zeitgrenze erreicht wurde oder nach Seite 0 eine leere Seite kam („ende der daten“). Einzelne fehlerhafte Zeilen stören nicht; bei „ende der daten“ deckt er nur Meldedaten nach dem ältesten gelieferten ab.
 
-**Letzter vollständiger Abruf** ist das Ende des jüngsten Laufs der Trade-Quelle der Lesekopie, in dem beide Kammern vollständig waren; nach 168 Stunden entsteht eine Meldung.
-
 **Nicht mehr geliefert** ist ein Trade, der in einem vollständigen Wochenabruf nach seiner letzten Lieferung fehlt, obwohl sein Meldedatum im abgedeckten Zeitraum liegt und seine PTR-Meldung in diesem Abruf keine fehlerhaften Zeilen hat. Er verschwindet aus der Lesekopie und steht auf „Meldungen“, bis ein späterer Abruf ihn wieder liefert.
 
 ## Wertpapiere
 
 **Tickerwechsel** gilt nur für Trades mit Handelsdatum vor seinem Datum. Ein Trade mit altem Symbol am oder nach dem Wechsel behält sein Symbol, weil es inzwischen einer anderen Firma gehören kann.
-
-**Klassifikation** sind Sektor, Industry, SIC und Kennzeichen (ETF, Fonds, ADR, aktiv gehandelt) eines Wertpapiers, gezeigt im Stand am Handelsdatum.
-
-**Rendite** ist die Kursveränderung vom Schlusskurs am Handelstag (sonst dem letzten davor) bis 30, 90, 180 Tage danach oder bis zum letzten Kurs, neben `^GSPC` im selben Zeitraum und ohne Bewertung. Sie fehlt ohne Symbol, bei Anleihen und Optionen.
 
 ## Daten
 
@@ -63,7 +53,5 @@
 ## Dashboard
 
 **PTR-Meldung** ist ein Periodic Transaction Report, mit dem ein Mitglied mehrere Trades meldet. Ihre ID ist ein Hash der kanonischen Meldungs-URL (bei FMP `link`), damit „gelesen“ einen Quellwechsel übersteht.
-
-**Neu** heißt im Posteingang und in der Trade-Tabelle: Die PTR-Meldung ist ungelesen.
 
 **Meldung** ist ein Eintrag auf der Seite „Meldungen“: ein Problem (etwa fehlerhafte Zeile, unvollständiger Abruf) oder ein Hinweis (etwa Aufbauphase), mit stabilem Schlüssel. Sie gilt als erledigt, wenn der Nutzer sie als gelesen markiert; Mail gibt es nicht.

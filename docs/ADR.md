@@ -28,10 +28,6 @@ Abfragen brauchen eine Datenbank, die Rohdaten sollen aber unverändert und per 
 
 Nach einem Image-Wechsel baut erst der Job die Lesekopie im neuen Schema, das Dashboard wechselt danach; scheitert der Lauf, muss das alte Dashboard seine Lesekopie behalten. Deshalb zeigt `aktuell-v<n>.json` je Schemaversion auf deren Lesekopie, und fremde Verweise entfallen erst nach 14 Tagen ohne Umschalten (#48).
 
-## Job-Status liegt als JSON-Zeilen außerhalb der Lesekopie
-
-Ein gescheiterter Neubau oder ein vor der Anwendung abgebrochener Container muss auch bei alter Lesekopie sichtbar sein. Der Job-Status ist deshalb eine eigene JSONL-Datei, an die Job und Host-Wrapper ohne SQLite anhängen und die der Server direkt liest (#23, #36).
-
 ## Der Server filtert und blättert die Trade-Tabelle
 
 Mit dem echten Bestand (rund 17.500 Trades) brauchte die SPA, die alle Trades lud und im Browser filterte, 18 s für `/trades`, am Handy rund 60 s. Deshalb liefert `GET /api/trades` Seiten zu 100 Einträgen mit Zählern über den ganzen Bestand; Filter, Zähler und Gruppen bleiben reine Funktionen in `shared`. Das ersetzt die Vorgabe der Spec, im Browser zu filtern (#44).
