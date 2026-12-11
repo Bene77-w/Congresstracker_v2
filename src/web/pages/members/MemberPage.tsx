@@ -3,16 +3,9 @@ import type { ReactNode } from "react";
 import type { MemberDetail } from "../../../shared/api.ts";
 import { latestTerm, memberName } from "../../../shared/legislators.ts";
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
-import { TradeTable } from "../../components/TradeTable.tsx";
 import { useMember } from "../../lib/api.ts";
-import {
-  formatDay,
-  formatShare,
-  memberLinks,
-  seatLabel,
-  termChamber,
-  tradeDirection,
-} from "../../lib/format.ts";
+import { formatDay, formatShare, memberLinks, seatLabel, termChamber } from "../../lib/format.ts";
+import { FixedTradeList } from "../trades/TradeList.tsx";
 import { Timeline } from "./Timeline.tsx";
 
 /** Profil als Steckbrief: Stammdaten, Kennzahlen, Amtszeiten, Führungsrollen, Links und Trades. */
@@ -38,12 +31,10 @@ const card = "rounded-lg border border-line bg-surface shadow-card";
 const cell = "px-3.5 py-2.5";
 
 function Profile({ member }: { member: MemberDetail }) {
-  const { profile, bioguide, trades } = member;
+  const { profile, bioguide, kennzahlen } = member;
   const name = memberName(profile);
   const term = latestTerm(profile);
   const links = memberLinks(bioguide, name);
-  const ptrs = new Set(trades.map((t) => t.ptrId)).size;
-  const directions = trades.map((t) => tradeDirection(t.type));
 
   return (
     <Page title={name}>
@@ -66,12 +57,12 @@ function Profile({ member }: { member: MemberDetail }) {
                 <span className="font-mono">{profile.bioguide_previous.join(", ")}</span>
               </Fact>
             )}
-            <Fact label="Trades">{trades.length}</Fact>
-            <Fact label="PTR-Meldungen">{ptrs}</Fact>
+            <Fact label="Trades">{kennzahlen.trades}</Fact>
+            <Fact label="PTR-Meldungen">{kennzahlen.ptrMeldungen}</Fact>
             <Fact label="Käufe / Verkäufe">
-              {directions.filter((d) => d === "buy").length} / {directions.filter((d) => d === "sell").length}
+              {kennzahlen.kaeufe} / {kennzahlen.verkaeufe}
             </Fact>
-            <Fact label="Letzte Meldung">{formatDay(trades[0]?.disclosureDate ?? null)}</Fact>
+            <Fact label="Letzte Meldung">{formatDay(kennzahlen.letzteMeldung)}</Fact>
           </dl>
           <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-1">
             <ExternalLink href={links.bioguide}>Bioguide</ExternalLink>
@@ -140,19 +131,19 @@ function Profile({ member }: { member: MemberDetail }) {
         <Timeline periods={member.mitgliedschaften} />
       </section>
 
-      <TradeTable
-        trades={trades}
+      <FixedTradeList
+        filter={{ person: [bioguide] }}
         caption="Trades"
         empty="Keine Trades seit 2025."
-        columns={["meldedatum", "wertpapier", "typ", "handelsdatum", "betrag"]}
+        hidden={["person", "partei", "kammer"]}
       />
     </Page>
   );
 }
 
 /** Sektor-Aufteilung der Trades nach dem Sektor am Handelsdatum. */
-function Sectors({ member: { sektoren, trades } }: { member: MemberDetail }) {
-  if (trades.length === 0) return null;
+function Sectors({ member: { sektoren, kennzahlen } }: { member: MemberDetail }) {
+  if (kennzahlen.trades === 0) return null;
   return (
     <section aria-labelledby="sektoren" className={`${card} overflow-x-auto`}>
       <table className="w-full border-collapse">
@@ -175,7 +166,7 @@ function Sectors({ member: { sektoren, trades } }: { member: MemberDetail }) {
                 {sektor ?? "ohne Angabe"}
               </th>
               <td className={`${cell} tabular-nums`}>{n}</td>
-              <td className={`${cell} tabular-nums`}>{formatShare(n / trades.length)}</td>
+              <td className={`${cell} tabular-nums`}>{formatShare(n / kennzahlen.trades)}</td>
             </tr>
           ))}
         </tbody>

@@ -54,8 +54,15 @@ test("ein Direktlink öffnet den Filterzustand, Trades „nicht zugeordnet“ si
   page,
 }) => {
   await page.goto(`/trades?partei=${encodeURIComponent('["nicht zugeordnet"]')}`);
-  await expect(filters(page).getByRole("checkbox", { name: /^nicht zugeordnet/ })).toBeChecked();
+  const unassigned = (facet: string) =>
+    filters(page)
+      .getByRole("group", { name: facet })
+      .getByRole("checkbox", { name: /^nicht zugeordnet/ });
+  await expect(unassigned("Partei")).toBeChecked();
   await expect(count(page)).toHaveText("1 Trade");
+  // Auch als Person wählbar: Die Facette zählt zum Parteifilter.
+  await expect(unassigned("Person")).not.toBeChecked();
+  await expect(filters(page).getByRole("group", { name: "Person" })).toContainText("nicht zugeordnet 1");
   await expect(page.getByRole("table", { name: "Trades" })).toContainText("Lena Probe nicht zugeordnet");
 
   // Zeitraum nach Meldedatum, Grenze eingeschlossen.
@@ -172,6 +179,17 @@ test("die Tabelle blättert seitenweise, die Seite steht in der URL, ein neuer F
       .check();
     await expect(count(page)).toHaveText("1 Trade");
     await expect(pager).toHaveCount(0);
+
+    // Das Profil blättert ebenso, per Direktlink und mit Zurück.
+    await page.goto(`${dashboard.url}/abgeordnete/X000001?seite=2`);
+    const profileTrades = page.getByRole("table", { name: "Trades" });
+    await expect(pager).toContainText("Seite 2 von 3");
+    await pager.getByRole("link", { name: "Nächste Seite" }).click();
+    await expect(page).toHaveURL(/\/abgeordnete\/X000001\?seite=3$/);
+    await expect(profileTrades.locator("tbody tr")).toHaveCount(53);
+    await expect(profileTrades).toBeFocused();
+    await page.goBack();
+    await expect(pager).toContainText("Seite 2 von 3");
   } finally {
     await dashboard.stop();
   }

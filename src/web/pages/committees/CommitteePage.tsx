@@ -3,9 +3,9 @@ import type { CommitteeDetail } from "../../../shared/api.ts";
 import { latestTerm, memberName } from "../../../shared/legislators.ts";
 import { CorrectionNote } from "../../components/CorrectionNote.tsx";
 import { ErrorState, Loading, Page } from "../../components/Page.tsx";
-import { TradeTable } from "../../components/TradeTable.tsx";
 import { useCommittee } from "../../lib/api.ts";
 import { committeeChamberLabel, formatDay, roleLabel, sideLabel } from "../../lib/format.ts";
+import { FixedTradeList } from "../trades/TradeList.tsx";
 
 /** Ausschuss-Seite: Ober- und Unterausschüsse, Mitglieder mit Rolle und Zeitraum, ihre Trades. */
 export function CommitteePage() {
@@ -70,11 +70,11 @@ function Committee({ committee }: { committee: CommitteeDetail }) {
         empty="Keine früheren Mitgliedschaften."
         subcommittee={parent !== null}
       />
-      <TradeTable
-        trades={committee.trades}
+      <FixedTradeList
+        filter={{ ausschuss: [committee.code] }}
         caption="Trades der Mitglieder während ihrer Mitgliedschaft"
         empty="Keine Trades während einer Mitgliedschaft."
-        columns={["meldedatum", "person", "wertpapier", "typ", "handelsdatum", "betrag"]}
+        hidden={["kammer"]}
       />
     </Page>
   );

@@ -1,5 +1,4 @@
 import { type Seat as CommitteeSeat, type Role, roleOf } from "../../shared/committees.ts";
-import type { TradeType } from "../../shared/trade-values.ts";
 
 const dateFormat = new Intl.DateTimeFormat("de-DE", {
   day: "2-digit",
@@ -54,13 +53,6 @@ export const formatPoints = (value: number | null) =>
 export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(iso));
 
 export const chamberLabel = { house: "House", senate: "Senate" } as const;
-
-/** Kauf, Verkauf oder ein anderer Typ, wie die Quelle ihn liefert. */
-export function tradeDirection(type: TradeType): "buy" | "sell" | "other" {
-  if (type === "kauf") return "buy";
-  if (type === "verkauf" || type === "teilverkauf") return "sell";
-  return "other";
-}
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 

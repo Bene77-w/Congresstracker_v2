@@ -9,6 +9,7 @@ import {
   NO_VALUE,
   NOT_ASSIGNED,
   PAGE_SIZE,
+  parsePageQuery,
   parseTradeFilter,
   parseTradeListQuery,
   readSearchParams,
@@ -243,6 +244,31 @@ describe("Filterzustand", () => {
     expect(hits({ typ: ["receive"] })).toEqual(["r"]);
     expect(hits({ betrag: ["$1,001 - $15,000"] })).toEqual(["p", "s", "f"]);
     expect(hits({ betrag: ["$12,345.67"] })).toEqual(["r"]);
+  });
+});
+
+describe("Person", () => {
+  test("filtert nach BioGuide-ID, Trades ohne Profil unter „nicht zugeordnet“", () => {
+    expect(ids(filterTrades(rows, { status: "alle", person: ["Y000002"] }))).toEqual(["c"]);
+    expect(ids(filterTrades(rows, { status: "alle", person: [NOT_ASSIGNED, "Y000002"] }))).toEqual([
+      "c",
+      "d",
+    ]);
+  });
+
+  test("zählt je Person, „nicht zugeordnet“ zuletzt", () => {
+    expect(facetCounts(rows, { status: "alle" }).facets.person).toEqual([
+      ["X000001", 2],
+      ["Y000002", 1],
+      [NOT_ASSIGNED, 1],
+    ]);
+  });
+});
+
+describe("Seite in der URL", () => {
+  test("liest nur Seiten ab 2; alles andere ist die erste", () => {
+    expect(parsePageQuery({ seite: 3 })).toEqual({ seite: 3 });
+    for (const seite of [1, 0, -2, 2.5, "x", undefined]) expect(parsePageQuery({ seite })).toEqual({});
   });
 });
 

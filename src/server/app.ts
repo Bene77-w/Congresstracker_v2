@@ -36,6 +36,7 @@ import {
   tradeFilterSchema,
   tradeListPage,
 } from "../shared/trade-filter.ts";
+import { tradeDirection } from "../shared/trade-values.ts";
 import { containerProblems, lastCompleteFetch, readJobStatus } from "../storage/job-status.ts";
 import { createReadCopySource, type ReadCopy, type ReadCopyLookup } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
@@ -189,21 +190,31 @@ const tradeRows = perReadCopy((readCopy): Omit<TradeRow, "unread">[] => {
   );
 });
 
-/** Sektor-Aufteilung von Trades nach ihrem Kontext: häufigste zuerst, ohne Angabe zuletzt. */
-function sectorBreakdown(trades: Trade[], contexts: Map<string, TradeContext>): MemberDetail["sektoren"] {
+/**
+ * Kennzahlen und Sektor-Aufteilung der Trades einer Person (Zeilen neueste zuerst); Sektoren
+ * häufigste zuerst, ohne Angabe zuletzt.
+ */
+function memberStats(rows: Omit<TradeRow, "unread">[]): Pick<MemberDetail, "kennzahlen" | "sektoren"> {
+  const directions = rows.map((r) => tradeDirection(r.trade.type));
   const counts = new Map<string | null, number>();
-  for (const { tradeId } of trades) {
-    const sektor = contexts.get(tradeId)?.sector ?? null;
-    counts.set(sektor, (counts.get(sektor) ?? 0) + 1);
-  }
-  return [...counts]
-    .map(([sektor, n]) => ({ sektor, trades: n }))
-    .sort(
-      (a, b) =>
-        Number(a.sektor === null) - Number(b.sektor === null) ||
-        b.trades - a.trades ||
-        (a.sektor ?? "").localeCompare(b.sektor ?? "", "en"),
-    );
+  for (const { sector } of rows) counts.set(sector, (counts.get(sector) ?? 0) + 1);
+  return {
+    kennzahlen: {
+      trades: rows.length,
+      ptrMeldungen: new Set(rows.map((r) => r.trade.ptrId)).size,
+      kaeufe: directions.filter((d) => d === "buy").length,
+      verkaeufe: directions.filter((d) => d === "sell").length,
+      letzteMeldung: rows[0]?.trade.disclosureDate ?? null,
+    },
+    sektoren: [...counts]
+      .map(([sektor, n]) => ({ sektor, trades: n }))
+      .sort(
+        (a, b) =>
+          Number(a.sektor === null) - Number(b.sektor === null) ||
+          b.trades - a.trades ||
+          (a.sektor ?? "").localeCompare(b.sektor ?? "", "en"),
+      ),
+  };
 }
 
 /**
@@ -281,7 +292,7 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     const detail: MemberDetail = {
       ...member,
       serving: servingOn(member.profile, today),
-      sektoren: sectorBreakdown(member.trades, tradeContexts(lookup.readCopy)),
+      ...memberStats(tradeRows(lookup.readCopy).filter((r) => r.trade.bioguide === member.bioguide)),
       mitgliedschaften: member.mitgliedschaften.map((m) => ({
         ...m,
         aktuell: m.von <= today && today < m.bis,

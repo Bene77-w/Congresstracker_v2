@@ -21,8 +21,10 @@ import { dataLayout } from "../shared/paths.ts";
 import type { ActiveSources, SourceSelection } from "../shared/sources.ts";
 import { FAKE_SOURCES, fakeNeutralTrade } from "../shared/testing.ts";
 import {
+  NOT_ASSIGNED,
   type SavedFilter,
   type TradeListPage,
+  type TradeListQuery,
   type TradeRow,
   tradeListSearch,
 } from "../shared/trade-filter.ts";
@@ -35,9 +37,14 @@ const NO_PRICES = { series: new Map(), changes: [] };
 
 let webRoot: string;
 
-/** Alle Trades der Tabelle (Status „alle“); kleine Bestände passen auf die erste Seite. */
-async function allTradeRows(server: { request: (path: string) => Response | Promise<Response> }) {
-  const page = (await (await server.request("/api/trades?status=alle")).json()) as TradeListPage;
+/** Alle Trades der Tabelle zum Filter (Standard: alle); kleine Bestände passen auf die erste Seite. */
+async function allTradeRows(
+  server: { request: (path: string) => Response | Promise<Response> },
+  query: TradeListQuery = { status: "alle" },
+) {
+  const page = (await (
+    await server.request(`/api/trades?${tradeListSearch(query)}`)
+  ).json()) as TradeListPage;
   expect(page.seiten).toBe(1);
   return page.gruppen.flatMap((g): TradeRow[] => g.zeilen);
 }
@@ -470,7 +477,7 @@ describe("Abgeordnete und Ausschüsse", () => {
         },
       ],
       trades: [
-        trade("t1", "X000001", "2026-11-01", "2026-10-30"),
+        { ...trade("t1", "X000001", "2026-11-01", "2026-10-30"), type: "verkauf" },
         trade("t2", "X000001", "2026-11-20"),
         trade("t3", null, "2026-11-21", "2026-11-01"),
         trade("t4", "Y000002", "2025-03-10", "2025-03-01"),
@@ -491,11 +498,21 @@ describe("Abgeordnete und Ausschüsse", () => {
     ]);
   });
 
-  test("liefert ein Profil mit seinen Trades, neueste zuerst; unbekannte ID ergibt 404", async () => {
+  test("liefert ein Profil mit Kennzahlen seiner Trades, die Trade-Liste je Person; unbekannte ID ergibt 404", async () => {
     const server = withMembers();
     const detail = (await (await server.request("/api/abgeordnete/X000001")).json()) as MemberDetail;
     expect(detail.profile.name.last).toBe("Muster");
-    expect(detail.trades.map((t) => t.tradeId)).toEqual(["t2", "t1"]);
+    expect(detail.kennzahlen).toEqual({
+      trades: 2,
+      ptrMeldungen: 2,
+      kaeufe: 1,
+      verkaeufe: 1,
+      letzteMeldung: "2026-11-20",
+    });
+    const trades = await allTradeRows(server, { status: "alle", person: ["X000001"] });
+    expect(trades.map((r) => r.trade.tradeId)).toEqual(["t2", "t1"]);
+    const unassigned = await allTradeRows(server, { status: "alle", person: [NOT_ASSIGNED] });
+    expect(unassigned.map((r) => r.trade.tradeId)).toEqual(["t3"]);
     expect(
       detail.mitgliedschaften.map((m) => [m.committee.name, m.von, m.seat?.title, m.korrektur?.id]),
     ).toEqual([
@@ -525,7 +542,8 @@ describe("Abgeordnete und Ausschüsse", () => {
       ["Y000002", "2025-01-03", "2025-06-30", false],
       ["X000001", "2026-03-01", "2027-01-03", true],
     ]);
-    expect(detail.trades.map((t) => t.tradeId)).toEqual(["t1", "t4"]);
+    const trades = await allTradeRows(server, { status: "alle", ausschuss: ["119:HSAG"] });
+    expect(trades.map((r) => r.trade.tradeId)).toEqual(["t1", "t4"]);
 
     const sub = (await (await server.request("/api/ausschuesse/119:HSAG15")).json()) as CommitteeDetail;
     expect(sub.parent?.name).toBe("Agriculture");

@@ -1,12 +1,12 @@
 import { Link, Outlet, useParams } from "@tanstack/react-router";
 import { type PtrFilingSummary, personName } from "../../../shared/api.ts";
-import { TRADE_TYPE_LABELS, type TradeType } from "../../../shared/trade-values.ts";
+import { TRADE_TYPE_LABELS, type TradeType, tradeDirection } from "../../../shared/trade-values.ts";
 import { MasterDetail } from "../../components/MasterDetail.tsx";
 import { QueryState } from "../../components/Page.tsx";
 import { ListSummary, ReadMarker } from "../../components/ReadToggle.tsx";
 import { usePtrFilings, useReadIds } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
-import { chamberLabel, formatDay, plural, tradeDirection } from "../../lib/format.ts";
+import { chamberLabel, formatDay, plural } from "../../lib/format.ts";
 import { FOLDERS, type Folder } from "./folders.ts";
 
 /** Posteingang: „Neu“ zeigt nur ungelesene PTR-Meldungen, „Alle Meldungen“ alle mit Status. */

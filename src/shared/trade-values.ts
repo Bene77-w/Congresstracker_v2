@@ -12,6 +12,13 @@ export const TRADE_TYPE_LABELS: Record<TradeType, string> = {
   sonstiges: "Sonstiges",
 };
 
+/** Kauf, Verkauf (auch Teilverkauf) oder ein anderer Typ. */
+export function tradeDirection(type: TradeType): "buy" | "sell" | "other" {
+  if (type === "kauf") return "buy";
+  if (type === "verkauf" || type === "teilverkauf") return "sell";
+  return "other";
+}
+
 /** Wertpapierart; Anleihen und Optionen bekommen keine Rendite. */
 export const ASSET_TYPES = ["aktie", "fonds", "option", "anleihe", "krypto", "sonstiges"] as const;
 export type AssetType = (typeof ASSET_TYPES)[number];

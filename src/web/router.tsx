@@ -1,6 +1,6 @@
 import { createRootRoute, createRoute, createRouter, notFound, redirect } from "@tanstack/react-router";
 import type { JSX } from "react";
-import { parseTradeListQuery } from "../shared/trade-filter.ts";
+import { parsePageQuery, parseTradeListQuery } from "../shared/trade-filter.ts";
 import { AppShell } from "./components/AppShell.tsx";
 import { CommitteePage } from "./pages/committees/CommitteePage.tsx";
 import { CommitteesPage } from "./pages/committees/CommitteesPage.tsx";
@@ -61,9 +61,20 @@ const routeTree = rootRoute.addChildren([
   page("/wertpapiere/$symbol", SecurityPage),
   page("/filter", SavedFiltersPage),
   page("/abgeordnete", MembersPage),
-  page("/abgeordnete/$bioguide", MemberPage),
+  // Seite der Trade-Liste in den Suchparametern.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/abgeordnete/$bioguide",
+    validateSearch: parsePageQuery,
+    component: MemberPage,
+  }),
   page("/ausschuesse", CommitteesPage),
-  page("/ausschuesse/$code", CommitteePage),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/ausschuesse/$code",
+    validateSearch: parsePageQuery,
+    component: CommitteePage,
+  }),
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: "intent" });
