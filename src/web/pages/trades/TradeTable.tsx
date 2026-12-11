@@ -8,6 +8,7 @@ import {
   type TradeRow,
 } from "../../../shared/trade-filter.ts";
 import { amountLabel } from "../../../shared/trade-values.ts";
+import { Security } from "../../components/TradeTable.tsx";
 import { cn } from "../../lib/cn.ts";
 import { chamberLabel, formatDay, formatPercent, plural } from "../../lib/format.ts";
 import { TradeChip, UnassignedBadge } from "../inbox/InboxPage.tsx";
@@ -42,14 +43,7 @@ const columns = column.columns([
   column.accessor((r) => r.trade.symbol, {
     id: "wertpapier",
     header: "Wertpapier",
-    cell: ({ row: { original: r } }) => (
-      <>
-        <Link to="/trades/$tradeId" params={{ tradeId: r.trade.tradeId }} className={link}>
-          {r.trade.symbol || "ohne Symbol"}
-        </Link>
-        <span className="block text-ink-muted text-sm">{r.trade.description}</span>
-      </>
-    ),
+    cell: ({ row: { original: r } }) => <Security trade={r.trade} linkSecurity />,
   }),
   column.accessor((r) => r.trade.type, {
     id: "typ",

@@ -21,6 +21,7 @@ import { dataLayout } from "../shared/paths.ts";
 import type { ActiveSources, SourceSelection } from "../shared/sources.ts";
 import { FAKE_SOURCES, fakeNeutralTrade } from "../shared/testing.ts";
 import {
+  type CountedTradeListPage,
   NOT_ASSIGNED,
   type SavedFilter,
   type TradeListPage,
@@ -334,15 +335,15 @@ describe("PTR-Meldungen", () => {
       expect(filing.body.trades).toHaveLength(PER_FILING);
     });
 
-    test("die Trade-Tabelle liefert eine Seite mit höchstens 100 Trades, Zähler über den ganzen Bestand", async () => {
-      const first = await get<TradeListPage>("/api/trades");
+    test("die Trade-Tabelle liefert eine Seite mit höchstens 100 Trades, auf Anfrage Zähler über den ganzen Bestand", async () => {
+      const first = await get<CountedTradeListPage>("/api/trades?zaehler=true");
       expect(first.body).toMatchObject({ trades: FILINGS * PER_FILING, seite: 1, seiten: 180 });
       expect(first.body.gruppen.flatMap((g) => g.zeilen)).toHaveLength(100);
       expect(first.body.zaehler.status).toEqual({ neu: 18_000, alle: 18_000 });
       expect(first.kb).toBeLessThan(200);
 
-      const filtered = await get<TradeListPage>(
-        `/api/trades?kammer=${encodeURIComponent('["senate"]')}&seite=4`,
+      const filtered = await get<CountedTradeListPage>(
+        `/api/trades?kammer=${encodeURIComponent('["senate"]')}&seite=4&zaehler=true`,
       );
       expect(filtered.body).toMatchObject({ trades: 3_600, seite: 4, seiten: 36 });
       expect(filtered.body.gruppen[0]?.zeilen[0]?.trade.chamber).toBe("senate");
@@ -350,6 +351,11 @@ describe("PTR-Meldungen", () => {
         ["house", 14_400],
         ["senate", 3_600],
       ]);
+
+      // Fest gefilterte Listen (Profil, Ausschuss) bekommen keine Zähler.
+      const plain = await get<TradeListPage>(`/api/trades?kammer=${encodeURIComponent('["senate"]')}`);
+      expect(plain.body).not.toHaveProperty("zaehler");
+      expect(plain.kb).toBeLessThan(first.kb);
     });
 
     test("„neu“ folgt dem Gelesen-Status des Nutzers", async () => {
@@ -359,7 +365,7 @@ describe("PTR-Meldungen", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ids: [hex(0), hex(1)], gelesen: true }),
       });
-      const page = (await (await server.request("/api/trades")).json()) as TradeListPage;
+      const page = (await (await server.request("/api/trades?zaehler=true")).json()) as CountedTradeListPage;
       expect(page.trades).toBe(17_980);
       expect(page.zaehler.status).toEqual({ neu: 17_980, alle: 18_000 });
       const shown = new Set(page.gruppen.flatMap((g) => g.zeilen.map((r) => r.trade.ptrId)));

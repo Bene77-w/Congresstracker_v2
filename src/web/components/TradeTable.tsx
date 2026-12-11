@@ -47,7 +47,7 @@ const COLUMNS = {
 export type TradeColumn = keyof typeof COLUMNS;
 
 /** Symbol mit Link zur Trade-Seite, darunter die Bezeichnung, auf Wunsch mit Link zur Wertpapier-Seite. */
-function Security({ trade: t, linkSecurity = false }: { trade: Trade; linkSecurity?: boolean }) {
+export function Security({ trade: t, linkSecurity = false }: { trade: Trade; linkSecurity?: boolean }) {
   return (
     <>
       <Link to="/trades/$tradeId" params={{ tradeId: t.tradeId }} className={`font-semibold ${link}`}>

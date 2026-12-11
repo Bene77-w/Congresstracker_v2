@@ -32,6 +32,10 @@ test("ein Profil ist per Direktlink erreichbar, mit Trades, Links und Zurück", 
   ]);
   await expectNoA11yViolations(page);
 
+  await expect(trades.getByRole("link", { name: "Globex Inc (Wertpapier-Seite)" })).toHaveAttribute(
+    "href",
+    "/wertpapiere/GLBX",
+  );
   await trades.getByRole("link", { name: "GLBX" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("GLBX · Globex Inc");
   await page.goBack();

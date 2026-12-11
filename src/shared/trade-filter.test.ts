@@ -117,6 +117,16 @@ describe("Zähler der Facetten", () => {
     ]);
   });
 
+  test("lassen den Zeitraum nie aus: Trades außerhalb zählen in keiner Facette", () => {
+    // c und d sind am 20.11. gemeldet; c ist der einzige Senats-Trade.
+    const { status, facets } = facetCounts(rows, { status: "alle", von: "2026-12-01", kammer: ["senate"] });
+    expect(status).toEqual({ neu: 0, alle: 0 });
+    expect(facets.kammer).toEqual([
+      ["house", 2],
+      ["senate", 0],
+    ]);
+  });
+
   test("führen gewählte Werte auch dann, wenn der Bestand sie nicht enthält", () => {
     expect(facetCounts(rows, { typ: ["tausch"] }).facets.typ).toEqual([
       ["kauf", 2],
@@ -321,7 +331,7 @@ describe("Seiten der Trade-Tabelle", () => {
   test("ohne Treffer gibt es eine leere erste Seite, die Zähler bleiben", () => {
     const empty = tradeListPage(many, { typ: ["tausch"] });
     expect(empty).toMatchObject({ trades: 0, seite: 1, seiten: 1, gruppen: [] });
-    expect(empty.zaehler.facets.typ).toEqual([
+    expect(facetCounts(many, { typ: ["tausch"] }).facets.typ).toEqual([
       ["kauf", 150],
       ["tausch", 0],
     ]);
