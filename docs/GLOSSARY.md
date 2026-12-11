@@ -30,7 +30,7 @@
 
 **Zeitgrenze** ist das älteste Meldedatum, bis zu dem ein Trade-Abruf reicht: täglich ein Kalendermonat, wöchentlich 365 Tage, nie vor 2025-01-01, nach einer Lücke (Quellwechsel, Stillstand) ein Monat vor dem letzten vollständigen Abruf. Der **Erstabruf** reicht je Kammer bis 2025-01-01, solange bei der Trade-Quelle kein vollständiger Abruf bis dorthin vorliegt.
 
-**Vollständiger Abruf** ist ein Trade-Abruf einer Kammer, bei dem jede Seite vor der Seitengrenze ankam, jede Antwort das erwartete Format hat, die gültigen Meldedaten nie steigen (sonst „unsortiert“, nichts wird übernommen) und die Zeitgrenze erreicht wurde oder nach Seite 0 eine leere Seite kam („ende der daten“). Einzelne fehlerhafte Zeilen stören nicht; bei „ende der daten“ deckt er nur Meldedaten nach dem ältesten gelieferten ab.
+**Vollständiger Abruf** ist ein Trade-Abruf einer Kammer, bei dem jede Seite vor der Seitengrenze ankam, jede Antwort das erwartete Format hat, der Prüfabruf von Seite 0 am Ende unverändert war, die gültigen Meldedaten nie steigen (sonst „unsortiert“, nichts wird übernommen) und die Zeitgrenze erreicht wurde oder nach Seite 0 eine leere Seite kam („ende der daten“). Einzelne fehlerhafte Zeilen stören nicht; bei „ende der daten“ deckt er nur Meldedaten nach dem ältesten gelieferten ab.
 
 **Nicht mehr geliefert** ist ein Trade, der in einem vollständigen Wochenabruf nach seiner letzten Lieferung fehlt, obwohl sein Meldedatum im abgedeckten Zeitraum liegt und seine PTR-Meldung in diesem Abruf keine fehlerhaften Zeilen hat. Er verschwindet aus der Lesekopie und steht auf „Meldungen“, bis ein späterer Abruf ihn wieder liefert.
 

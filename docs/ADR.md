@@ -1,5 +1,9 @@
 # Architekturentscheidungen
 
+## TypeScript für Backend, Jobs und Frontend
+
+Das Dashboard braucht ohnehin ein Frontend in TypeScript, deshalb schreiben wir auch Jobs und Server in TypeScript statt Python wie in v1: eine Toolchain, ein Prüfskript und Typen, die Backend und Frontend teilen. Pythons Stärke in der Datenanalyse fällt bei der kleinen Datenmenge und einfachen Renditerechnungen nicht ins Gewicht ([Ticket](https://github.com/Bene77-w/Congresstracker_v2/issues/7)).
+
 ## Datenquellen stehen hinter Adaptern, je Teil ist eine Quelle aktiv
 
 FMP und congress-legislators sollen gegen andere Anbieter tauschbar sein, ohne Code quer durch Jobs, Lesekopie und Dashboard zu ändern. Deshalb übersetzt je Anbieter ein Adapter in ein neutrales Modell, und alle fachlichen Regeln bleiben einmal im Kern; gespeicherte Profile, PTR-ID und FMP-Trade-ID gelten als neutral, damit nichts migriert werden muss. Mehrere Quellen je Teil zusammenzuführen wurde verworfen, weil es Regeln für Konflikte und Duplikate bräuchte ([Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/49)).
@@ -30,7 +34,7 @@ Nach einem Image-Wechsel baut erst der Job die Lesekopie im neuen Schema, das Da
 
 ## Der Server filtert und blättert die Trade-Tabelle
 
-Mit dem echten Bestand (rund 17.500 Trades) brauchte die SPA, die alle Trades lud und im Browser filterte, 18 s für `/trades`, am Handy rund 60 s. Deshalb liefert `GET /api/trades` Seiten zu 100 Einträgen mit Zählern über den ganzen Bestand; Filter, Zähler und Gruppen bleiben reine Funktionen in `shared`. Das ersetzt die Vorgabe der Spec, im Browser zu filtern (#44).
+Mit dem echten Bestand brauchte die SPA, die alle Trades lud und im Browser filterte, 18 s für `/trades`, am Handy rund 60 s. Deshalb liefert `GET /api/trades` Seiten zu 100 Einträgen mit Zählern über den ganzen Bestand; Filter, Zähler und Gruppen bleiben reine Funktionen in `shared`. Das ersetzt die Vorgabe der Spec, im Browser zu filtern (#44).
 
 ## Kurse kommen aus der splitbereinigten Reihe und werden bei Abweichung neu geladen
 
