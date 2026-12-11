@@ -275,7 +275,7 @@ export interface ReadCopy {
     trades: Trade[];
   } | null;
   /**
-   * Mitgliedschaften der Person am Handelsdatum (Glossar: Mitgliedschaften zu einem Datum, mit
+   * Mitgliedschaften der Person am Handelsdatum (Glossar: Mitgliedschaft, mit
    * Korrekturen) für einen Trade oder ohne `tradeId` für alle, nach Ausschuss-Code.
    */
   membershipsOnTradeDate(tradeId?: string): (CommitteeSeat & { tradeId: string })[];

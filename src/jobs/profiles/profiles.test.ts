@@ -813,7 +813,7 @@ describe("Profil-Replay", () => {
     for (const [week, step] of [2, 10, 25, 40, commits.length].entries()) {
       git("-C", stepRemote, "update-ref", "refs/heads/main", String(commits[step - 1]));
       await weekly(stepwise, stepRemote, `2026-12-0${week + 1}T06:00:00Z`);
-      // Bis zur Übernahme (Stand 10 liegt im Januar 2025) steht die Mitteilung im Meldungsfach.
+      // Bis zur Übernahme (Stand 10 liegt im Januar 2025) steht die Meldung zur Aufbauphase auf „Meldungen“.
       if (week === 1)
         expect(readCopyIn(stepwise).listProblems()).toContainEqual(
           expect.objectContaining({

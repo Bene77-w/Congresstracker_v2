@@ -324,7 +324,7 @@ describe("Prüfung der Lieferungen", () => {
     expect(problems.every((p) => p.zeitpunkt.startsWith("2026-12-04"))).toBe(true);
   });
 
-  test("Seitenverschiebung: Wiederholung, bis Seite 0 stabil bleibt, Rebuild ohne zusätzliche Trade-IDs", async () => {
+  test("Seitenverschiebung: Wiederholung, bis Seite 0 stabil bleibt, Neubau ohne zusätzliche Trade-IDs", async () => {
     const root = newRoot();
     const [a, b, newer] = [fakeTrade(), fakeTrade(), fakeTrade({ disclosureDate: "2026-12-02" })];
     // Versuch 1: Zwischen Seite 0 und dem Prüfabruf kommt `newer` dazu; b erscheint dabei doppelt.
@@ -350,7 +350,7 @@ describe("Prüfung der Lieferungen", () => {
     expect(tradeIdsIn(root)).toHaveLength(3);
   });
 
-  test("Seitenverschiebung über 6 Stunden: Abbruch mit Meldung, Rebuild ohne Trades der Versuche", async () => {
+  test("Seitenverschiebung über 6 Stunden: Abbruch mit Meldung, Neubau ohne Trades der Versuche", async () => {
     const root = newRoot();
     const entry = await runDailyJob({
       dataRoot: root,

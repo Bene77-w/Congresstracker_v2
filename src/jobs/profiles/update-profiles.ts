@@ -42,7 +42,7 @@ export type ProcessedState = {
   | { commit: string }
 );
 
-/** Stand der Übernahme in der Aufbauphase, für die Mitteilung. */
+/** Stand der Übernahme in der Aufbauphase, für die Meldung. */
 export interface PendingTakeover {
   kongress: number;
   /** Sitze im Stand. */
@@ -459,7 +459,7 @@ const longDay = (day: string) =>
   });
 
 /**
- * Mitteilung, solange der jüngste Quellstand in der Aufbauphase liegt (Glossar), mit den Zahlen
+ * Meldung, solange der jüngste Quellstand in der Aufbauphase liegt (Glossar), mit den Zahlen
  * dieses Stands; mit der Übernahme entfällt sie. `heute` ist der Tag des Neubaus.
  */
 export function pendingTakeoverProblem(
