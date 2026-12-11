@@ -6,11 +6,16 @@ import type { Chamber } from "../shared/trade-id.ts";
 
 /**
  * Job-Status (Glossar): Verlauf der Jobläufe außerhalb der Lesekopie, eine JSON-Zeile je Eintrag.
- * Der Joblauf und der Wrapper auf dem Host hängen an, das Dashboard liest. Zeilenweise Text, damit
+ * Jeder Lauf und der Wrapper auf dem Host hängen an, das Dashboard liest. Zeilenweise Text, damit
  * der Wrapper ohne weitere Werkzeuge schreiben kann und auch ein abgebrochener Lauf sichtbar wird.
  */
 export type JobKind = "taeglich" | "woechentlich";
 
+/**
+ * Eintrag eines Laufs (Glossar), nicht des ganzen Joblaufs. Der gespeicherte Wert `joblauf` bleibt,
+ * weil ältere Images ihn lesen: Nach einer Rückkehr zu einem älteren Image sähe deren Dashboard sonst
+ * keinen Abruf mehr und meldete ihn als überfällig.
+ */
 export interface JobRunEntry {
   typ: "joblauf";
   lauf: string;
@@ -102,7 +107,7 @@ export function lastCompleteFetch(entries: readonly JobStatusEntry[], tradeSourc
  * ist neu: Sein Scheitern ergibt eine Meldung je Commit-SHA, damit man gezielt auf einen älteren Tag
  * zurückgehen kann. Scheitert ein bewährtes Image, ohne dass ein gescheiterter Neubau es erklärt
  * (Abbruch vor dem Start oder Absturz, auch im Wochenjob nach dem Tagesjob), ergibt das eine Meldung
- * je Lauf; den gescheiterten Neubau meldet der Joblauf-Eintrag selbst.
+ * je Lauf; den gescheiterten Neubau meldet der Eintrag des Laufs selbst.
  */
 export function containerProblems(entries: readonly JobStatusEntry[]): Problem[] {
   const proven = new Set<string>();
@@ -138,7 +143,7 @@ export function containerProblems(entries: readonly JobStatusEntry[]): Problem[]
       schluessel: `joblauf-abgebrochen:${entry.beginn}`,
       zeitpunkt: entry.ende,
       titel: "Joblauf abgebrochen",
-      text: `Der Container endete mit einem Fehler, den kein Joblauf-Eintrag erklärt. ${details} Das Journal des Hosts (\`journalctl --user -u congresstracker-joblauf\`) nennt den Grund.`,
+      text: `Der Container endete mit einem Fehler, den kein Eintrag eines Laufs erklärt. ${details} Das Journal des Hosts (\`journalctl --user -u congresstracker-joblauf\`) nennt den Grund.`,
     });
   }
   return problems;

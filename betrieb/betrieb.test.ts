@@ -282,7 +282,7 @@ describe("Joblauf auf dem Host", () => {
   test("ein bewährtes Image meldet jeden Abbruch, den kein gescheiterter Neubau erklärt", async () => {
     expect(joblauf({ STUB_LABELS: "aaa111 aaa111" }).code).toBe(0);
     joblauf({ STUB_LABELS: "aaa111 aaa111", STUB_RUN_EXIT: "1", STUB_APP_ENTRY: appEntry("fehlgeschlagen") });
-    expect(await problems()).toEqual([]); // den Neubau meldet der Joblauf-Eintrag
+    expect(await problems()).toEqual([]); // den Neubau meldet der Eintrag des Laufs
 
     // Der Tagesjob trug sich ein, danach brach der Wochenjob ab.
     joblauf({ STUB_LABELS: "aaa111 aaa111", STUB_RUN_EXIT: "1", STUB_APP_ENTRY: appEntry() });

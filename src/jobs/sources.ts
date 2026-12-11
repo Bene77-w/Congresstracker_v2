@@ -17,7 +17,7 @@ import type { SymbolChange } from "../shared/symbol-changes.ts";
 import type { Chamber } from "../shared/trade-id.ts";
 import type { JobKind } from "../storage/job-status.ts";
 
-/** Art des Joblaufs; Adapter nutzen sie von hier, nicht aus `storage`. */
+/** Art des Laufs (Tages- oder Wochenjob); Adapter nutzen sie von hier, nicht aus `storage`. */
 export type { JobKind };
 
 import type { Clock } from "./clock.ts";

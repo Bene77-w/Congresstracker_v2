@@ -33,7 +33,7 @@ export interface SortError {
 }
 
 /**
- * Protokoll eines Trade-Abrufs (je Abruflauf und Endpunkt, nie geändert). Der Rebuild zählt nur
+ * Protokoll eines Trade-Abrufs (je Abruflauf und Endpunkt, nie geändert). Der Neubau zählt nur
  * die Seiten des angenommenen Versuchs; Prüfabrufe und verworfene Versuche zählen nie.
  */
 export interface FetchProtocol {
@@ -148,7 +148,7 @@ export async function fetchTrades({
       if (rows.length === 0) {
         reason = "ende der daten";
         // Eine leere Seite 0 belegt nicht, dass es keine Trades gibt. Bis wohin ein früh endender Abruf
-        // abdeckt, bestimmt der Rebuild aus den gelieferten Meldedaten (#54).
+        // abdeckt, bestimmt der Neubau aus den gelieferten Meldedaten (#54).
         reached = seite > 0;
         break;
       }
