@@ -23,7 +23,7 @@ const text = z.string().min(1);
 const bioguideId = z.string().regex(/^[A-Z]\d{6}$/);
 const day = z.iso.date();
 
-/** Eintrag der Korrekturdatei im Daten-Repo (Glossar: Korrektur). */
+/** Eintrag der Korrekturdatei im Daten-Repo. */
 export const correctionSchema = z
   .strictObject({
     id: text,
@@ -114,8 +114,8 @@ export interface LiftedCorrection {
 }
 
 /**
- * Wendet Korrekturen auf die gespeicherten Mitgliedschaften einer Person an, ohne sie zu ändern
- * (Glossar: Korrektur). Das wirksame Ende ist `bis` oder das Commit-Datum (`commitDay`) des ersten
+ * Wendet Korrekturen auf die gespeicherten Mitgliedschaften einer Person an, ohne sie zu ändern.
+ * Das wirksame Ende ist `bis` oder das Commit-Datum (`commitDay`) des ersten
  * Quellstands nach dem Anlagedatum, der diese Mitgliedschaft auf einen anderen Wert ändert, je
  * nachdem, was früher liegt. Im Fenster ersetzt die Korrektur die Quelle, danach gilt deren Wert.
  * Überschneiden sich Korrekturen, gilt die später angelegte.

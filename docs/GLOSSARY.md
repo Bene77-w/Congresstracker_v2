@@ -2,7 +2,7 @@
 
 ## Kongress und Profile
 
-**Mitgliedschaft** ist der Verlauf der Sitze einer Person in genau einem Ausschuss-Code als Zeiträume `[von, bis)`; ein **Sitz** besteht aus Seite, Rang und Originaltitel, `null` heißt kein Mitglied. Ein Zeitraum endet spätestens am Beginn des nächsten Kongresses.
+**Mitgliedschaftsverlauf** ist der Verlauf der Sitze einer Person in genau einem Ausschuss-Code als Zeiträume `[von, bis)`; ein **Sitz** besteht aus Seite, Rang und Originaltitel, `null` heißt kein Mitglied. Ein Zeitraum endet spätestens am Beginn des nächsten Kongresses.
 
 **Rolle** ist die Funktion eines Mitglieds in genau einem Ausschuss oder Unterausschuss: `chair`, `vice_chair`, `ranking_member`, `ex_officio` oder `member`. Gespeichert wird der Originaltitel der Quelle (`Chair`, `Chairman`, `Chairwoman` und `Cochairman` werden zu `chair`); ob es eine Rolle im Haupt- oder Unterausschuss ist, ergibt sich aus dem Ausschuss-Code.
 
@@ -12,39 +12,17 @@
 
 **Aufbauphase** ist die Zeit von Kongressbeginn (3. Januar) bis zum Übernahme-Stand, in der der Kern weder Ausschüsse noch Sitze übernimmt, weil die Quelle den neuen Kongress erst nach Wochen bis Monaten vollständig führt; eine Meldung sagt es. Sie gilt nur für Kongresse, deren Beginn der Bestand miterlebt (erster Quellstand vor Tag 240).
 
-**Übernahme-Stand** ist der erste Quellstand der Aufbauphase mit einem neuen Abgeordneten (ohne Amtszeit im Vorkongress) und mindestens 90 % der Sitze des letzten nicht leeren Stands vor Kongressbeginn; ab Tag 240 genügt der neue Abgeordnete. Seine Sitze gelten ab Kongressbeginn bzw. späterem Amtsantritt, jede spätere Änderung ab ihrem Commit-Datum.
-
-**Korrektur** ist ein Handeintrag in `profile/korrekturen.json`, der für ein Zeitfenster `[von, bis)` den Sitz einer Mitgliedschaft festlegt und Vorrang hat, bis ein Quellstand mit Commit-Datum nach dem Anlagedatum genau diese Mitgliedschaft auf einen anderen Wert ändert. Gespeicherte Quellstände ändert er nicht.
-
 ## Quellen und Jobs
-
-**Teil** ist eine der vier austauschbaren Datenarten: Trades, Kurse (mit Tickerwechseln), Sektor (liefert die Klassifikation) und Kongress. Je Teil ist genau eine **Quelle** aktiv, etwa `fmp` oder `congress-legislators`; Daten mehrerer Quellen werden nie zusammengeführt.
-
-**Adapter** ist der Code unter `src/jobs/adapters/<quelle>/`, der eine Quelle abruft, ihre Rohdaten ablegt und ins neutrale Modell übersetzt. Der **Kern** ist der übrige Job-Code, der für alle Quellen gleich arbeitet.
-
-**Lauf** ist eine Ausführung des Tages- oder Wochenjobs mit eigener Lauf-ID; der **Joblauf** ist der tägliche Start durch den Timer, der in einem Container den Tagesjob und, wenn fällig, danach den Wochenjob ausführt. Der Wrapper trägt den Joblauf als Containerlauf in den Job-Status ein.
 
 **Tagesjob** holt Trades (ein Monat zurück), Tickerwechsel und Kurse; **Wochenjob** holt Trades (365 Tage zurück), Profile und Klassifikation und entfernt als einziger Trades als „nicht mehr geliefert“. Beide bauen am Ende die Lesekopie neu.
 
 **Meldedatum** ist der Tag der Einreichung einer PTR-Meldung (FMP `disclosureDate`), **Handelsdatum** der Tag des Trades (`transactionDate`, kann Text sein). Abruf und Bestand richten sich nach dem Meldedatum, Ausschüsse, Klassifikation, Tickerwechsel und Rendite nach dem Handelsdatum.
 
-**Zeitgrenze** ist das älteste Meldedatum, bis zu dem ein Trade-Abruf reicht: täglich ein Kalendermonat, wöchentlich 365 Tage, nie vor 2025-01-01, nach einer Lücke (Quellwechsel, Stillstand) ein Monat vor dem letzten vollständigen Abruf. Der **Erstabruf** reicht je Kammer bis 2025-01-01, solange bei der Trade-Quelle kein vollständiger Abruf bis dorthin vorliegt.
-
-**Vollständiger Abruf** ist ein Trade-Abruf einer Kammer, bei dem jede Seite vor der Seitengrenze ankam, jede Antwort das erwartete Format hat, der Prüfabruf von Seite 0 am Ende unverändert war, die gültigen Meldedaten nie steigen (sonst „unsortiert“, nichts wird übernommen) und die Zeitgrenze erreicht wurde oder nach Seite 0 eine leere Seite kam („ende der daten“). Einzelne fehlerhafte Zeilen stören nicht; bei „ende der daten“ deckt er nur Meldedaten nach dem ältesten gelieferten ab.
-
 **Nicht mehr geliefert** ist ein Trade, der in einem vollständigen Wochenabruf nach seiner letzten Lieferung fehlt, obwohl sein Meldedatum im abgedeckten Zeitraum liegt und seine PTR-Meldung in diesem Abruf keine fehlerhaften Zeilen hat. Er verschwindet aus der Lesekopie und steht auf „Meldungen“, bis ein späterer Abruf ihn wieder liefert.
-
-## Wertpapiere
-
-**Tickerwechsel** gilt nur für Trades mit Handelsdatum vor seinem Datum. Ein Trade mit altem Symbol am oder nach dem Wechsel behält sein Symbol, weil es inzwischen einer anderen Firma gehören kann.
 
 ## Daten
 
 **Rohdaten** sind die unveränderten Eingaben einer Quelle unter `rohdaten/<quelle>/` im privaten Daten-Repo, bei FMP jede Antwort mit Abrufzeit und HTTP-Status als `jsonl.gz` je Lauf und Endpunkt. Sie werden nie geändert; die von FMP müssen bei Ende des Abos samt Kopien gelöscht werden.
-
-**Neubau** (im Code `rebuild`) erzeugt am Ende jedes Laufs eine neue Lesekopie aus Rohdaten, Profilen und Korrekturen. Scheitert er, bleibt die bisherige aktiv.
-
-**Lesekopie** ist die wegwerfbare SQLite-Datei, aus der das Dashboard liest, mit der Quelle je Teil; sie liegt nicht in Git.
 
 **Nutzerdaten** sind, was ein Nutzer selbst setzt: „gelesen“ und gespeicherte Filter, je `user_id`, in einer eigenen SQLite-Datei.
 

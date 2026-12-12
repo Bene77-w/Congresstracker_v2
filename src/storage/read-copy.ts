@@ -274,8 +274,8 @@ export interface ReadCopy {
     mitglieder: (MembershipRow & { seat: Seat; profile: Member["profile"] })[];
   } | null;
   /**
-   * Mitgliedschaften der Person am Handelsdatum (Glossar: Mitgliedschaft, mit
-   * Korrekturen) für einen Trade oder ohne `tradeId` für alle, nach Ausschuss-Code.
+   * Mitgliedschaftsverlauf der Person am Handelsdatum (mit Korrekturen) für einen Trade oder ohne
+   * `tradeId` für alle, nach Ausschuss-Code.
    */
   membershipsOnTradeDate(tradeId?: string): (CommitteeSeat & { tradeId: string })[];
   /** Ein Trade und die übrigen Trades seiner PTR-Meldung, `null` wenn es ihn nicht gibt. */
