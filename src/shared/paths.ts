@@ -7,7 +7,7 @@ export function dataLayout(root: string) {
   return {
     /** Klon des privaten Daten-Repos. */
     dataRepo: repo,
-    /** Rohdaten einer Quelle (Glossar), Format und Aufbau bestimmt ihr Adapter. */
+    /** Rohdaten einer Quelle, Format und Aufbau bestimmt ihr Adapter. */
     raw: (source: string) => `${repo}/rohdaten/${source}`,
     /** Standard-Sicherungsziel der Nutzerdaten (Einstellung `CT_USER_DATA_BACKUP`). */
     userDataBackup: `${repo}/nutzerdaten/nutzerdaten.sqlite`,

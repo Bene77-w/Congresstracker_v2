@@ -12,7 +12,7 @@ import type { Chamber } from "../shared/trade-id.ts";
 export type JobKind = "taeglich" | "woechentlich";
 
 /**
- * Eintrag eines Laufs (Glossar), nicht des ganzen Joblaufs. Der gespeicherte Wert `joblauf` bleibt,
+ * Eintrag eines Laufs, nicht des ganzen Joblaufs. Der gespeicherte Wert `joblauf` bleibt,
  * weil ältere Images ihn lesen: Nach einer Rückkehr zu einem älteren Image sähe deren Dashboard sonst
  * keinen Abruf mehr und meldete ihn als überfällig.
  */

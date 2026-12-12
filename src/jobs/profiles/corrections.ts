@@ -1,4 +1,4 @@
-// Korrekturen von Mitgliedschaften (Glossar: Korrektur): Der Nutzer pflegt sie von Hand in der
+// Korrekturen von Mitgliedschaften: Der Nutzer pflegt sie von Hand in der
 // Korrekturdatei des Daten-Repos; sie kommen mit dem Holen des Daten-Repos vor jedem Lauf an.
 import { existsSync, readFileSync } from "node:fs";
 import type { MembershipRow, Problem } from "../../shared/api.ts";

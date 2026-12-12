@@ -1,4 +1,4 @@
-// Teile und Quellen (Glossar): Je Teil ist genau eine Quelle aktiv. Läuft auch im Browser.
+// Teile und Quellen: Je Teil ist genau eine Quelle aktiv. Läuft auch im Browser.
 
 /** Die austauschbaren Datenarten. */
 export const PARTS = ["trades", "kurse", "sektor", "kongress"] as const;

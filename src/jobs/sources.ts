@@ -1,4 +1,4 @@
-// Quellen-Verzeichnis (Glossar: Quelle, Teil, Adapter): Adapter tragen sich mit Name, Anzeigename,
+// Quellen-Verzeichnis: Adapter tragen sich mit Name, Anzeigename,
 // bedienten Teilen und Zugängen ein; der Job wählt je Teil eine Quelle und öffnet nur die gewählten.
 // Der Kern kennt keine Quelle beim Namen, er nutzt nur die Schnittstellen der Teile.
 import type { Problem, SourceTrade } from "../shared/api.ts";

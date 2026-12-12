@@ -409,7 +409,7 @@ function replayStates(
   return count;
 }
 
-/** Anteil der Sitze des Vorkongresses, ab dem ein Stand als vollständig gilt (Glossar: Übernahme-Stand). */
+/** Anteil der Sitze des Vorkongresses, ab dem ein Stand als vollständig gilt (Übernahme-Stand). */
 const TAKEOVER_SHARE = 0.9;
 /** Ab so vielen Tagen nach Kongressbeginn genügt ein Stand mit neuen Abgeordneten. */
 const TAKEOVER_DEADLINE_DAYS = 240;
