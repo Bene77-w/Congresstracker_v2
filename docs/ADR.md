@@ -36,6 +36,18 @@ Nach einem Image-Wechsel baut erst der Job die Lesekopie im neuen Schema, das Da
 
 Mit dem echten Bestand brauchte die SPA, die alle Trades lud und im Browser filterte, 18 s für `/trades`, am Handy rund 60 s. Deshalb liefert `GET /api/trades` Seiten zu 100 Einträgen mit Zählern über den ganzen Bestand; Filter, Zähler und Gruppen bleiben reine Funktionen in `shared`. Das ersetzt die Vorgabe der Spec, im Browser zu filtern (#44).
 
+## Trades ohne ID ordnet nur der House-Wahlkreis zu, nie Staat oder Name
+
+FMP liefert manche Trades ohne BioGuide-ID. Wir ordnen sie nur im House über den Wahlkreis zu, wenn ihn am Handels- und am Meldedatum genau dasselbe Profil hält; sonst bleiben sie „nicht zugeordnet“ (#41). Den Senat über den Staat oder Personen über den Namen zuzuordnen wurde verworfen, weil sich zwei Senatoren einen Staat teilen und die Namensfelder schwanken, sodass Trades still der falschen Person zufielen.
+
+## Ein Trade-Abruf deckt nur ab, was er sortiert geliefert hat
+
+FMP bietet keinen Datumsfilter, liefert nach Meldedatum absteigend, und eine leere Seite kann Datenende oder Störung sein. Ein früh endender Abruf deckt für „nicht mehr geliefert“ deshalb nur Meldedaten nach dem ältesten gelieferten ab, und ein Abruf mit Bruch der Sortierung wird ganz verworfen (#54, #57). Jedes Mal alle Seiten bis zur Grenze von FMP zu lesen wurde verworfen: ein Vielfaches an Rohdaten, und auch die 100 Seiten reichen nicht dauerhaft.
+
+## Tickerwechsel gelten nur für Trades vor ihrem Datum
+
+FMP vergibt frei gewordene Symbole neu. Ein Symbol folgt deshalb nur Wechseln nach dem Handelsdatum des Trades, und nach einem Inhaberwechsel lädt der Tagesjob die Kursreihe des Symbols einmal ganz neu (#53). Wechsel ohne Datum anzuwenden gab Trades eines neu vergebenen Symbols fremde Kurse, Sektoren und Renditen.
+
 ## Kurse kommen aus der splitbereinigten Reihe und werden bei Abweichung neu geladen
 
 Rohpreise würden die Rendite bei jedem Split brechen, und die bereinigte Reihe wird nach einem Split rückwirkend neu gerechnet. Wir nutzen deshalb die splitbereinigte Reihe (bei FMP `historical-price-eod/full`), rufen täglich mit sieben Tagen Überlappung ab und laden die ganze Reihe neu, sobald ein Schlusskurs im Überlappungsfenster abweicht. Ein abweichender Tagesabruf zählt erst, wenn danach ein Vollabruf gelingt, damit nie bereinigte und unbereinigte Kurse gemischt werden ([Ticket](https://github.com/Bene77-w/Congresstracker_v2/issues/18)).

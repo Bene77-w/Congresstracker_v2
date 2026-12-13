@@ -8,6 +8,8 @@
 
 **Ausschuss-Code** ist der Schlüssel `<Kongress>:<thomas_id>`, z. B. `119:HSED` oder für einen Unterausschuss `119:HSED14`, weil Unterausschuss-Nummern zwischen Kongressen neu vergeben werden. Den Kongress ordnet der Kern zu; ins Ausschussverzeichnis kommt ein Code erst, wenn er oder ein Unterausschuss Sitze hat.
 
+**Korrektur** ist ein von Hand gepflegter Sitz oder `null` für eine Person, einen Ausschuss-Code und einen Zeitraum in `profile/korrekturen.json` im Daten-Repo, der dort die Quelle ersetzt. Sie endet vorzeitig, sobald die Quelle genau diese Mitgliedschaft auf einen anderen Wert ändert, und erscheint dann auf „Meldungen“.
+
 **Quellstand** ist eine Momentaufnahme der Kongress-Quelle mit ID und Zeitpunkt, bei congress-legislators ein Commit auf `main`, der eine der gelesenen YAML-Dateien ändert. Sein Zeitpunkt ist das Datum eines daraus erkannten Wechsels.
 
 **Aufbauphase** ist die Zeit von Kongressbeginn (3. Januar) bis zum Übernahme-Stand, in der der Kern weder Ausschüsse noch Sitze übernimmt, weil die Quelle den neuen Kongress erst nach Wochen bis Monaten vollständig führt; eine Meldung sagt es. Sie gilt nur für Kongresse, deren Beginn der Bestand miterlebt (erster Quellstand vor Tag 240).
