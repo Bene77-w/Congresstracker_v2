@@ -72,7 +72,7 @@ Mit dem Abo endet das Recht, die FMP-Daten zu speichern. Die Rohdaten und alles 
 
 ## Altbestand (v1)
 
-Repo `Bene77-w/congress-trade-tracker`, lokal unter `/home/bene/Nextcloud/Projekte/bmb_trdprg/congress_tracker`. Seit 2026-11-25 eingefroren. Er dient nur als Nachschlagewerk für gelöste Probleme. Verweise in diesem Repo zeigen auf den Checkout von v1-`main`.
+Repo `Bene77-w/congress-trade-tracker`, lokal unter `/home/bene/Projekte/bmb_trdprg/congress_tracker`. Seit 2026-11-25 eingefroren. Er dient nur als Nachschlagewerk für gelöste Probleme. Verweise in diesem Repo zeigen auf den Checkout von v1-`main`.
 
 | Quelle in v1 | Nutzen für v2 |
 |---|---|
