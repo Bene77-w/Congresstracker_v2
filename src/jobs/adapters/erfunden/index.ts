@@ -339,6 +339,7 @@ export function erfundenSource(server: ErfundenerServer): SourceDefinition {
               name: `erfunden-${kammer}`,
               vollstaendig: true,
               grund: "",
+              ohneAntwort: false,
               ende,
               text: "",
             };

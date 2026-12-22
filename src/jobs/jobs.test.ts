@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { dataLayout } from "../shared/paths.ts";
+import { ptrId } from "../shared/trade-id.ts";
 import { type JobRunEntry, readJobStatus, SOURCES_BEFORE_SELECTION } from "../storage/job-status.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
@@ -344,20 +345,21 @@ describe("Prüfung der Lieferungen", () => {
     expect(tradeIdsIn(root)).toHaveLength(3);
   });
 
-  test("Seitenverschiebung über 6 Stunden: Abbruch mit Meldung, Neubau ohne Trades der Versuche", async () => {
+  test("Seitenverschiebung in drei Versuchen mit je einer Stunde Pause: Abbruch mit Meldung, Neubau ohne Trades der Versuche", async () => {
     const root = newRoot();
-    const entry = await runDailyJob({
-      dataRoot: root,
-      legislators,
-      transport: createFakeFmp({
-        "house-latest": (params) => (params.page === "0" ? [fakeTrade()] : [OLD]),
-        "senate-latest": [[OLD_SENATE]],
-      }),
-      clock: clock(),
+    const fmp = createFakeFmp({
+      "house-latest": (params) => (params.page === "0" ? [fakeTrade()] : [OLD]),
+      "senate-latest": [[OLD_SENATE]],
     });
+    const entry = await runDailyJob({ dataRoot: root, legislators, transport: fmp, clock: clock() });
     expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "seite 0 nicht stabil" });
-    expect(Date.parse(entry.ende) - Date.parse(entry.beginn)).toBeGreaterThan(5 * 60 * 60_000);
+    // Je Versuch Seite 0, Seite 1 und der Prüfabruf von Seite 0.
+    expect(fmp.calls.filter((c) => c.startsWith("house-latest"))).toHaveLength(9);
+    const hours = (Date.parse(entry.ende) - Date.parse(entry.beginn)) / 3_600_000;
+    expect(hours).toBeGreaterThanOrEqual(2);
+    expect(hours).toBeLessThan(2.1);
     expect(entry.meldungen.map((m) => m.titel)).toEqual(["Abruf von house-latest unvollständig"]);
+    expect(entry.meldungen[0]?.text).toContain("Seite 0 änderte sich in jedem von 3 Versuchen");
     expect(tradeIdsIn(root)).toEqual([]);
   });
 
@@ -546,7 +548,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       readCopyIn(root)
         .listProblems()
         .map((p) => p.titel),
-    ).toEqual(["Nicht mehr geliefert: BBB von Erika Muster"]);
+    ).toEqual(["Nicht mehr geliefert: 1 Trade von Erika Muster"]);
 
     clock.set("2026-12-07T06:00:00Z");
     await runDailyJob({ dataRoot: root, legislators, transport: deliver(a, b), clock });
@@ -600,7 +602,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       expect(symbols).toEqual(["AAA", "ALT", "TAG", "TAG2"]); // nur BBB (2026-11-20) fehlt
       expect(problems).toEqual([
         "Abruf von house-latest endete vor der Zeitgrenze",
-        "Nicht mehr geliefert: BBB von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
       ]);
     });
 
@@ -611,8 +613,8 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       expect(problems).toEqual([
         "Abruf von house-latest endete vor der Zeitgrenze",
         "Fehlerhafte Zeile von house-latest",
-        "Nicht mehr geliefert: BBB von Erika Muster",
-        "Nicht mehr geliefert: TAG2 von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
       ]);
     });
 
@@ -621,9 +623,9 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       expect(weekly.abrufe.house).toMatchObject({ grund: "zeitgrenze erreicht" });
       expect(symbols).toEqual(["AAA", "TAG"]);
       expect(problems).toEqual([
-        "Nicht mehr geliefert: ALT von Erika Muster",
-        "Nicht mehr geliefert: BBB von Erika Muster",
-        "Nicht mehr geliefert: TAG2 von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
       ]);
     });
 
@@ -707,7 +709,56 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       readCopyIn(root)
         .listProblems()
         .map((p) => p.titel),
-    ).toEqual(["Nicht mehr geliefert: BBB von Erika Muster"]);
+    ).toEqual(["Nicht mehr geliefert: 1 Trade von Erika Muster"]);
+  });
+
+  test("schreibt die Quelle eine PTR-Meldung um, entsteht je Wochenabruf eine Meldung mit alter und neuer Zahl der Trades", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const link = "https://example.org/ptr/umgeschrieben.pdf";
+    const [x, y, z] = ["XXX", "YYY", "ZZZ"].map((symbol) => fakeTrade({ symbol, link, type: "Sale" }));
+    const old = [x, y, z] as Record<string, unknown>[];
+    const run = (job: typeof runDailyJob, day: string, rows: Record<string, unknown>[]) => {
+      clock.set(`${day}T06:00:00Z`);
+      return job({ dataRoot: root, legislators, transport: deliver(a, ...rows), clock });
+    };
+    await run(runDailyJob, "2026-12-04", old);
+
+    // Alle drei Zeilen neu geschrieben, eine kommt hinzu.
+    const rewritten = [...old, fakeTrade({ symbol: "NEU", link })].map((t) => ({
+      ...t,
+      type: "Sale (Full)",
+    }));
+    const first = await run(runWeeklyJob, "2026-12-06", rewritten);
+    const [problem, ...others] = readCopyIn(root).listProblems();
+    expect(others).toEqual([]);
+    expect(problem).toMatchObject({
+      schluessel: `nicht-mehr-geliefert:${ptrId(link)}:${first.lauf}`,
+      titel: "Nicht mehr geliefert: 3 Trades von Erika Muster",
+    });
+    expect(problem?.text).toContain("Entfernte Trades: 3, jetzt vorhanden: 4");
+    expect(problem?.text).toContain(link);
+    for (const [i, trade] of old.entries())
+      expect(problem?.text.split("\n").filter((line) => line.startsWith("•"))[i]).toMatch(
+        new RegExp(
+          `${trade.symbol}.*Verkauf.*2026-11-02.*2026-11-20.*${tradeId("house", trade as { link: string }, 1)}`,
+        ),
+      );
+
+    // Der Schlüssel bleibt bei jedem Neubau; der nächste Wochenabruf mit Änderungen ergibt eine eigene Meldung.
+    const second = await run(runWeeklyJob, "2026-12-13", rewritten.slice(1));
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => [p.schluessel, p.titel])
+        .sort(),
+    ).toEqual([
+      [problem?.schluessel, "Nicht mehr geliefert: 3 Trades von Erika Muster"],
+      [
+        `nicht-mehr-geliefert:${ptrId(link)}:${second.lauf}`,
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
+      ],
+    ]);
   });
 
   test("der Wochenjob läuft nach dem Tagesjob, sonntags oder 7 Tage nach dem letzten erfolgreichen", async () => {
@@ -723,6 +774,89 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     expect(await run()).toEqual(["taeglich"]);
     clock.set("2026-12-14T06:00:00Z"); // Montag; der Sonntag fiel aus, der letzte Wochenlauf ist 8 Tage alt
     expect(await run()).toEqual(["taeglich", "woechentlich"]);
+  });
+});
+
+describe("Trade-Abrufe ohne Antwort", () => {
+  const trade = fakeTrade({ symbol: "AAA" });
+  const online: FakeDeliveries = {
+    "house-latest": [[trade, OLD]],
+    "senate-latest": [[OLD_SENATE]],
+    "historical-price-eod/full": (params) =>
+      fakePriceRows(params.symbol as string, params.from as string, "2026-12-03"),
+    profile: (params) => [fakeProfileRow(params.symbol as string)],
+  };
+  const noAnswer = () => ({ status: 0, body: "TypeError" });
+  const endpoints = (fmp: { calls: string[] }) => new Set(fmp.calls.map((c) => c.split("?")[0]));
+  const incomplete = ["Abruf von house-latest unvollständig", "Abruf von senate-latest unvollständig"];
+
+  /** Bestand aus Tages- und Wochenjob mit Netz, danach ein Tag später. */
+  async function afterOnlineRuns() {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const context = { dataRoot: root, legislators, transport: createFakeFmp(online), clock };
+    await runDailyJob(context);
+    await runWeeklyJob(context);
+    clock.set("2026-12-05T06:00:00Z");
+    return { root, clock };
+  }
+
+  test.each([
+    { job: "Tagesjob", run: runDailyJob },
+    { job: "Wochenjob", run: runWeeklyJob },
+  ])(
+    "antwortet die Quelle beiden Kammern nicht, holt der $job nichts weiter von ihr und baut aus dem Bestand",
+    async ({ run }) => {
+      const { root, clock } = await afterOnlineRuns();
+      const fmp = createFakeFmp({
+        "house-latest": noAnswer,
+        "senate-latest": noAnswer,
+        "symbol-change": noAnswer,
+        "historical-price-eod/full": noAnswer,
+        profile: noAnswer,
+        "sec-profile": noAnswer,
+      });
+      const entry = await run({ dataRoot: root, legislators, transport: fmp, clock });
+
+      expect(endpoints(fmp)).toEqual(new Set(["house-latest", "senate-latest"]));
+      expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "keine antwort" });
+      expect(entry.meldungen.map((m) => m.titel)).toEqual(incomplete);
+      expect(entry.lesekopie).toBe("neu gebaut");
+      const copy = readCopyIn(root);
+      expect(filingsIn(root).map((f) => f.link)).toEqual([trade.link]);
+      expect(copy.prices("AAA").at(-1)?.date).toBe("2026-12-03");
+      expect(copy.classification("AAA")).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    { fall: "eine Kammer Antwort bekommt", senate: [[OLD_SENATE]] as FakePage[] },
+    { fall: "eine Kammer mit HTTP-Fehler scheitert", senate: [{ status: 503, body: "" }] as FakePage[] },
+  ])("Kurse kommen weiter, wenn nur $fall", async ({ senate }) => {
+    const { root, clock } = await afterOnlineRuns();
+    const fmp = createFakeFmp({ ...online, "house-latest": noAnswer, "senate-latest": senate });
+    await runDailyJob({ dataRoot: root, legislators, transport: fmp, clock });
+    expect(endpoints(fmp)).toContain("historical-price-eod/full");
+  });
+
+  test("fällt das Netz erst während des Abrufs weg, gilt das ebenso; eine einzelne Seite ohne Antwort nicht", async () => {
+    const pages = [[trade], noAnswer()];
+    const { root, clock } = await afterOnlineRuns();
+    // Seite 0 kommt an, danach weder Seite 1 noch der Prüfabruf.
+    const lost = createFakeFmp({
+      ...online,
+      "house-latest": (_params, call) => (call === 0 ? [trade] : noAnswer()),
+      "senate-latest": noAnswer,
+    });
+    await runDailyJob({ dataRoot: root, legislators, transport: lost, clock });
+    expect(endpoints(lost)).toEqual(new Set(["house-latest", "senate-latest"]));
+
+    clock.set("2026-12-06T06:00:00Z");
+    // Seite 1 kommt nicht an, der Prüfabruf danach schon: Die Quelle antwortet.
+    const blip = createFakeFmp({ ...online, "house-latest": pages, "senate-latest": pages });
+    const entry = await runDailyJob({ dataRoot: root, legislators, transport: blip, clock });
+    expect(entry.abrufe.house).toMatchObject({ grund: "seite fehlgeschlagen" });
+    expect(endpoints(blip)).toContain("historical-price-eod/full");
   });
 });
 

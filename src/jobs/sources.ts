@@ -35,6 +35,8 @@ export interface TradeFetchResult {
   name: string;
   vollstaendig: boolean;
   grund: string;
+  /** Die Quelle antwortete am Ende des Abrufs auch nach allen Wiederholungen nicht, etwa ohne Netz. */
+  ohneAntwort: boolean;
   ende: string;
   /** Erklärung für die Meldung „Abruf unvollständig“; nur bei unvollständigem Abruf. */
   text: string;

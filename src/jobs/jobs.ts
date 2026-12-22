@@ -136,7 +136,8 @@ const DAY_MS = 24 * 60 * 60_000;
  * Gemeinsamer Ablauf von Tages- und Wochenjob: Quellen je Teil prüfen und öffnen (bei ungültiger
  * Auswahl Abbruch vor dem ersten Abruf), Daten-Repo holen, je Kammer abrufen bis zur Zeitgrenze,
  * wöchentlich die Profile aktualisieren, täglich die Kurse und wöchentlich die Klassifikation der
- * Trade-Symbole abrufen, danach die Lesekopie aus allen Rohdaten und Profilen neu bauen, Nutzerdaten
+ * Trade-Symbole abrufen (nicht bei einer Quelle, die schon beiden Trade-Abrufen nicht antwortete,
+ * #77), danach die Lesekopie aus allen Rohdaten und Profilen neu bauen, Nutzerdaten
  * sichern, committen und pushen und den Job-Status samt Meldungen (unvollständiger Abruf,
  * Profil-Update, gescheiterter Neubau oder Push) anhängen.
  */
@@ -186,10 +187,12 @@ async function runTradesJob(
 
   const abrufe: JobRunEntry["abrufe"] = {};
   const meldungen: Problem[] = [];
+  let tradesOhneAntwort = true;
   for (const chamber of CHAMBERS) {
     const cutoff = coveringGap(cutoffFor(chamber, previous, isoDay(beginn)), chamber, previous);
     const fetched = await sources.trades.fetch({ laufId, art, chamber, cutoff });
     abrufe[chamber] = { vollstaendig: fetched.vollstaendig, zeitgrenze: cutoff, grund: fetched.grund };
+    tradesOhneAntwort &&= fetched.ohneAntwort;
     if (!fetched.vollstaendig)
       meldungen.push({
         schluessel: `abruf-unvollstaendig:${laufId}:${fetched.name}`,
@@ -198,6 +201,9 @@ async function runTradesJob(
         text: fetched.text,
       });
   }
+
+  // Ohne Netz kostete jedes Symbol alle Wiederholungen; der nächste Lauf holt Fehlendes nach.
+  const erreichbar = (part: "kurse" | "sektor") => !(tradesOhneAntwort && auswahl[part] === auswahl.trades);
 
   const entry: JobRunEntry = {
     typ: "joblauf",
@@ -235,9 +241,9 @@ async function runTradesJob(
     const members = profiles.map(({ bioguide, profile }) => ({ bioguide, profile }));
     const { trades, problems } = rebuildTrades(sources.trades, sources.aktiv.trades.label, members);
     const prices = replayPrices(sources.kurse);
-    if (art === "taeglich") await prices.fetch(laufId, trades);
+    if (art === "taeglich" && erreichbar("kurse")) await prices.fetch(laufId, trades);
     const classifications = replayClassifications(sources.sektor);
-    if (art === "woechentlich") {
+    if (art === "woechentlich" && erreichbar("sektor")) {
       const symbols = prices.symbols(trades).filter((s) => s !== INDEX_SYMBOL);
       await classifications.fetch(laufId, symbols);
     }

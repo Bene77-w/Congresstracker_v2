@@ -77,8 +77,8 @@ function setup(legislators = createLegislatorsRepo([{ datum: "2026-10-01", curre
     clock,
     legislators,
     at,
-    daily: (auswahl: Selection = {}) => jobs.runDailyJob(context(auswahl)),
-    weekly: (auswahl: Selection = {}) => jobs.runWeeklyJob(context(auswahl)),
+    daily: (auswahl: Selection = {}, transport?: FmpFake) => jobs.runDailyJob(context(auswahl, transport)),
+    weekly: (auswahl: Selection = {}, transport?: FmpFake) => jobs.runWeeklyJob(context(auswahl, transport)),
     scheduled: (auswahl: Selection = {}) => jobs.runScheduledJobs(context(auswahl)),
     readCopy: () => readCopyIn(root),
   };
@@ -108,6 +108,20 @@ const meldung = (server: ErfundenerServer) =>
   });
 
 describe("Wechsel der Quelle je Teil", () => {
+  test("antwortet die Trade-Quelle nicht, laufen Kurse und Sektor einer anderen Quelle weiter", async () => {
+    const s = setup();
+    s.at("2026-12-01T06:00:00Z");
+    await s.scheduled();
+
+    s.at("2026-12-02T06:00:00Z");
+    const noAnswer = () => ({ status: 0, body: "TypeError" });
+    const offline = createFakeFmp({ "house-latest": noAnswer, "senate-latest": noAnswer });
+    const selection = { kurse: ERFUNDEN, sektor: ERFUNDEN };
+    await s.daily(selection, offline);
+    await s.weekly(selection, offline);
+    expect(s.server.abrufe).toEqual(["kurse ACME ab 2025-01-01", "kurse SPX ab 2025-01-01", "branche ACME"]);
+  });
+
   test("Trades und Kurse wechseln per Einstellung; der Rückwechsel baut aus dem alten Bestand auf und holt nur Fehlendes", async () => {
     const s = setup();
     meldung(s.server);
@@ -423,7 +437,7 @@ describe("Eintrittsprüfung einer anderen Quelle", () => {
       .sort();
     expect(problems).toEqual([
       "Fehlerhafte Zeile von erfunden-H",
-      "Nicht mehr geliefert: BBB von Erika Muster",
+      "Nicht mehr geliefert: 1 Trade von Erika Muster",
     ]);
     expect(weekly?.meldungen.map((m) => m.titel)).toContain("Fehlerhafte Zeile von erfunden-kongress");
     expect(seatsOfErika()).toEqual([{ side: "majority", rank: 1 }]);

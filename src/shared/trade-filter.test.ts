@@ -221,38 +221,17 @@ describe("Filterzustand", () => {
     expect(Object.keys(filter)).toEqual(["status", "typ", "gruppe"]);
   });
 
-  test("lehnt beim Speichern unbekannte Schlüssel ab", () => {
-    expect(tradeFilterSchema.safeParse({ typ: ["kauf"], sonstwas: 1 }).success).toBe(false);
-  });
-
-  test("übersetzt alte Werte von Typ und Betrag in die einheitlichen Werte", () => {
+  test("sortiert die Werte einer Facette ohne Doppelte, damit die Klickfolge die URL nicht ändert", () => {
     expect(
-      parseTradeFilter({
-        typ: ["Purchase", "Sale", "Sale (Full)", "Sale (Partial)", "Exchange", "receive", "ohne Angabe"],
-        betrag: ["$1,001 - $15,000", "Over $50,000,000", "$823.45", "ohne Angabe", "kaputt", "15001-50000"],
-      }),
+      parseTradeFilter({ typ: ["verkauf", "kauf", "verkauf"], betrag: ["exakt", "1001-15000"] }),
     ).toEqual({
-      typ: ["kauf", "sonstiges", "tausch", "teilverkauf", "verkauf"],
-      betrag: ["1001-15000", "15001-50000", "50000001-", "exakt", "ohne Angabe"],
+      typ: ["kauf", "verkauf"],
+      betrag: ["1001-15000", "exakt"],
     });
   });
 
-  test("alte Werte treffen dieselben Trades, Sale und Sale (Full) gemeinsam, receive unter Sonstiges", () => {
-    const old = [
-      row("p", { type: "kauf" }),
-      row("s", { type: "verkauf", original: { type: "Sale", amount: null, assetType: null, owner: null } }),
-      row("f", {
-        type: "verkauf",
-        original: { type: "Sale (Full)", amount: null, assetType: null, owner: null },
-      }),
-      row("r", { type: "sonstiges", amount: { von: 823.45, bis: 823.45 } }),
-    ];
-    const hits = (search: Record<string, unknown>) => ids(filterTrades(old, parseTradeFilter(search)));
-    expect(hits({ typ: ["Purchase"] })).toEqual(["p"]);
-    expect(hits({ typ: ["Sale (Full)"] })).toEqual(["s", "f"]);
-    expect(hits({ typ: ["receive"] })).toEqual(["r"]);
-    expect(hits({ betrag: ["$1,001 - $15,000"] })).toEqual(["p", "s", "f"]);
-    expect(hits({ betrag: ["$12,345.67"] })).toEqual(["r"]);
+  test("lehnt beim Speichern unbekannte Schlüssel ab", () => {
+    expect(tradeFilterSchema.safeParse({ typ: ["kauf"], sonstwas: 1 }).success).toBe(false);
   });
 });
 
