@@ -274,10 +274,15 @@ export interface ReadCopy {
     mitglieder: (MembershipRow & { seat: Seat; profile: Member["profile"] })[];
   } | null;
   /**
-   * Mitgliedschaftsverlauf der Person am Handelsdatum (mit Korrekturen) für einen Trade oder ohne
-   * `tradeId` für alle, nach Ausschuss-Code.
+   * Mitgliedschaftsverlauf der Person am Handelsdatum (mit Korrekturen) für einen Trade, nach
+   * Ausschuss-Code.
    */
-  membershipsOnTradeDate(tradeId?: string): (CommitteeSeat & { tradeId: string })[];
+  membershipsOnTradeDate(tradeId: string): CommitteeSeat[];
+  /**
+   * Codes der Ausschüsse von {@link membershipsOnTradeDate} für alle Trades auf einmal, je Trade-ID
+   * aufsteigend; Trades ohne Mitgliedschaft fehlen.
+   */
+  committeesOnTradeDate(): Map<string, string[]>;
   /** Ein Trade und die übrigen Trades seiner PTR-Meldung, `null` wenn es ihn nicht gibt. */
   trade(tradeId: string): { trade: Trade; otherTrades: Trade[] } | null;
   /**
@@ -385,9 +390,13 @@ function readCopy(db: Database): ReadCopy {
   const committeeSeats = db.prepare(
     "SELECT m.*, a.profil FROM mitgliedschaften m JOIN abgeordnete a USING (bioguide) WHERE m.code = ? AND m.sitz <> 'null' ORDER BY m.von, m.bioguide",
   );
-  const seatsOnTradeDate = `SELECT t.trade_id, m.*, c.name, c.kammer, c.oberausschuss, c.aktiv FROM trades t JOIN mitgliedschaften m ON ${ON_TRADE_DATE} JOIN ausschuesse c USING (code)`;
-  const allSeatsOnTradeDate = db.prepare(`${seatsOnTradeDate} ORDER BY t.trade_id, m.code`);
-  const tradeSeatsOnTradeDate = db.prepare(`${seatsOnTradeDate} WHERE t.trade_id = ? ORDER BY m.code`);
+  const seatsOnTradeDate = db.prepare(
+    `SELECT m.*, c.name, c.kammer, c.oberausschuss, c.aktiv FROM trades t JOIN mitgliedschaften m ON ${ON_TRADE_DATE} JOIN ausschuesse c USING (code) WHERE t.trade_id = ? ORDER BY m.code`,
+  );
+  // Nur die Codes, von SQLite je Trade gebündelt: Es sind über 100.000 Paare.
+  const codesOnTradeDate = db.prepare(
+    `SELECT trade_id, json_group_array(code) AS codes FROM (SELECT DISTINCT t.trade_id, m.code FROM trades t JOIN mitgliedschaften m ON ${ON_TRADE_DATE} JOIN ausschuesse c USING (code) ORDER BY t.trade_id, m.code) GROUP BY trade_id`,
+  );
   const oneTrade = db.prepare("SELECT * FROM trades WHERE trade_id = ?");
   const filingTrades = db.prepare(
     `SELECT * FROM trades WHERE ptr_id = ? AND trade_id <> ? ORDER BY ${TRADE_ORDER}`,
@@ -450,15 +459,19 @@ function readCopy(db: Database): ReadCopy {
         ),
       };
     },
-    membershipsOnTradeDate(tradeId) {
-      const rows = tradeId === undefined ? allSeatsOnTradeDate.all() : tradeSeatsOnTradeDate.all(tradeId);
-      return (rows as unknown as (CommitteeRow & { trade_id: string })[]).map((r) => ({
-        tradeId: r.trade_id,
+    membershipsOnTradeDate: (tradeId) =>
+      (seatsOnTradeDate.all(tradeId) as unknown as CommitteeRow[]).map((r) => ({
         ...toMembership(r),
         seat: JSON.parse(r.sitz) as Seat, // ON_TRADE_DATE schließt Vakanzen aus
         committee: toCommittee(r),
-      }));
-    },
+      })),
+    committeesOnTradeDate: () =>
+      new Map(
+        (codesOnTradeDate.all() as { trade_id: string; codes: string }[]).map((r) => [
+          r.trade_id,
+          JSON.parse(r.codes),
+        ]),
+      ),
     trade(tradeId) {
       const row = oneTrade.get(tradeId) as TradeRecord | undefined;
       if (!row) return null;

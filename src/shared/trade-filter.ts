@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { Trade } from "./api.ts";
 import { isoDate } from "./dates.ts";
+import { type PageQuery, paginate, parsePageQuery } from "./paging.ts";
 import type { ReturnSpan } from "./prices.ts";
 import {
   amountFromPtr,
@@ -130,19 +131,8 @@ function amountValue(value: string): string {
   return amountKey(amountFromPtr(value)) ?? NO_VALUE;
 }
 
-/** Seite einer Trade-Liste in der URL; die erste fehlt. */
-export type PageQuery = { seite?: number };
-
 /** Filterzustand mit Seite, wie er in der URL der Trade-Tabelle steht. */
 export type TradeListQuery = TradeFilter & PageQuery;
-
-const pageSchema = z.number().int().min(2);
-
-/** Liest die Seite nachsichtig: Eine ungültige Angabe ergibt die erste. */
-export function parsePageQuery(search: Record<string, unknown>): PageQuery {
-  const seite = pageSchema.safeParse(search.seite);
-  return seite.success ? { seite: seite.data } : {};
-}
 
 /** Liest Filter und Seite nachsichtig, wie {@link parseTradeFilter}; die Seite steht zuletzt. */
 export const parseTradeListQuery = (search: Record<string, unknown>): TradeListQuery => ({
@@ -289,9 +279,6 @@ export function groupTrades<T>(
   return ordered.toSorted((a, b) => Number(a.key === NO_VALUE) - Number(b.key === NO_VALUE));
 }
 
-/** Einträge der Trade-Tabelle je Seite; nach Ausschuss zählt ein Trade je Gruppe einmal. */
-export const PAGE_SIZE = 100;
-
 /** Abschnitt einer Seite: eine Gruppe oder, ohne Gruppierung, die flache Liste (`schluessel` `null`). */
 export interface TradeListSection {
   schluessel: string | null;
@@ -328,10 +315,9 @@ export function tradeListPage(rows: TradeRow[], query: TradeListQuery): TradeLis
     ? groupTrades(visible, query.gruppe, (row) => row)
     : [{ key: null, items: visible }];
   const entries = groups.flatMap((group) => group.items.map((row) => ({ group, row })));
-  const seiten = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
-  const seite = Math.min(query.seite ?? 1, seiten);
+  const { seite, seiten, eintraege } = paginate(entries, query);
   const sections: (TradeListSection & { group: unknown })[] = [];
-  for (const { group, row } of entries.slice((seite - 1) * PAGE_SIZE, seite * PAGE_SIZE)) {
+  for (const { group, row } of eintraege) {
     const last = sections.at(-1);
     if (last?.group === group) last.zeilen.push(row);
     else sections.push({ group, schluessel: group.key, trades: group.items.length, zeilen: [row] });

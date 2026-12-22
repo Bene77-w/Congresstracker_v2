@@ -1,7 +1,8 @@
 import { Link, useSearch } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef } from "react";
-import type { PageQuery, TradeFilter, TradeListPage } from "../../../shared/trade-filter.ts";
+import { type ReactNode, useRef } from "react";
+import type { TradeFilter, TradeListPage } from "../../../shared/trade-filter.ts";
 import { QueryState } from "../../components/Page.tsx";
+import { Pager, useFocusAfterPaging } from "../../components/Pager.tsx";
 import { useTradeList } from "../../lib/api.ts";
 import { type TradeColumn, TradeTable } from "./TradeTable.tsx";
 
@@ -76,12 +77,7 @@ export function TradeList({
   committeeLabel?: (code: string) => string;
 }) {
   const table = useRef<HTMLTableElement>(null);
-  const focusOnPage = useRef<number | null>(null);
-  useEffect(() => {
-    if (updating || focusOnPage.current !== page.seite) return;
-    focusOnPage.current = null;
-    table.current?.focus();
-  }, [page.seite, updating]);
+  const onNavigate = useFocusAfterPaging(page.seite, updating, () => table.current?.focus());
 
   if (page.trades === 0)
     return (
@@ -102,58 +98,11 @@ export function TradeList({
         hidden={hidden}
       />
       <Pager
+        label="Seiten der Trade-Tabelle"
         seite={page.seite}
         seiten={page.seiten}
-        onNavigate={(seite) => {
-          focusOnPage.current = seite;
-        }}
+        onNavigate={onNavigate}
       />
     </>
-  );
-}
-
-/** Blättern in der Trade-Liste der aktuellen Route; die erste Seite fehlt in der URL. */
-function Pager({
-  seite,
-  seiten,
-  onNavigate,
-}: {
-  seite: number;
-  seiten: number;
-  /** Blättern in diesem Tab (nicht in einem neuen) auf Seite `seite`. */
-  onNavigate: (seite: number) => void;
-}) {
-  if (seiten < 2) return null;
-  const to = (n: number, label: string, rel?: string) => (
-    <Link
-      to="."
-      search={(prev: PageQuery) => ({ ...prev, seite: n > 1 ? n : undefined })}
-      rel={rel}
-      onClick={(e) => {
-        if (e.button === 0 && !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) onNavigate(n);
-      }}
-      className="inline-flex min-h-6 items-center rounded-md border border-control-line bg-surface px-2.5 py-1 text-accent text-sm underline-offset-3 hover:underline"
-    >
-      {label}
-    </Link>
-  );
-  return (
-    <nav aria-label="Seiten der Trade-Tabelle" className="mt-4 flex flex-wrap items-center gap-2">
-      {seite > 1 && (
-        <>
-          {to(1, "Erste Seite")}
-          {to(seite - 1, "Vorherige Seite", "prev")}
-        </>
-      )}
-      <span className="px-2 text-ink-muted text-sm">
-        Seite {seite} von {seiten}
-      </span>
-      {seite < seiten && (
-        <>
-          {to(seite + 1, "Nächste Seite", "next")}
-          {to(seiten, "Letzte Seite")}
-        </>
-      )}
-    </nav>
   );
 }

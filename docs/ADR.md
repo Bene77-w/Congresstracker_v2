@@ -32,9 +32,9 @@ Abfragen brauchen eine Datenbank, die Rohdaten sollen aber unverändert und per 
 
 Nach einem Image-Wechsel baut erst der Job die Lesekopie im neuen Schema, das Dashboard wechselt danach; scheitert der Lauf, muss das alte Dashboard seine Lesekopie behalten. Deshalb zeigt `aktuell-v<n>.json` je Schemaversion auf deren Lesekopie, und fremde Verweise entfallen erst nach 14 Tagen ohne Umschalten (#48).
 
-## Der Server filtert und blättert die Trade-Tabelle
+## Der Server filtert und blättert Trade-Tabelle und Posteingang
 
-Mit dem echten Bestand brauchte die SPA, die alle Trades lud und im Browser filterte, 18 s für `/trades`, am Handy rund 60 s. Deshalb liefert `GET /api/trades` Seiten zu 100 Einträgen mit Zählern über den ganzen Bestand; Filter, Zähler und Gruppen bleiben reine Funktionen in `shared`. Das ersetzt die Vorgabe der Spec, im Browser zu filtern (#44).
+Mit dem echten Bestand brauchte die SPA, die alle Trades lud und im Browser filterte, 18 s für `/trades`, am Handy rund 60 s. Deshalb liefert `GET /api/trades` Seiten zu 100 Einträgen mit Zählern über den ganzen Bestand; Filter, Zähler und Gruppen bleiben reine Funktionen in `shared`. Das ersetzt die Vorgabe der Spec, im Browser zu filtern (#44). Der Posteingang blättert ebenso; „Alle als gelesen markieren“ gilt dort für alle Seiten und nur für den angezeigten Stand der Lesekopie, damit keine ungesehene PTR-Meldung als gelesen gilt (#71).
 
 ## Trades ohne ID ordnet nur der House-Wahlkreis zu, nie Staat oder Name
 

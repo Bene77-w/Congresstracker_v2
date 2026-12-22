@@ -26,40 +26,39 @@ export function ReadToggle({ scope, id }: { scope: ReadScope; id: string }) {
   );
 }
 
-/** Anzahl der Einträge einer Liste und „Alle als gelesen markieren“ für die ungelesenen davon. */
+/** Anzahl der Einträge einer Liste und „Alle als gelesen markieren“. */
 export function ListSummary({
-  scope,
   count,
   unread,
   showUnread,
   noun,
+  onMarkAll,
+  markAll,
 }: {
-  scope: ReadScope;
   count: number;
-  unread: string[];
-  /** Anzahl der ungelesenen nennen (wenn die Liste auch gelesene zeigt). */
+  /** Anzahl der ungelesenen. */
+  unread: number;
+  /** Die ungelesenen eigens nennen (wenn die Liste auch gelesene zeigt). */
   showUnread: boolean;
   noun: [one: string, many: string];
+  onMarkAll: () => void;
+  /** Zustand der Anfrage von `onMarkAll`. */
+  markAll: { isPending: boolean; error: Error | null };
 }) {
-  const setRead = useSetRead(scope);
   return (
     <>
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
         <p className="text-ink-subtle text-sm">
           {count} {count === 1 ? noun[0] : noun[1]}
-          {showUnread && `, davon ${unread.length} ungelesen`}
+          {showUnread && `, davon ${unread} ungelesen`}
         </p>
-        <Button
-          size="sm"
-          disabled={unread.length === 0}
-          onClick={() => setRead.mutate({ ids: unread, gelesen: true })}
-        >
+        <Button size="sm" disabled={unread === 0 || markAll.isPending} onClick={onMarkAll}>
           Alle als gelesen markieren
         </Button>
       </div>
-      {setRead.isError && (
+      {markAll.error && (
         <p role="alert" className="mt-2 text-danger text-sm">
-          Gelesen-Status nicht gespeichert: {setRead.error.message}
+          Gelesen-Status nicht gespeichert: {markAll.error.message}
         </p>
       )}
     </>

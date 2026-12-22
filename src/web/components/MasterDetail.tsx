@@ -46,12 +46,16 @@ export function MasterDetail({ title, header, list, paneOpen, backLink, children
           </h1>
           {header}
         </div>
-        <div className="border-line border-t lg:min-h-0 lg:flex-1 lg:overflow-y-auto">{list}</div>
+        {/* `relative`: Unsichtbare Texte (sr-only) scrollen in ihrem Bereich mit, statt das Dokument zu verlängern. */}
+        <div className="relative border-line border-t lg:min-h-0 lg:flex-1 lg:overflow-y-auto">{list}</div>
       </section>
 
       <section
         aria-label="Lesebereich"
-        className={cn("bg-canvas lg:block lg:min-h-0 lg:overflow-y-auto", paneOpen ? "block" : "hidden")}
+        className={cn(
+          "relative bg-canvas lg:block lg:min-h-0 lg:overflow-y-auto",
+          paneOpen ? "block" : "hidden",
+        )}
       >
         {paneOpen && <p className="px-5 pt-4 lg:hidden">{backLink}</p>}
         {children}
