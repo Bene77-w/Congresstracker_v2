@@ -2,9 +2,9 @@
 
 Neubau des Congress Trade Trackers. Die Architektur und die Konventionen entstehen in der Planung und gelten als einziger Maßstab.
 
-**Stand:** Umsetzung von Release 1 ([Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/20)).
+**Stand:** Release 1 ([Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/20)) läuft täglich. Es gilt als fertig, sobald zwei Lücken aus dem [Audit](docs/reviews/audit-release-1.md) behoben sind: von der Quelle geänderte PTR-Meldungen und Jobläufe ohne Netz.
 
-**Entschieden (2026-11-28):** Release 1 ist ein Werkzeug nur für den Nutzer selbst, nicht öffentlich. Einziger Datenanbieter ist FMP (Financial Modeling Prep), Tarif Starter, für Trades, Kurse und Sektor/Industry. Rückfall ist der Quiver-Export. Die Planung läuft auf der Karte [Congresstracker v2: Release 1 planen](https://github.com/Bene77-w/Congresstracker_v2/issues/1).
+**Entschieden (2026-11-28, bestätigt 2026-12-22):** Release 1 ist ein Werkzeug nur für den Nutzer selbst, nur im Tailnet erreichbar, ab dem 119. Kongress. Aktiver Anbieter für Trades, Kurse und Sektor/Industry ist FMP (Financial Modeling Prep), Tarif Starter. Er bleibt austauschbar, ebenso die Quelle der Politikerprofile, weil ein Ersatz geplant ist (siehe Austauschbare Quellen). Die Planung läuft auf der Karte [Congresstracker v2: Release 1 planen](https://github.com/Bene77-w/Congresstracker_v2/issues/1).
 
 ## Entwicklung
 
@@ -65,10 +65,10 @@ Jede Datenart (Teil) hat eine eigene Quelle hinter einem Adapter (Spec #49, ADR 
 
 Mit dem Abo endet das Recht, die FMP-Daten zu speichern. Die Rohdaten und alles daraus Berechnete werden gelöscht, die übrigen Daten ziehen um. Ein späterer Rückwechsel zu FMP (`CT_QUELLE_* = fmp`) baut Trades, Kurse und Sektor aus den FMP-Rohdaten wieder auf; er setzt voraus, dass diese noch aufbewahrt werden dürfen. Sind sie gelöscht, beginnt FMP wie beim ersten Lauf.
 
-1. Timer und Dashboard stoppen: `systemctl --user disable --now congresstracker-joblauf.timer`, `docker compose --env-file ~/.config/congresstracker/einstellungen --file ~/congresstracker_v2/betrieb/compose.yaml down`, `tailscale serve reset`.
+1. Timer und Dashboard stoppen: `systemctl --user disable --now congresstracker-joblauf.timer`, `docker compose --env-file ~/.config/congresstracker/einstellungen --file <CT_ROOT>/betrieb/compose.yaml down`, `tailscale serve reset`.
 2. Ein neues privates Repo anlegen und die übrigen Daten aus dem Daten-Repo hineinkopieren, ohne Git-Historie: `profile/` (Politikerprofile und Quellstände) und `nutzerdaten/` (Sicherung der Nutzerdaten). Nicht mitnehmen: `rohdaten/` und alles andere, was aus FMP-Antworten entstand.
 3. Das alte Daten-Repo auf GitHub löschen (Settings → Delete this repository), samt Forks und Deploy-Key.
-4. Lokal entfernen: `~/congresstracker_v2/` (Daten-Repo-Klon, Lesekopien, Job-Status, Nutzerdaten, congress-legislators-Klon) sowie jede weitere Kopie des Daten-Repos oder der Lesekopie, etwa auf anderen Rechnern oder in Backups; dazu `~/.config/congresstracker/fmp-key`.
+4. Lokal entfernen: das Verzeichnis `CT_ROOT` (steht in `~/.config/congresstracker/einstellungen`, auf `nuk` `~/hosting/congresstracker_v2`; Daten-Repo-Klon, Lesekopien, Job-Status, Nutzerdaten, congress-legislators-Klon) sowie jede weitere Kopie des Daten-Repos oder der Lesekopie, etwa auf anderen Rechnern oder in Backups; dazu `~/.config/congresstracker/fmp-key`.
 
 ## Altbestand (v1)
 
@@ -92,7 +92,7 @@ Die Kernfragen in dieser Reihenfolge, weil die späteren von den früheren abhä
 |---|---|---|
 | 1 | **Trade-Quelle** | Entschieden: FMP Starter ([Datenanbieter wählen](https://github.com/Bene77-w/Congresstracker_v2/issues/4)). |
 | 2 | **Kursquelle** | Entschieden: EOD-Kurse von FMP Starter (5 Jahre, US-Börsen). |
-| 3 | **Kongressabdeckung** | Nur ab dem 119. Kongress oder historische Ausschuss-Mitgliedschaften. In v1 war das eine Notlösung (E3). |
+| 3 | **Kongressabdeckung** | Entschieden: ab dem 119. Kongress ([Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/20)). |
 | 4 | **Zweck des Scores** | Auffälligkeit erklärbar markieren oder Rendite vorhersagen. Braucht v2 einen Score oder nur Flags? Nie entschieden. |
 | 5 | **Ausschuss→Industry-Mapping** | Bestehendes Mapping übernehmen und von Hand pflegen (Audit E1) oder den Submapper kompakt neu bauen (`docs/uebernahme/submapper.md`). Dazu: Ist die Abhängigkeit von den Claude-Code-/Codex-CLIs akzeptabel? |
 | 6 | **Signale und Vote-Timing** | Welche Signale v2 baut (O6), ob Vote-Timing neu entsteht oder entfällt (O8). Belastbar erst nach einem Lauf auf sauberen Daten. |

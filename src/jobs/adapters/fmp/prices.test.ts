@@ -1,6 +1,6 @@
 // Vertrag der Kurs-Schnittstelle am FMP-Adapter: Die Methoden hängen nicht voneinander ab. Der Job ruft
 // immer erst `replay` und dann `fetchChanges` auf; dass `fetchChanges` auch ohne vorheriges Abspielen
-// richtig nachlädt, ist nur hier prüfbar (Decision.md, #49).
+// richtig nachlädt, ist nur hier prüfbar (#49).
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

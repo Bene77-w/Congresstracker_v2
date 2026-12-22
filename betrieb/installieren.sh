@@ -2,7 +2,7 @@
 # Macht einen Host betriebsbereit (README, Betrieb): Einstellungen, Prüfung der Geheimnisse,
 # Verzeichnisse, Units mit Linger, Dashboard per Compose und `tailscale serve`. Ein zweiter Lauf
 # ändert nichts. Den Timer aktiviert erst `installieren.sh --timer`.
-# Die Klone legt der erste Joblauf selbst an (Decision.md, #35).
+# Die Klone legt der erste Joblauf selbst an (#35).
 set -euo pipefail
 
 timer=false
