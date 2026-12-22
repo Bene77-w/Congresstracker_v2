@@ -15,6 +15,7 @@ export type FetchReason =
   | "ende der daten"
   | "seitengrenze"
   | "seite fehlgeschlagen"
+  | "keine antwort"
   | "unerwartetes format"
   | "seite 0 nicht stabil"
   | "unsortiert";
@@ -95,6 +96,7 @@ export async function fetchTrades({
       const accepted = attempt.check === "stabil" && attempt.reason !== "unsortiert";
       let grund: FetchReason = attempt.reason;
       if (attempt.check === "verschoben") grund = "seite 0 nicht stabil";
+      else if (!attempt.answered && attempt.reason !== "unsortiert") grund = "keine antwort";
       else if (!accepted && attempt.reached) grund = "seite fehlgeschlagen"; // Prüfabruf scheiterte
       return {
         endpunkt: endpoint,
@@ -113,8 +115,10 @@ export async function fetchTrades({
   }
 
   async function fetchAttempt(versuch: number) {
-    const page = (seite: number, rolle: "seite" | "pruefabruf") =>
-      client.fetchPage({
+    /** Kam auf den letzten Abruf dieses Versuchs eine Antwort, und sei es ein HTTP-Fehler? */
+    let answered = true;
+    const page = async (seite: number, rolle: "seite" | "pruefabruf") => {
+      const record = await client.fetchPage({
         endpoint,
         params: { page: String(seite), limit: String(PAGE_LIMIT) },
         rawFile,
@@ -122,6 +126,9 @@ export async function fetchTrades({
         rolle,
         seite,
       });
+      answered = record.status !== 0;
+      return record;
+    };
 
     let firstPage: string | null = null;
     let reason: FetchReason = "seitengrenze";
@@ -182,7 +189,7 @@ export async function fetchTrades({
       const again = await page(0, "pruefabruf");
       if (again.status === 200) check = again.body === firstPage ? "stabil" : "verschoben";
     }
-    return { pages, reason, reached, check, sortError };
+    return { pages, reason, reached, check, sortError, answered };
   }
 }
 
@@ -192,6 +199,7 @@ const INCOMPLETE_REASON: Record<FetchReason, string> = {
   "ende der daten": "FMP lieferte schon auf Seite 0 keine Trades.",
   seitengrenze: "FMP liefert höchstens Seite 100; die Zeitgrenze lag dahinter.",
   "seite fehlgeschlagen": "Eine Seite kam auch nach allen Wiederholungen nicht an.",
+  "keine antwort": "FMP antwortete auch nach allen Wiederholungen nicht.",
   "unerwartetes format": "Eine Antwort war keine Liste von Trades.",
   "seite 0 nicht stabil": `Seite 0 änderte sich in jedem von ${MAX_ATTEMPTS} Versuchen; der nächste Lauf versucht es erneut.`,
   unsortiert: "FMP lieferte die Trades nicht absteigend nach Meldedatum.",

@@ -777,6 +777,89 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
   });
 });
 
+describe("Trade-Abrufe ohne Antwort", () => {
+  const trade = fakeTrade({ symbol: "AAA" });
+  const online: FakeDeliveries = {
+    "house-latest": [[trade, OLD]],
+    "senate-latest": [[OLD_SENATE]],
+    "historical-price-eod/full": (params) =>
+      fakePriceRows(params.symbol as string, params.from as string, "2026-12-03"),
+    profile: (params) => [fakeProfileRow(params.symbol as string)],
+  };
+  const noAnswer = () => ({ status: 0, body: "TypeError" });
+  const endpoints = (fmp: { calls: string[] }) => new Set(fmp.calls.map((c) => c.split("?")[0]));
+  const incomplete = ["Abruf von house-latest unvollständig", "Abruf von senate-latest unvollständig"];
+
+  /** Bestand aus Tages- und Wochenjob mit Netz, danach ein Tag später. */
+  async function afterOnlineRuns() {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const context = { dataRoot: root, legislators, transport: createFakeFmp(online), clock };
+    await runDailyJob(context);
+    await runWeeklyJob(context);
+    clock.set("2026-12-05T06:00:00Z");
+    return { root, clock };
+  }
+
+  test.each([
+    { job: "Tagesjob", run: runDailyJob },
+    { job: "Wochenjob", run: runWeeklyJob },
+  ])(
+    "antwortet die Quelle beiden Kammern nicht, holt der $job nichts weiter von ihr und baut aus dem Bestand",
+    async ({ run }) => {
+      const { root, clock } = await afterOnlineRuns();
+      const fmp = createFakeFmp({
+        "house-latest": noAnswer,
+        "senate-latest": noAnswer,
+        "symbol-change": noAnswer,
+        "historical-price-eod/full": noAnswer,
+        profile: noAnswer,
+        "sec-profile": noAnswer,
+      });
+      const entry = await run({ dataRoot: root, legislators, transport: fmp, clock });
+
+      expect(endpoints(fmp)).toEqual(new Set(["house-latest", "senate-latest"]));
+      expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "keine antwort" });
+      expect(entry.meldungen.map((m) => m.titel)).toEqual(incomplete);
+      expect(entry.lesekopie).toBe("neu gebaut");
+      const copy = readCopyIn(root);
+      expect(filingsIn(root).map((f) => f.link)).toEqual([trade.link]);
+      expect(copy.prices("AAA").at(-1)?.date).toBe("2026-12-03");
+      expect(copy.classification("AAA")).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    { fall: "eine Kammer Antwort bekommt", senate: [[OLD_SENATE]] as FakePage[] },
+    { fall: "eine Kammer mit HTTP-Fehler scheitert", senate: [{ status: 503, body: "" }] as FakePage[] },
+  ])("Kurse kommen weiter, wenn nur $fall", async ({ senate }) => {
+    const { root, clock } = await afterOnlineRuns();
+    const fmp = createFakeFmp({ ...online, "house-latest": noAnswer, "senate-latest": senate });
+    await runDailyJob({ dataRoot: root, legislators, transport: fmp, clock });
+    expect(endpoints(fmp)).toContain("historical-price-eod/full");
+  });
+
+  test("fällt das Netz erst während des Abrufs weg, gilt das ebenso; eine einzelne Seite ohne Antwort nicht", async () => {
+    const pages = [[trade], noAnswer()];
+    const { root, clock } = await afterOnlineRuns();
+    // Seite 0 kommt an, danach weder Seite 1 noch der Prüfabruf.
+    const lost = createFakeFmp({
+      ...online,
+      "house-latest": (_params, call) => (call === 0 ? [trade] : noAnswer()),
+      "senate-latest": noAnswer,
+    });
+    await runDailyJob({ dataRoot: root, legislators, transport: lost, clock });
+    expect(endpoints(lost)).toEqual(new Set(["house-latest", "senate-latest"]));
+
+    clock.set("2026-12-06T06:00:00Z");
+    // Seite 1 kommt nicht an, der Prüfabruf danach schon: Die Quelle antwortet.
+    const blip = createFakeFmp({ ...online, "house-latest": pages, "senate-latest": pages });
+    const entry = await runDailyJob({ dataRoot: root, legislators, transport: blip, clock });
+    expect(entry.abrufe.house).toMatchObject({ grund: "seite fehlgeschlagen" });
+    expect(endpoints(blip)).toContain("historical-price-eod/full");
+  });
+});
+
 describe("Quelle je Teil", () => {
   const deliveries: FakeDeliveries = {
     "house-latest": [[fakeTrade(), OLD]],
