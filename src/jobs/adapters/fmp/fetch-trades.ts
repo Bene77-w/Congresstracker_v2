@@ -61,10 +61,10 @@ interface FetchTradesOptions {
   rawFile: string;
 }
 
-/** Nach so langer Zeit ohne stabile Seite 0 bricht der Abruf eines Endpunkts ab. */
-const MAX_SHIFT_RETRY_MS = 6 * 60 * 60_000;
-/** Pause vor dem nächsten Versuch nach einer Verschiebung: 1, 2, 4, 8, dann 15 Minuten. */
-const shiftPause = (versuch: number) => Math.min(2 ** (versuch - 1), 15) * 60_000;
+/** So oft holt ein Lauf einen Endpunkt höchstens, wenn sich Seite 0 dabei verschiebt (#78). */
+const MAX_ATTEMPTS = 3;
+/** Pause vor dem nächsten Versuch nach einer Verschiebung. */
+const SHIFT_PAUSE_MS = 60 * 60_000;
 
 type Check = FetchProtocol["versuche"][number]["pruefabruf"];
 
@@ -74,9 +74,8 @@ type Check = FetchProtocol["versuche"][number]["pruefabruf"];
  * Meldedatum liefert; jede Zeile mit gültigem Meldedatum wird deshalb mit der vorigen verglichen,
  * auch über Seitengrenzen. Steigt es, endet der Versuch („unsortiert“) und wird nicht angenommen,
  * auch nicht die Seiten davor (#57). Am Ende wird Seite 0 erneut geholt (Prüfabruf): Nur wenn sie
- * unverändert ist, wird der Versuch angenommen. Hat sie sich verschoben, folgt nach einer wachsenden Pause ein
- * neuer Versuch, bis Seite 0 stabil bleibt; nach 6 Stunden bricht der Abruf ohne angenommenen
- * Versuch ab.
+ * unverändert ist, wird der Versuch angenommen. Hat sie sich verschoben, folgt nach einer Stunde ein
+ * neuer Versuch; nach drei Versuchen endet der Abruf ohne angenommenen Versuch.
  */
 export async function fetchTrades({
   client,
@@ -92,9 +91,7 @@ export async function fetchTrades({
   for (let versuch = 1; ; versuch++) {
     const attempt = await fetchAttempt(versuch);
     versuche.push({ nummer: versuch, seiten: attempt.pages, pruefabruf: attempt.check });
-    const pause = shiftPause(versuch);
-    const giveUp = clock.now().getTime() + pause - start.getTime() > MAX_SHIFT_RETRY_MS;
-    if (attempt.check !== "verschoben" || giveUp) {
+    if (attempt.check !== "verschoben" || versuch === MAX_ATTEMPTS) {
       const accepted = attempt.check === "stabil" && attempt.reason !== "unsortiert";
       let grund: FetchReason = attempt.reason;
       if (attempt.check === "verschoben") grund = "seite 0 nicht stabil";
@@ -112,7 +109,7 @@ export async function fetchTrades({
         ...(grund === "unsortiert" && attempt.sortError && { sortierfehler: attempt.sortError }),
       };
     }
-    await clock.sleep(pause);
+    await clock.sleep(SHIFT_PAUSE_MS);
   }
 
   async function fetchAttempt(versuch: number) {
@@ -196,8 +193,7 @@ const INCOMPLETE_REASON: Record<FetchReason, string> = {
   seitengrenze: "FMP liefert höchstens Seite 100; die Zeitgrenze lag dahinter.",
   "seite fehlgeschlagen": "Eine Seite kam auch nach allen Wiederholungen nicht an.",
   "unerwartetes format": "Eine Antwort war keine Liste von Trades.",
-  "seite 0 nicht stabil":
-    "Seite 0 änderte sich 6 Stunden lang in jedem Versuch; der nächste Lauf versucht es erneut.",
+  "seite 0 nicht stabil": `Seite 0 änderte sich in jedem von ${MAX_ATTEMPTS} Versuchen; der nächste Lauf versucht es erneut.`,
   unsortiert: "FMP lieferte die Trades nicht absteigend nach Meldedatum.",
 };
 

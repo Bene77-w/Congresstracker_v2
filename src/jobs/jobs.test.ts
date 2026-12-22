@@ -345,20 +345,21 @@ describe("Prüfung der Lieferungen", () => {
     expect(tradeIdsIn(root)).toHaveLength(3);
   });
 
-  test("Seitenverschiebung über 6 Stunden: Abbruch mit Meldung, Neubau ohne Trades der Versuche", async () => {
+  test("Seitenverschiebung in drei Versuchen mit je einer Stunde Pause: Abbruch mit Meldung, Neubau ohne Trades der Versuche", async () => {
     const root = newRoot();
-    const entry = await runDailyJob({
-      dataRoot: root,
-      legislators,
-      transport: createFakeFmp({
-        "house-latest": (params) => (params.page === "0" ? [fakeTrade()] : [OLD]),
-        "senate-latest": [[OLD_SENATE]],
-      }),
-      clock: clock(),
+    const fmp = createFakeFmp({
+      "house-latest": (params) => (params.page === "0" ? [fakeTrade()] : [OLD]),
+      "senate-latest": [[OLD_SENATE]],
     });
+    const entry = await runDailyJob({ dataRoot: root, legislators, transport: fmp, clock: clock() });
     expect(entry.abrufe.house).toMatchObject({ vollstaendig: false, grund: "seite 0 nicht stabil" });
-    expect(Date.parse(entry.ende) - Date.parse(entry.beginn)).toBeGreaterThan(5 * 60 * 60_000);
+    // Je Versuch Seite 0, Seite 1 und der Prüfabruf von Seite 0.
+    expect(fmp.calls.filter((c) => c.startsWith("house-latest"))).toHaveLength(9);
+    const hours = (Date.parse(entry.ende) - Date.parse(entry.beginn)) / 3_600_000;
+    expect(hours).toBeGreaterThanOrEqual(2);
+    expect(hours).toBeLessThan(2.1);
     expect(entry.meldungen.map((m) => m.titel)).toEqual(["Abruf von house-latest unvollständig"]);
+    expect(entry.meldungen[0]?.text).toContain("Seite 0 änderte sich in jedem von 3 Versuchen");
     expect(tradeIdsIn(root)).toEqual([]);
   });
 
