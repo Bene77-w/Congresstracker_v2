@@ -103,7 +103,7 @@ known_hosts=$config_dir/known_hosts
 if [ ! -s "$known_hosts" ]; then
   scan=$(mktemp)
   ssh-keyscan -t ed25519 github.com >"$scan" 2>/dev/null || true
-  ssh-keygen -l -f "$scan" 2>/dev/null | grep --quiet --fixed-strings "$github_fingerprint" ||
+  ssh-keygen -l -f "$scan" 2>/dev/null | grep --fixed-strings "$github_fingerprint" >/dev/null ||
     fail "Host-Schlüssel von github.com passt nicht zum veröffentlichten Fingerabdruck"
   install --mode=644 "$scan" "$known_hosts"
   rm -f "$scan"
