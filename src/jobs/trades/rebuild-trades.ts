@@ -1,5 +1,5 @@
 import type { Member, Problem, Trade } from "../../shared/api.ts";
-import { addDays, isoDate, laterDay, TRADES_SINCE } from "../../shared/dates.ts";
+import { addDays, isoDate, laterDay } from "../../shared/dates.ts";
 import { CONGRESS_119_START } from "../../shared/legislators.ts";
 import { hash16, ptrId } from "../../shared/trade-id.ts";
 import { amountLabel, TRADE_TYPE_LABELS } from "../../shared/trade-values.ts";
@@ -8,8 +8,9 @@ import type { TradeFetch, TradesPort } from "../sources.ts";
 
 /**
  * Berechnet Trade-Bestand und Probleme aus den Abrufen der aktiven Trade-Quelle (Kern, Spec #49).
- * Nur angenommene Abrufe liefern Trades; Trades, die vor dem Beginn des Bestands gemeldet wurden,
- * bleiben draußen. Ein Problem steht einmal da, mit dem Zeitpunkt seines ersten Auftretens.
+ * Nur angenommene Abrufe liefern Trades, und nur ab ihrer Zeitgrenze: Davor bringt die letzte Seite
+ * einzelne Zeilen mit, deren alte Fassung der Abruf nicht entfernen könnte; umgeschriebene Trades
+ * stünden doppelt da. Ein Problem steht einmal da, mit dem Zeitpunkt seines ersten Auftretens.
  *
  * „Nicht mehr geliefert“ (Glossar): Fehlt ein Trade in einem vollständigen Wochenabruf seiner Kammer
  * nach seiner letzten Lieferung, obwohl sein Meldedatum in dem Bereich liegt, den der Abruf abdeckt,
@@ -46,7 +47,7 @@ export function rebuildTrades(
     if (!fetched.angenommen) continue;
     if (fetched.vollstaendig && fetched.endeteVorZeitgrenze) log.report(endedEarlyProblem(fetched, label));
     for (const { trade: delivered, abrufzeit } of deliveries) {
-      if (delivered.disclosureDate < TRADES_SINCE) continue;
+      if (delivered.disclosureDate < fetched.zeitgrenze) continue;
       const bioguide = delivered.politicianId
         ? (memberOf.get(delivered.politicianId) ?? null)
         : delivered.chamber === "house"
