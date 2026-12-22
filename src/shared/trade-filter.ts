@@ -5,15 +5,7 @@ import type { Trade } from "./api.ts";
 import { isoDate } from "./dates.ts";
 import { type PageQuery, paginate, parsePageQuery } from "./paging.ts";
 import type { ReturnSpan } from "./prices.ts";
-import {
-  amountFromPtr,
-  amountKey,
-  amountOfKey,
-  EXACT_AMOUNT,
-  TRADE_TYPES,
-  type TradeType,
-  tradeTypeFromPtr,
-} from "./trade-values.ts";
+import { amountKey, amountOfKey, EXACT_AMOUNT, TRADE_TYPES, type TradeType } from "./trade-values.ts";
 
 /**
  * Ein Trade der Tabelle mit den Angaben aus dem Profil, dem Gelesen-Status seiner PTR-Meldung und
@@ -102,33 +94,16 @@ export interface SavedFilter {
 /**
  * Liest einen Filterzustand nachsichtig (etwa aus einer von Hand geänderten URL): Ungültige Angaben
  * fallen weg, der Rest bleibt. Das Ergebnis hat immer dieselbe Reihenfolge der Schlüssel und sortierte
- * Listen, damit gleicher Zustand dieselbe URL ergibt. Werte aus der Zeit vor den einheitlichen Werten
- * (FMP-Schreibweise in Lesezeichen und gespeicherten Filtern) werden übersetzt.
+ * Listen ohne Doppelte, damit gleicher Zustand dieselbe URL ergibt.
  */
 export function parseTradeFilter(search: Record<string, unknown>): TradeFilter {
   const filter: Record<string, unknown> = {};
   for (const [key, schema] of Object.entries(tradeFilterSchema.shape)) {
     const value = schema.safeParse(search[key]);
     if (value.success && value.data !== undefined)
-      filter[key] = Array.isArray(value.data) ? normalized(key, value.data) : value.data;
+      filter[key] = Array.isArray(value.data) ? [...new Set(value.data)].toSorted() : value.data;
   }
   return filter as TradeFilter;
-}
-
-/** Übersetzt alte Werte von Typ und Betrag, ohne Doppelte, sortiert (Klickfolge egal). */
-function normalized(key: string, values: readonly string[]): string[] {
-  const translate = key === "typ" ? tradeTypeValue : key === "betrag" ? amountValue : (v: string) => v;
-  return [...new Set(values.map(translate))].toSorted();
-}
-
-/** Typ: einheitlicher Wert oder alte Schreibweise der PTR-Formulare („Purchase“; leer war „ohne Angabe“). */
-const tradeTypeValue = (value: string): TradeType =>
-  TRADE_TYPES.includes(value as TradeType) ? (value as TradeType) : tradeTypeFromPtr(value);
-
-/** Betrag: Spanne `von-bis`, exakt, ohne Angabe oder alte Schreibweise („$1,001 - $15,000“). */
-function amountValue(value: string): string {
-  if (value === EXACT_AMOUNT || value === NO_VALUE || amountOfKey(value)) return value;
-  return amountKey(amountFromPtr(value)) ?? NO_VALUE;
 }
 
 /** Filterzustand mit Seite, wie er in der URL der Trade-Tabelle steht. */

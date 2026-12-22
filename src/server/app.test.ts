@@ -32,7 +32,6 @@ import {
 import { appendJobStatus } from "../storage/job-status.ts";
 import { publishReadCopy } from "../storage/read-copy.ts";
 import { readCopyContent } from "../storage/testing.ts";
-import { openUserData } from "../storage/user-data.ts";
 import { type AppOptions, createApp } from "./app.ts";
 
 let webRoot: string;
@@ -636,44 +635,6 @@ describe("Gespeicherte Filter", () => {
 
     expect((await send(server, "DELETE", B)).status).toBe(204);
     expect(await list(server)).toEqual([{ id: A, ...kaeufe, name: "Zukäufe" }]);
-  });
-
-  test("alte Werte in gespeicherten Filtern und Abfragen werden übersetzt, die Nutzerdaten bleiben", async () => {
-    const dataRoot = newDataRoot();
-    const trades = [
-      fakeNeutralTrade("p", { ptrId: "p1" }),
-      fakeNeutralTrade("s", { ptrId: "p1", type: "verkauf" }),
-      fakeNeutralTrade("x", { ptrId: "p2", type: "sonstiges", amount: { von: 823.45, bis: 823.45 } }),
-    ];
-    publishReadCopy(
-      dataLayout(dataRoot).readCopy,
-      "lauf",
-      readCopyContent({
-        trades,
-      }),
-    );
-    const stored = JSON.stringify({
-      name: "Alt",
-      filter: { typ: ["Purchase", "Sale (Full)"], betrag: ["$1,001 - $15,000"] },
-    });
-    const userData = openUserData(dataLayout(dataRoot).userData);
-    userData.write("ich", "filter", [A], stored);
-
-    expect(await list(app(dataRoot))).toEqual([
-      { id: A, name: "Alt", filter: { typ: ["kauf", "verkauf"], betrag: ["1001-15000"] } },
-    ]);
-    expect(userData.entries("ich", "filter")).toEqual([{ key: A, value: stored }]);
-
-    const hits = async (query: Record<string, string[]>) => {
-      const search = tradeListSearch({ status: "alle", ...query });
-      const page = (await (await app(dataRoot).request(`/api/trades?${search}`)).json()) as TradeListPage;
-      return page.gruppen.flatMap((g) => g.zeilen.map((r) => r.trade.tradeId)).sort();
-    };
-    expect(await hits({ typ: ["Purchase"] })).toEqual(["p"]);
-    expect(await hits({ typ: ["Sale"] })).toEqual(["s"]);
-    expect(await hits({ typ: ["receive"] })).toEqual(["x"]);
-    expect(await hits({ betrag: ["$1,001 - $15,000"] })).toEqual(["p", "s"]);
-    expect(await hits({ betrag: ["$5.00"] })).toEqual(["x"]);
   });
 
   test("gelten je user_id und überstehen einen Neustart des Servers", async () => {
