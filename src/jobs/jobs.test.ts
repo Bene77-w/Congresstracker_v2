@@ -679,6 +679,20 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
     expect(missing?.zeitpunkt.startsWith("2026-12-06")).toBe(true);
   });
 
+  test("Zeilen vor der Zeitgrenze, die auf der letzten Seite mitkommen, ändern den Bestand nicht", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const early = fakeTrade({ symbol: "ALT", disclosureDate: "2025-11-20" });
+    await runDailyJob({ dataRoot: root, legislators, transport: deliver(a, early), clock });
+
+    // FMP schreibt die Zeile um; der Wochenabruf reicht nur bis 2025-12-06 und könnte die alte nicht entfernen.
+    const rewritten = { ...early, type: "Sale (Full)" };
+    clock.set("2026-12-06T06:00:00Z");
+    await runWeeklyJob({ dataRoot: root, legislators, transport: deliver(a, rewritten), clock });
+
+    expect(symbolsIn(root)).toEqual(["AAA", "ALT"]);
+  });
+
   test("eine geänderte Zeile ist ein neuer Trade, der alte gilt als nicht mehr geliefert", async () => {
     const { root, clock } = await afterDailyRun();
     const changed = { ...b, amount: "$15,001 - $50,000" };

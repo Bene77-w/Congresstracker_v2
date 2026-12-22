@@ -22,6 +22,7 @@ import {
 import { readCommitteeDirectory } from "./update-profiles.ts";
 
 const runWeeklyJob = (context: FmpTestContext) => jobs.runWeeklyJob(withSources(context));
+const runDailyJob = (context: FmpTestContext) => jobs.runDailyJob(withSources(context));
 
 const newRoot = () => mkdtempSync(join(tmpdir(), "ct-profile-"));
 
@@ -231,7 +232,7 @@ describe("Profil-Update im Wochenjob", () => {
     // Im Senat teilen sich zwei Sitze einen Staat; ohne ID bleibt er unzugeordnet, auch mit einem Senator.
     const senateCases: Case[] = [[fakeTrade({ senateID: "", district: "OH" }), null]];
     const cases = [...houseCases, ...senateCases];
-    await runWeeklyJob({
+    const context = {
       dataRoot: root,
       legislators: repo.url,
       transport: createFakeFmp({
@@ -247,7 +248,9 @@ describe("Profil-Update im Wochenjob", () => {
         "senate-latest": [[...senateCases.map(([t]) => t), OLD_SENATE]],
       }),
       clock: createTestClock("2026-11-22T06:00:00Z"),
-    });
+    };
+    await runDailyJob(context); // Der Erstabruf holt die Trades von 2025, der Wochenjob die Profile.
+    await runWeeklyJob(context);
 
     const assigned = new Map(
       readCopyIn(root)
