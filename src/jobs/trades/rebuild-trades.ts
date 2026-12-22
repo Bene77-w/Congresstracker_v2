@@ -14,11 +14,11 @@ import type { TradeFetch, TradesPort } from "../sources.ts";
  *
  * „Nicht mehr geliefert“ (Glossar): Fehlt ein Trade in einem vollständigen Wochenabruf seiner Kammer
  * nach seiner letzten Lieferung, obwohl sein Meldedatum in dem Bereich liegt, den der Abruf abdeckt,
- * bleibt er draußen und wird zum Problem, auch wenn spätere Wochenabrufe sein Meldedatum nicht mehr
- * abdecken. Endete der Abruf vor der Zeitgrenze (Ende der Daten), deckt er nur Meldedaten nach dem
- * ältesten gelieferten ab, mit Meldung (#54): Hinter dem Ende können weitere Trades vom selben Tag
- * gestanden haben. Fehlerhafte Zeilen in diesem Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren
- * Link alle.
+ * bleibt er draußen, auch wenn spätere Wochenabrufe sein Meldedatum nicht mehr abdecken. Je
+ * PTR-Meldung und Wochenabruf entsteht dafür eine Meldung (#76). Endete der Abruf vor der Zeitgrenze
+ * (Ende der Daten), deckt er nur Meldedaten nach dem ältesten gelieferten ab, mit Meldung (#54):
+ * Hinter dem Ende können weitere Trades vom selben Tag gestanden haben. Fehlerhafte Zeilen in diesem
+ * Wochenabruf schützen ihre PTR-Meldung, ohne lesbaren Link alle.
  *
  * Zuordnung: Die gelieferte Politiker-ID ist die BioGuide-ID, auch frühere IDs eines Profils
  * (`bioguide_previous`) passen. Fehlt die ID, gilt im House der Wahlkreis (`holderOfHouseSeat`), sonst
@@ -62,6 +62,7 @@ export function rebuildTrades(
   assignWithinPtr(current.values());
 
   const result: Trade[] = [];
+  const removed: { trade: Trade; week: { laufId: string; ende: string } }[] = [];
   for (const { trade, lastSeen, firstSeen } of current.values()) {
     // Der erste vollständige Wochenabruf nach der letzten Lieferung, der ihn hätte liefern müssen.
     const week = fetches.find(
@@ -92,11 +93,23 @@ export function rebuildTrades(
       }
       continue;
     }
+    removed.push({ trade, week });
+  }
+
+  const presentByPtr = Map.groupBy(result, (trade) => trade.ptrId);
+  // Je PTR-Meldung und Wochenabruf eine Meldung, der Schlüssel bleibt bei jedem Neubau gleich.
+  const removedByKey = Map.groupBy(
+    removed,
+    ({ trade, week }) => `nicht-mehr-geliefert:${trade.ptrId}:${week.laufId}`,
+  );
+  for (const [schluessel, entries] of removedByKey) {
+    const [{ trade, week }] = entries as [(typeof removed)[number]];
+    const name = trade.name ?? "unbekannt";
     log.report({
-      schluessel: `nicht-mehr-geliefert:${trade.tradeId}`,
+      schluessel,
       zeitpunkt: week.ende,
-      titel: `Nicht mehr geliefert: ${trade.symbol || trade.description || "Trade"} von ${name}`,
-      text: `Der vollständige Wochenabruf von ${week.ende} enthielt diesen Trade nicht mehr. Er ist aus der Lesekopie entfernt, in den Rohdaten bleibt er erhalten; liefert ein späterer Abruf ihn wieder, ist er zurück. Eine geänderte Zeile bei ${label} erscheint als neuer Trade.\n\nMeldedatum ${trade.disclosureDate}, Handelsdatum ${trade.transactionDate ?? "–"}, ${TRADE_TYPE_LABELS[trade.type]}, ${amountLabel(trade.amount)}\nPTR-Meldung ${trade.link}\nTrade-ID ${trade.tradeId}`,
+      titel: `Nicht mehr geliefert: ${entries.length} ${entries.length === 1 ? "Trade" : "Trades"} von ${name}`,
+      text: `Im vollständigen Wochenabruf von ${week.ende} fehlten Trades dieser PTR-Meldung. Sie sind aus der Lesekopie entfernt, in den Rohdaten bleiben sie erhalten; liefert ein späterer Abruf sie wieder, sind sie zurück. Eine geänderte Zeile bei ${label} erscheint als neuer Trade.\n\nEntfernte Trades: ${entries.length}, jetzt vorhanden: ${presentByPtr.get(trade.ptrId)?.length ?? 0}\nPTR-Meldung ${trade.link}\n\n${entries.map((e) => tradeLine(e.trade)).join("\n")}`,
     });
   }
   return { trades: result, problems: log.list() };
@@ -112,6 +125,10 @@ function coveredFrom(fetch: Omit<TradeFetch, "trades">): string | null {
   const oldest = fetch.aeltestesMeldedatum;
   return oldest === null ? null : laterDay(fetch.zeitgrenze, addDays(oldest, 1));
 }
+
+/** Einzelheiten eines entfernten Trades als Zeile seiner Meldung. */
+const tradeLine = (t: Trade) =>
+  `• ${t.symbol || t.description || "ohne Symbol"}: ${TRADE_TYPE_LABELS[t.type]}, ${amountLabel(t.amount)}, Handelsdatum ${t.transactionDate ?? "–"}, Meldedatum ${t.disclosureDate}, Trade-ID ${t.tradeId}`;
 
 /** Meldung, wenn ein Abruf vor der Zeitgrenze endete (#54). */
 function endedEarlyProblem(fetch: Omit<TradeFetch, "trades">, label: string): Problem {

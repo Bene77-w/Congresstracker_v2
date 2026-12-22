@@ -20,7 +20,7 @@
 
 **Meldedatum** ist der Tag der Einreichung einer PTR-Meldung (FMP `disclosureDate`), **Handelsdatum** der Tag des Trades (`transactionDate`, kann Text sein). Abruf und Bestand richten sich nach dem Meldedatum, Ausschüsse, Klassifikation, Tickerwechsel und Rendite nach dem Handelsdatum.
 
-**Nicht mehr geliefert** ist ein Trade, der in einem vollständigen Wochenabruf nach seiner letzten Lieferung fehlt, obwohl sein Meldedatum im abgedeckten Zeitraum liegt und seine PTR-Meldung in diesem Abruf keine fehlerhaften Zeilen hat. Er verschwindet aus der Lesekopie und steht auf „Meldungen“, bis ein späterer Abruf ihn wieder liefert.
+**Nicht mehr geliefert** ist ein Trade, der in einem vollständigen Wochenabruf nach seiner letzten Lieferung fehlt, obwohl sein Meldedatum im abgedeckten Zeitraum liegt und seine PTR-Meldung in diesem Abruf keine fehlerhaften Zeilen hat. Er verschwindet aus der Lesekopie, bis ein späterer Abruf ihn wieder liefert; auf „Meldungen“ steht je PTR-Meldung und Wochenabruf ein Eintrag mit allen so entfernten Trades.
 
 ## Daten
 

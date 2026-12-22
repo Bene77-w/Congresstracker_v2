@@ -423,7 +423,7 @@ describe("Eintrittsprüfung einer anderen Quelle", () => {
       .sort();
     expect(problems).toEqual([
       "Fehlerhafte Zeile von erfunden-H",
-      "Nicht mehr geliefert: BBB von Erika Muster",
+      "Nicht mehr geliefert: 1 Trade von Erika Muster",
     ]);
     expect(weekly?.meldungen.map((m) => m.titel)).toContain("Fehlerhafte Zeile von erfunden-kongress");
     expect(seatsOfErika()).toEqual([{ side: "majority", rank: 1 }]);

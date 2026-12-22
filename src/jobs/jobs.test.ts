@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { dataLayout } from "../shared/paths.ts";
+import { ptrId } from "../shared/trade-id.ts";
 import { type JobRunEntry, readJobStatus, SOURCES_BEFORE_SELECTION } from "../storage/job-status.ts";
 import { createReadCopySource } from "../storage/read-copy.ts";
 import { openUserData } from "../storage/user-data.ts";
@@ -546,7 +547,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       readCopyIn(root)
         .listProblems()
         .map((p) => p.titel),
-    ).toEqual(["Nicht mehr geliefert: BBB von Erika Muster"]);
+    ).toEqual(["Nicht mehr geliefert: 1 Trade von Erika Muster"]);
 
     clock.set("2026-12-07T06:00:00Z");
     await runDailyJob({ dataRoot: root, legislators, transport: deliver(a, b), clock });
@@ -600,7 +601,7 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       expect(symbols).toEqual(["AAA", "ALT", "TAG", "TAG2"]); // nur BBB (2026-11-20) fehlt
       expect(problems).toEqual([
         "Abruf von house-latest endete vor der Zeitgrenze",
-        "Nicht mehr geliefert: BBB von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
       ]);
     });
 
@@ -611,8 +612,8 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       expect(problems).toEqual([
         "Abruf von house-latest endete vor der Zeitgrenze",
         "Fehlerhafte Zeile von house-latest",
-        "Nicht mehr geliefert: BBB von Erika Muster",
-        "Nicht mehr geliefert: TAG2 von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
       ]);
     });
 
@@ -621,9 +622,9 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       expect(weekly.abrufe.house).toMatchObject({ grund: "zeitgrenze erreicht" });
       expect(symbols).toEqual(["AAA", "TAG"]);
       expect(problems).toEqual([
-        "Nicht mehr geliefert: ALT von Erika Muster",
-        "Nicht mehr geliefert: BBB von Erika Muster",
-        "Nicht mehr geliefert: TAG2 von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
       ]);
     });
 
@@ -707,7 +708,56 @@ describe("Wochenjob und „nicht mehr geliefert“", () => {
       readCopyIn(root)
         .listProblems()
         .map((p) => p.titel),
-    ).toEqual(["Nicht mehr geliefert: BBB von Erika Muster"]);
+    ).toEqual(["Nicht mehr geliefert: 1 Trade von Erika Muster"]);
+  });
+
+  test("schreibt die Quelle eine PTR-Meldung um, entsteht je Wochenabruf eine Meldung mit alter und neuer Zahl der Trades", async () => {
+    const root = newRoot();
+    const clock = createTestClock("2026-12-04T06:00:00Z");
+    const link = "https://example.org/ptr/umgeschrieben.pdf";
+    const [x, y, z] = ["XXX", "YYY", "ZZZ"].map((symbol) => fakeTrade({ symbol, link, type: "Sale" }));
+    const old = [x, y, z] as Record<string, unknown>[];
+    const run = (job: typeof runDailyJob, day: string, rows: Record<string, unknown>[]) => {
+      clock.set(`${day}T06:00:00Z`);
+      return job({ dataRoot: root, legislators, transport: deliver(a, ...rows), clock });
+    };
+    await run(runDailyJob, "2026-12-04", old);
+
+    // Alle drei Zeilen neu geschrieben, eine kommt hinzu.
+    const rewritten = [...old, fakeTrade({ symbol: "NEU", link })].map((t) => ({
+      ...t,
+      type: "Sale (Full)",
+    }));
+    const first = await run(runWeeklyJob, "2026-12-06", rewritten);
+    const [problem, ...others] = readCopyIn(root).listProblems();
+    expect(others).toEqual([]);
+    expect(problem).toMatchObject({
+      schluessel: `nicht-mehr-geliefert:${ptrId(link)}:${first.lauf}`,
+      titel: "Nicht mehr geliefert: 3 Trades von Erika Muster",
+    });
+    expect(problem?.text).toContain("Entfernte Trades: 3, jetzt vorhanden: 4");
+    expect(problem?.text).toContain(link);
+    for (const [i, trade] of old.entries())
+      expect(problem?.text.split("\n").filter((line) => line.startsWith("•"))[i]).toMatch(
+        new RegExp(
+          `${trade.symbol}.*Verkauf.*2026-11-02.*2026-11-20.*${tradeId("house", trade as { link: string }, 1)}`,
+        ),
+      );
+
+    // Der Schlüssel bleibt bei jedem Neubau; der nächste Wochenabruf mit Änderungen ergibt eine eigene Meldung.
+    const second = await run(runWeeklyJob, "2026-12-13", rewritten.slice(1));
+    expect(
+      readCopyIn(root)
+        .listProblems()
+        .map((p) => [p.schluessel, p.titel])
+        .sort(),
+    ).toEqual([
+      [problem?.schluessel, "Nicht mehr geliefert: 3 Trades von Erika Muster"],
+      [
+        `nicht-mehr-geliefert:${ptrId(link)}:${second.lauf}`,
+        "Nicht mehr geliefert: 1 Trade von Erika Muster",
+      ],
+    ]);
   });
 
   test("der Wochenjob läuft nach dem Tagesjob, sonntags oder 7 Tage nach dem letzten erfolgreichen", async () => {
