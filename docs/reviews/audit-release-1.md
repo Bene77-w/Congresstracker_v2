@@ -48,6 +48,11 @@ Release 1 bleibt ein Werkzeug nur für den Nutzer, nur im Tailnet, ab dem 119. K
 - **Austauschbare Quellen ([#49](https://github.com/Bene77-w/Congresstracker_v2/issues/49)):** nicht in der Spec von Release 1, sondern später eigens beschlossen, um FMP ersetzen und Profile aus amtlichen Quellen beziehen zu können. README und Karte sagen weiter „einziger Anbieter ist FMP“. Einen zweiten Adapter gibt es nur für Tests. Der Nutzer plant einen Ersatz für FMP oder amtliche Profilquellen, deshalb bleibt der Wechsel per Einstellung.
 - **Kongresswechsel ([#47](https://github.com/Bene77-w/Congresstracker_v2/issues/47)):** kein Überbau. Der 120. Kongress beginnt am 3. Januar 2027, dann greift die Aufbauphase zum ersten Mal im Betrieb.
 
+## Folgetickets
+
+- **Vor „Release 1 fertig“:** [Geänderte PTR-Meldungen: eine Meldung statt einer je Trade](https://github.com/Bene77-w/Congresstracker_v2/issues/76), [Joblauf ohne Netz: keine Kursabrufe](https://github.com/Bene77-w/Congresstracker_v2/issues/77). Der Zählfehler aus Lücke 1 wird direkt zu #51 behoben.
+- **Vereinfachungen:** [Verschobene Seite 0: drei Versuche im Abstand von einer Stunde](https://github.com/Bene77-w/Congresstracker_v2/issues/78), [Übersetzung alter Filterwerte entfernen](https://github.com/Bene77-w/Congresstracker_v2/issues/79).
+
 ## Vereinfachungen
 
 | Stelle | Vorschlag | Was wegfällt | Empfehlung |
