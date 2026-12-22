@@ -77,6 +77,33 @@ export type TradePreview = Pick<Trade, "tradeId" | "type" | "symbol" | "descript
  */
 export type PtrFilingSummary = Omit<PtrFiling, "trades"> & { tradeCount: number; preview: TradePreview[] };
 
+/** Ordner des Posteingangs: ungelesene und alle PTR-Meldungen. */
+export const INBOX_FOLDERS = ["neu", "alle"] as const;
+export type InboxFolder = (typeof INBOX_FOLDERS)[number];
+export const isInboxFolder = (value: unknown): value is InboxFolder =>
+  (INBOX_FOLDERS as readonly unknown[]).includes(value);
+
+/** Eine Seite eines Ordners im Posteingang, neueste Meldung zuerst. */
+export interface InboxPage {
+  /** PTR-Meldungen im ganzen Ordner. */
+  meldungen: number;
+  /** Davon ungelesen. */
+  ungelesen: number;
+  /** Stand der Lesekopie, aus der die Seite stammt; siehe {@link MarkInboxReadRequest}. */
+  stand: string;
+  seite: number;
+  seiten: number;
+  eintraege: PtrFilingSummary[];
+}
+
+/**
+ * Markiert alle PTR-Meldungen als gelesen, sofern die Lesekopie noch den `stand` der angezeigten Seite
+ * hat. Sonst würden Meldungen gelesen, die der Nutzer nie gesehen hat.
+ */
+export interface MarkInboxReadRequest {
+  stand: string;
+}
+
 /** Eine Mitgliedschaft mit ihrem Ausschuss. */
 export type CommitteeMembership = MembershipRow & { committee: Committee };
 

@@ -9,6 +9,8 @@ import {
   type CommitteeSummary,
   FETCH_OVERDUE_HOURS,
   FILING_PREVIEW_TRADES,
+  type InboxPage,
+  isInboxFolder,
   type MemberDetail,
   type MemberSummary,
   type OperationsStatus,
@@ -24,6 +26,7 @@ import {
 } from "../shared/api.ts";
 import { classificationOn } from "../shared/classification.ts";
 import { latestTerm, memberName, servingOn } from "../shared/legislators.ts";
+import { paginate, parsePageQuery } from "../shared/paging.ts";
 import { dataLayout } from "../shared/paths.ts";
 import { INDEX_SYMBOL, noPriceReason, type PricePoint, tradeReturns } from "../shared/prices.ts";
 import {
@@ -162,12 +165,12 @@ const tradeContexts = perReadCopy((readCopy): Map<string, TradeContext> => {
     classification: memo(readCopy.classification),
   };
   const index = readCopy.prices(INDEX_SYMBOL);
-  const committees = Map.groupBy(readCopy.membershipsOnTradeDate(), (m) => m.tradeId);
+  const committees = readCopy.committeesOnTradeDate();
   const contexts = new Map<string, TradeContext>();
   for (const trade of ptrFilings(readCopy).filings.flatMap((filing) => filing.trades)) {
     const { classification, prices } = marketFacts(trade, market, index);
     contexts.set(trade.tradeId, {
-      committees: [...new Set(committees.get(trade.tradeId)?.map((m) => m.code))],
+      committees: committees.get(trade.tradeId) ?? [],
       sector: classification?.sector || null,
       returns: prices?.returns?.untilLatest ?? null,
     });
@@ -251,11 +254,24 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     return c.json(status);
   });
 
-  // Posteingang: je PTR-Meldung Kopf und Vorschau; alle Trades liefert die einzelne Meldung.
+  // Posteingang: eine Seite des Ordners, je PTR-Meldung Kopf und Vorschau; alle Trades liefert die
+  // einzelne Meldung.
   app.get("/api/ptr-meldungen", (c) => {
     const lookup = readCopies.current();
     if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
-    return c.json(ptrFilings(lookup.readCopy).summaries);
+    const folder = c.req.query("ordner");
+    if (!isInboxFolder(folder)) return c.json({ fehler: "Erwartet: ordner=neu oder ordner=alle" }, 400);
+    const all = ptrFilings(lookup.readCopy).summaries;
+    const read = readPtrIds();
+    const unread = all.filter((filing) => !read.has(filing.ptrId));
+    const visible = folder === "neu" ? unread : all;
+    const page: InboxPage = {
+      meldungen: visible.length,
+      ungelesen: unread.length,
+      stand: lookup.readCopy.builtAt,
+      ...paginate(visible, parsePageQuery(readSearchParams(c.req.query()))),
+    };
+    return c.json(page);
   });
 
   app.get("/api/ptr-meldungen/:ptrId", (c) => {
@@ -338,9 +354,7 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     const { readCopy } = lookup;
     const detail: TradeDetail = {
       ...found,
-      mitgliedschaften: readCopy
-        .membershipsOnTradeDate(found.trade.tradeId)
-        .map(({ tradeId: _, ...membership }) => membership),
+      mitgliedschaften: readCopy.membershipsOnTradeDate(found.trade.tradeId),
       ...marketFacts(found.trade, readCopy, readCopy.prices(INDEX_SYMBOL)),
     };
     return c.json(detail);
@@ -420,6 +434,25 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
     return c.body(null, 204);
   });
 
+  // „Alle als gelesen markieren“ gilt für alle PTR-Meldungen, nicht nur für die angezeigte Seite.
+  app.post("/api/ptr-meldungen/gelesen", async (c) => {
+    const body = z.object({ stand: z.string() }).safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ fehler: "Erwartet: { stand: Stand der Lesekopie }" }, 400);
+    const lookup = readCopies.current();
+    if (lookup.state !== "ok") return c.json({ fehler: readCopyProblem(lookup) }, 503);
+    if (body.data.stand !== lookup.readCopy.builtAt)
+      return c.json({ fehler: "Inzwischen gibt es einen neuen Datenstand. Bitte die Liste prüfen." }, 409);
+    const read = readPtrIds();
+    const unread = ptrFilings(lookup.readCopy).summaries.filter((filing) => !read.has(filing.ptrId));
+    userData.write(
+      userId,
+      "gelesen",
+      unread.map((filing) => `ptr:${filing.ptrId}`),
+      new Date().toISOString(),
+    );
+    return c.body(null, 204);
+  });
+
   // Anlegen und Umbenennen: Ein PUT schreibt den ganzen Filter und lässt sich gefahrlos wiederholen.
   app.put("/api/filter/:id", async (c) => {
     const id = savedFilterId.safeParse(c.req.param("id"));
@@ -442,6 +475,14 @@ export function createApp({ webRoot, dataRoot, userId, image, now = () => new Da
 
   app.all("/api/*", (c) => c.json({ fehler: `Unbekannter API-Pfad: ${c.req.path}` }, 404));
 
+  // Dateien unter `/assets` tragen den Hash ihres Inhalts im Namen, der Browser lädt sie nur einmal.
+  // `index.html` nennt die Dateien des laufenden Images und wird deshalb jedes Mal geprüft.
+  app.use("*", async (c, next) => {
+    await next();
+    if (!c.res.ok) return;
+    const hashed = c.req.path.startsWith("/assets/");
+    c.header("cache-control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
+  });
   app.use("/assets/*", serveStatic({ root: webRoot }));
   app.get("/assets/*", (c) => c.notFound());
 

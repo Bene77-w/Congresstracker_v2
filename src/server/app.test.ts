@@ -6,12 +6,12 @@ import type {
   Committee,
   CommitteeDetail,
   CommitteeSummary,
+  InboxPage,
   MemberDetail,
   MemberSummary,
   OperationsStatus,
   Problem,
   PtrFiling,
-  PtrFilingSummary,
   SecurityDetail,
   Trade,
   TradeDetail,
@@ -66,6 +66,7 @@ describe("Dashboard-Server", () => {
     const res = await app().request("/");
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("<title>SPA</title>");
+    expect(res.headers.get("cache-control")).toBe("no-cache"); // sonst fehlen nach einem neuen Image die Dateien
   });
 
   test("liefert unbekannte Seitenpfade als SPA aus, damit Direktlinks funktionieren", async () => {
@@ -79,6 +80,7 @@ describe("Dashboard-Server", () => {
     const res = await app().request("/assets/app.js");
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("console.log('app')");
+    expect(res.headers.get("cache-control")).toContain("immutable"); // Hash im Dateinamen
   });
 
   test("antwortet auf unbekannte API-Pfade mit 404 als JSON", async () => {
@@ -91,6 +93,7 @@ describe("Dashboard-Server", () => {
   test("liefert fehlende statische Dateien nicht als SPA aus", async () => {
     const res = await app().request("/assets/fehlt.js");
     expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBeNull();
   });
 });
 
@@ -243,16 +246,16 @@ describe("PTR-Meldungen", () => {
       }),
     );
 
-    const filings = (await (await app(dataRoot).request("/api/ptr-meldungen")).json()) as PtrFilingSummary[];
-    expect(filings).toHaveLength(1);
-    expect(filings[0]).toMatchObject({
+    const inbox = (await (await app(dataRoot).request("/api/ptr-meldungen?ordner=alle")).json()) as InboxPage;
+    expect(inbox).toMatchObject({ meldungen: 1, ungelesen: 1, seite: 1, seiten: 1 });
+    expect(inbox.eintraege[0]).toMatchObject({
       ptrId: "p1",
       chamber: "senate",
       disclosureDate: "2026-11-20",
       name: "Erika Muster",
       tradeCount: 1,
     });
-    expect(filings[0]?.preview.map((t) => t.symbol)).toEqual(["ACME"]);
+    expect(inbox.eintraege[0]?.preview.map((t) => t.symbol)).toEqual(["ACME"]);
 
     const filing = (await (await app(dataRoot).request("/api/ptr-meldungen/p1")).json()) as PtrFiling;
     expect(filing.trades.map((t) => t.symbol)).toEqual(["ACME"]);
@@ -308,13 +311,21 @@ describe("PTR-Meldungen", () => {
       return { status: response.status, kb: text.length / 1024, body: JSON.parse(text) as T };
     };
 
-    test("der Posteingang lädt je PTR-Meldung nur Kopf und Vorschau, die Trades mit der geöffneten Meldung", async () => {
-      const list = await get<PtrFilingSummary[]>("/api/ptr-meldungen");
-      expect(list.body).toHaveLength(FILINGS);
-      expect(list.body[0]).not.toHaveProperty("trades");
-      expect(list.body[0]?.tradeCount).toBe(PER_FILING);
-      expect(list.body[0]?.preview).toHaveLength(6);
-      expect(list.kb / FILINGS).toBeLessThan(1); // unter 1 KB je Meldung, unabhängig von ihren Trades
+    test("der Posteingang liefert eine Seite, je PTR-Meldung nur Kopf und Vorschau", async () => {
+      const list = await get<InboxPage>("/api/ptr-meldungen?ordner=alle");
+      expect(list.body).toMatchObject({ meldungen: FILINGS, ungelesen: FILINGS, seite: 1, seiten: 18 });
+      expect(list.body.eintraege).toHaveLength(100);
+      expect(list.body.eintraege[0]).not.toHaveProperty("trades");
+      expect(list.body.eintraege[0]?.tradeCount).toBe(PER_FILING);
+      expect(list.body.eintraege[0]?.preview).toHaveLength(6);
+      expect(list.kb).toBeLessThan(100); // unter 1 KB je Meldung, unabhängig von ihren Trades
+
+      const second = await get<InboxPage>("/api/ptr-meldungen?ordner=alle&seite=2");
+      const ids = [...list.body.eintraege, ...second.body.eintraege].map((f) => f.ptrId);
+      expect(new Set(ids).size).toBe(200);
+      const behind = await get<InboxPage>("/api/ptr-meldungen?ordner=alle&seite=99");
+      expect(behind.body.seite).toBe(18);
+      expect((await app(dataRoot).request("/api/ptr-meldungen?ordner=sonstwas")).status).toBe(400);
 
       const filing = await get<PtrFiling>(`/api/ptr-meldungen/${hex(7)}`);
       expect(filing.body.trades).toHaveLength(PER_FILING);
@@ -357,13 +368,40 @@ describe("PTR-Meldungen", () => {
       expect(shown.has(hex(0)) || shown.has(hex(1))).toBe(false);
     });
 
+    test("„Neu“ zeigt nur ungelesene, „Alle als gelesen markieren“ gilt für alle Seiten", async () => {
+      const server = app(dataRoot, { userId: "aufräumer" });
+      const post = (path: string, body: unknown) =>
+        server.request(path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const inbox = async (folder: string) =>
+        (await (await server.request(`/api/ptr-meldungen?ordner=${folder}`)).json()) as InboxPage;
+      const first = (await inbox("neu")).eintraege[0]?.ptrId as string;
+      await post("/api/gelesen/ptr", { ids: [first], gelesen: true });
+      const neu = await inbox("neu");
+      expect(neu).toMatchObject({ meldungen: FILINGS - 1, ungelesen: FILINGS - 1 });
+      expect(neu.eintraege.map((f) => f.ptrId)).not.toContain(first);
+      expect(await inbox("alle")).toMatchObject({ meldungen: FILINGS, ungelesen: FILINGS - 1 });
+
+      // Ein anderer Stand enthält womöglich Meldungen, die der Nutzer nie gesehen hat.
+      expect((await post("/api/ptr-meldungen/gelesen", {})).status).toBe(400);
+      expect((await post("/api/ptr-meldungen/gelesen", { stand: "veraltet" })).status).toBe(409);
+      expect((await inbox("neu")).meldungen).toBe(FILINGS - 1);
+
+      expect((await post("/api/ptr-meldungen/gelesen", { stand: neu.stand })).status).toBe(204);
+      expect(await inbox("neu")).toMatchObject({ meldungen: 0, seite: 1, seiten: 1, eintraege: [] });
+      expect(await inbox("alle")).toMatchObject({ meldungen: FILINGS, ungelesen: 0 });
+    });
+
     test("komprimiert Antworten, wenn der Browser es anbietet", async () => {
-      const response = await app(dataRoot).request("/api/ptr-meldungen", {
+      const response = await app(dataRoot).request("/api/ptr-meldungen?ordner=alle", {
         headers: { "accept-encoding": "gzip" },
       });
       expect(response.headers.get("content-encoding")).toBe("gzip");
       const raw = await new Response(response.body).arrayBuffer();
-      expect(raw.byteLength / 1024).toBeLessThan(150);
+      expect(raw.byteLength / 1024).toBeLessThan(20);
     });
   });
 

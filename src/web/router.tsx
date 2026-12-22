@@ -1,10 +1,11 @@
 import { createRootRoute, createRoute, createRouter, notFound, redirect } from "@tanstack/react-router";
 import type { JSX } from "react";
-import { parsePageQuery, parseTradeListQuery } from "../shared/trade-filter.ts";
+import { isInboxFolder } from "../shared/api.ts";
+import { parsePageQuery } from "../shared/paging.ts";
+import { parseTradeListQuery } from "../shared/trade-filter.ts";
 import { AppShell } from "./components/AppShell.tsx";
 import { CommitteePage } from "./pages/committees/CommitteePage.tsx";
 import { CommitteesPage } from "./pages/committees/CommitteesPage.tsx";
-import { isFolder } from "./pages/inbox/folders.ts";
 import { InboxPage } from "./pages/inbox/InboxPage.tsx";
 import { EmptyInboxPane, FilingPane } from "./pages/inbox/panes.tsx";
 import { MemberPage } from "./pages/members/MemberPage.tsx";
@@ -21,12 +22,13 @@ const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotF
 const page = (path: string, component: () => JSX.Element) =>
   createRoute({ getParentRoute: () => rootRoute, path, component });
 
-// Posteingang: /posteingang/<ordner>[/<ptrId>], der Lesebereich ist die Kindroute.
+// Posteingang: /posteingang/<ordner>[/<ptrId>][?seite=<n>], der Lesebereich ist die Kindroute.
 const inboxRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/posteingang/$ordner",
+  validateSearch: parsePageQuery,
   beforeLoad: ({ params }) => {
-    if (!isFolder(params.ordner)) throw notFound();
+    if (!isInboxFolder(params.ordner)) throw notFound();
   },
   component: InboxPage,
 });

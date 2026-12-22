@@ -1,46 +1,59 @@
-import { Link, Outlet, useParams } from "@tanstack/react-router";
-import { type PtrFilingSummary, personName } from "../../../shared/api.ts";
+import { Link, Outlet, useParams, useSearch } from "@tanstack/react-router";
+import { useRef } from "react";
+import {
+  type InboxFolder,
+  type InboxPage as InboxPageData,
+  type PtrFilingSummary,
+  personName,
+} from "../../../shared/api.ts";
 import { TRADE_TYPE_LABELS, type TradeType, tradeDirection } from "../../../shared/trade-values.ts";
 import { MasterDetail } from "../../components/MasterDetail.tsx";
 import { QueryState } from "../../components/Page.tsx";
+import { Pager, useFocusAfterPaging } from "../../components/Pager.tsx";
 import { ListSummary, ReadMarker } from "../../components/ReadToggle.tsx";
-import { usePtrFilings, useReadIds } from "../../lib/api.ts";
+import { useInbox, useMarkInboxRead, useReadIds } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { chamberLabel, formatDay, plural } from "../../lib/format.ts";
-import { FOLDERS, type Folder } from "./folders.ts";
+import { FOLDER_TITLES } from "./folders.ts";
 
-/** Posteingang: „Neu“ zeigt nur ungelesene PTR-Meldungen, „Alle Meldungen“ alle mit Status. */
+/** Posteingang: „Neu“ zeigt nur ungelesene PTR-Meldungen, „Alle Meldungen“ alle mit Status; seitenweise. */
 export function InboxPage() {
-  const { ordner, ptrId } = useParams({ strict: false }) as { ordner: Folder; ptrId?: string };
-  const filings = usePtrFilings();
+  const { ordner, ptrId } = useParams({ strict: false }) as { ordner: InboxFolder; ptrId?: string };
+  const { seite } = useSearch({ from: "/posteingang/$ordner" });
+  const inbox = useInbox(ordner, { ...(seite !== undefined && { seite }) });
   const read = useReadIds("ptr");
-  const visible =
-    filings.data && read.data
-      ? filings.data.filter((f) => ordner === "alle" || !read.data.has(f.ptrId))
-      : undefined;
-  const unread = visible?.filter((f) => !read.data?.has(f.ptrId)).map((f) => f.ptrId) ?? [];
+  const markAll = useMarkInboxRead();
 
   return (
     <MasterDetail
-      title={FOLDERS[ordner]}
+      title={FOLDER_TITLES[ordner]}
       header={
-        visible && (
+        inbox.data && (
           <ListSummary
-            scope="ptr"
-            count={visible.length}
-            unread={unread}
+            count={inbox.data.meldungen}
+            unread={inbox.data.ungelesen}
             showUnread={ordner === "alle"}
             noun={["PTR-Meldung", "PTR-Meldungen"]}
+            onMarkAll={() => inbox.data && markAll.mutate({ stand: inbox.data.stand })}
+            markAll={markAll}
           />
         )
       }
       list={
         <QueryState
-          queries={[filings, read]}
+          queries={[inbox, read]}
           label="PTR-Meldungen werden geladen"
           render={() =>
-            visible &&
-            read.data && <FilingList filings={visible} folder={ordner} selected={ptrId} read={read.data} />
+            inbox.data &&
+            read.data && (
+              <FilingList
+                page={inbox.data}
+                updating={inbox.isPlaceholderData}
+                folder={ordner}
+                selected={ptrId}
+                read={read.data}
+              />
+            )
           }
         />
       }
@@ -49,6 +62,7 @@ export function InboxPage() {
         <Link
           to="/posteingang/$ordner"
           params={{ ordner }}
+          search={true}
           className="text-accent underline underline-offset-3"
         >
           ← Zur Liste
@@ -61,17 +75,25 @@ export function InboxPage() {
 }
 
 function FilingList({
-  filings,
+  page,
+  updating,
   folder,
   selected,
   read,
 }: {
-  filings: PtrFilingSummary[];
-  folder: Folder;
+  page: InboxPageData;
+  /** Die angezeigte Seite ist noch die vorige. */
+  updating: boolean;
+  folder: InboxFolder;
   selected: string | undefined;
   read: Set<string>;
 }) {
-  if (filings.length === 0) {
+  const list = useRef<HTMLElement>(null);
+  const onNavigate = useFocusAfterPaging(page.seite, updating, () => {
+    list.current?.scrollIntoView({ block: "start" });
+    list.current?.focus({ preventScroll: true });
+  });
+  if (page.meldungen === 0) {
     return (
       <p role="status" className="p-5 text-ink-muted">
         {folder === "neu"
@@ -80,9 +102,17 @@ function FilingList({
       </p>
     );
   }
-  const byDay = Map.groupBy(filings, (f) => f.disclosureDate);
+  // Eben gelesene verschwinden sofort aus „Neu“, nicht erst mit der nächsten Antwort des Servers.
+  const visible = page.eintraege.filter((f) => folder === "alle" || !read.has(f.ptrId));
+  const byDay = Map.groupBy(visible, (f) => f.disclosureDate);
   return (
-    <div>
+    <section
+      ref={list}
+      tabIndex={-1}
+      aria-label="PTR-Meldungen"
+      aria-busy={updating}
+      className={cn(updating && "opacity-60")}
+    >
       {[...byDay].map(([day, dayFilings]) => (
         <section key={day} aria-labelledby={`tag-${day}`}>
           <h2
@@ -105,7 +135,15 @@ function FilingList({
           </ul>
         </section>
       ))}
-    </div>
+      <div className="px-5 pb-5">
+        <Pager
+          label="Seiten des Posteingangs"
+          seite={page.seite}
+          seiten={page.seiten}
+          onNavigate={onNavigate}
+        />
+      </div>
+    </section>
   );
 }
 
@@ -116,7 +154,7 @@ function FilingCard({
   isRead,
 }: {
   filing: PtrFilingSummary;
-  folder: Folder;
+  folder: InboxFolder;
   selected: boolean;
   isRead: boolean;
 }) {
@@ -125,6 +163,7 @@ function FilingCard({
     <Link
       to="/posteingang/$ordner/$ptrId"
       params={{ ordner: folder, ptrId: filing.ptrId }}
+      search={true}
       activeProps={{ "aria-current": "true" }}
       className={cn(
         "mx-2 my-1 block rounded-md px-3.5 py-3 no-underline transition-colors hover:bg-surface-muted",

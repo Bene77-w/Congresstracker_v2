@@ -1,19 +1,28 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type {
   ApiError,
   CommitteeDetail,
   CommitteeSummary,
+  InboxFolder,
+  InboxPage,
+  MarkInboxReadRequest,
   MemberDetail,
   MemberSummary,
   OperationsStatus,
   Problem,
   PtrFiling,
-  PtrFilingSummary,
   ReadScope,
   SecurityDetail,
   SetReadRequest,
   TradeDetail,
 } from "../../shared/api.ts";
+import type { PageQuery } from "../../shared/paging.ts";
 import type { Part } from "../../shared/sources.ts";
 import {
   type CountedTradeListPage,
@@ -62,11 +71,17 @@ export const useOperationsStatus = () =>
 export const useSourceLabel = (part: Part) =>
   useOperationsStatus().data?.sources?.[part].label ?? "die Quelle";
 
-/** Alle PTR-Meldungen als Übersicht (Kopf und Vorschau); neu geladen wird höchstens minütlich. */
-export const usePtrFilings = () =>
+const inboxKey = ["posteingang"];
+
+/**
+ * Eine Seite eines Ordners im Posteingang. Beim Blättern bleibt die bisherige Seite stehen, bis die
+ * neue da ist, beim Wechsel des Ordners nicht.
+ */
+export const useInbox = (ordner: InboxFolder, { seite = 1 }: PageQuery) =>
   useQuery({
-    queryKey: ["ptr-meldungen"],
-    queryFn: () => request<PtrFilingSummary[]>("/api/ptr-meldungen"),
+    queryKey: [...inboxKey, ordner, seite],
+    queryFn: () => request<InboxPage>(`/api/ptr-meldungen?ordner=${ordner}&seite=${seite}`),
+    placeholderData: (previous, query) => (query?.queryKey[1] === ordner ? previous : undefined),
     staleTime: 60_000,
   });
 
@@ -169,13 +184,36 @@ export const useReadIds = (scope: ReadScope) =>
     select: (ids) => new Set(ids),
   });
 
+/** Lädt nach einer Änderung neu, was vom Gelesen-Status des Bereichs abhängt. */
+function invalidateRead(queryClient: QueryClient, scope: ReadScope) {
+  queryClient.invalidateQueries({ queryKey: readKey(scope) });
+  // Der Posteingang und „Neu“ in der Trade-Tabelle hängen am Gelesen-Status der PTR-Meldungen.
+  if (scope === "ptr") {
+    queryClient.invalidateQueries({ queryKey: inboxKey });
+    queryClient.invalidateQueries({ queryKey: tradeListKey });
+  }
+}
+
+/** Nacheinander, damit ein schnelles Zurücksetzen nicht vor dem Setzen beim Server ankommt. */
+const readMutationScope = (scope: ReadScope) => ({ id: `gelesen:${scope}` });
+
+/** Markiert alle PTR-Meldungen als gelesen, auch die auf anderen Seiten. */
+export function useMarkInboxRead() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    scope: readMutationScope("ptr"),
+    mutationFn: (change: MarkInboxReadRequest) =>
+      request<void>("/api/ptr-meldungen/gelesen", { method: "POST", body: JSON.stringify(change) }),
+    onSettled: () => invalidateRead(queryClient, "ptr"),
+  });
+}
+
 /** Setzt „gelesen“ sofort in der Anzeige und nimmt es zurück, wenn der Server es ablehnt. */
 export function useSetRead(scope: ReadScope) {
   const queryClient = useQueryClient();
   const key = readKey(scope);
   return useMutation({
-    // Nacheinander, damit ein schnelles Zurücksetzen nicht vor dem Setzen beim Server ankommt.
-    scope: { id: `gelesen:${scope}` },
+    scope: readMutationScope(scope),
     mutationFn: (change: SetReadRequest) =>
       request<void>(`/api/gelesen/${scope}`, { method: "POST", body: JSON.stringify(change) }),
     onMutate: async ({ ids, gelesen }) => {
@@ -187,11 +225,7 @@ export function useSetRead(scope: ReadScope) {
       return { previous };
     },
     onError: (_error, _change, context) => queryClient.setQueryData(key, context?.previous),
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: key });
-      // „Neu“ in der Trade-Tabelle hängt am Gelesen-Status der PTR-Meldungen.
-      if (scope === "ptr") queryClient.invalidateQueries({ queryKey: tradeListKey });
-    },
+    onSettled: () => invalidateRead(queryClient, scope),
   });
 }
 

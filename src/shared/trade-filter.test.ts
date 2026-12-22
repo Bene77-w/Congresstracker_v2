@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Trade } from "./api.ts";
+import { PAGE_SIZE, parsePageQuery } from "./paging.ts";
 import { fakeNeutralTrade } from "./testing.ts";
 import {
   facetCounts,
@@ -8,8 +9,6 @@ import {
   groupTrades,
   NO_VALUE,
   NOT_ASSIGNED,
-  PAGE_SIZE,
-  parsePageQuery,
   parseTradeFilter,
   parseTradeListQuery,
   readSearchParams,

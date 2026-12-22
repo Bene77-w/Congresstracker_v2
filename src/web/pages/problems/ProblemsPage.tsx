@@ -3,7 +3,7 @@ import type { Problem } from "../../../shared/api.ts";
 import { EmptyPane, MasterDetail, PaneHeading } from "../../components/MasterDetail.tsx";
 import { QueryState } from "../../components/Page.tsx";
 import { ListSummary, ReadMarker, ReadToggle } from "../../components/ReadToggle.tsx";
-import { useProblems, useReadIds } from "../../lib/api.ts";
+import { useProblems, useReadIds, useSetRead } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { formatDateTime } from "../../lib/format.ts";
 
@@ -12,6 +12,7 @@ export function ProblemsPage() {
   const { schluessel } = useParams({ strict: false }) as { schluessel?: string };
   const problems = useProblems();
   const read = useReadIds("meldung");
+  const setRead = useSetRead("meldung");
   const unread = problems.data?.filter((p) => !read.data?.has(p.schluessel)) ?? [];
   const done = problems.data?.filter((p) => read.data?.has(p.schluessel)) ?? [];
 
@@ -22,11 +23,12 @@ export function ProblemsPage() {
         problems.data &&
         read.data && (
           <ListSummary
-            scope="meldung"
             count={problems.data.length}
-            unread={unread.map((p) => p.schluessel)}
+            unread={unread.length}
             showUnread
             noun={["Meldung", "Meldungen"]}
+            onMarkAll={() => setRead.mutate({ ids: unread.map((p) => p.schluessel), gelesen: true })}
+            markAll={setRead}
           />
         )
       }
