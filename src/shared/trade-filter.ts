@@ -121,15 +121,16 @@ export const tradeListSearch = (query: TradeListQuery) =>
 
 /**
  * Suchparameter als Werte: JSON, sonst der Text. So liest der Server dieselbe Form wie der Router
- * der SPA (Listen als JSON, einfache Texte wie `alle` ohne Anführungszeichen).
+ * der SPA (Listen als JSON, einfache Texte wie `alle` ohne Anführungszeichen). Fehlende Werte entfallen.
  */
-export const readSearchParams = (params: Record<string, string>): Record<string, unknown> =>
+export const readSearchParams = (params: Record<string, string | undefined>): Record<string, unknown> =>
   Object.fromEntries(
-    Object.entries(params).map(([key, value]) => {
+    Object.entries(params).flatMap(([key, value]) => {
+      if (value === undefined) return [];
       try {
-        return [key, JSON.parse(value)];
+        return [[key, JSON.parse(value)]];
       } catch {
-        return [key, value];
+        return [[key, value]];
       }
     }),
   );

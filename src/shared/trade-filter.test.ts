@@ -325,6 +325,7 @@ describe("Seiten der Trade-Tabelle", () => {
       von: "2026-01-01",
       seite: 2,
     });
+    expect(readSearchParams({ status: "alle", von: undefined })).toStrictEqual({ status: "alle" });
     expect(parseTradeListQuery({ seite: 1 })).toEqual({});
     expect(parseTradeListQuery({ seite: 2.5 })).toEqual({});
   });
