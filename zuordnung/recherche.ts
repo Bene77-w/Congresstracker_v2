@@ -18,13 +18,13 @@ import { parseArgs } from "node:util";
 import { type CommitteeDirectory, latestCommittee } from "../src/shared/committees.ts";
 
 const KONGRESS = 119;
-const TIMEOUT_MS = 30 * 60_000;
+const TIMEOUT_MS = 45 * 60_000;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     modell: { type: "string", default: "claude-sonnet-5-6" },
-    effort: { type: "string", default: "medium" },
+    effort: { type: "string", default: "high" },
     parallel: { type: "string", default: "1" },
     /** Zeigt nur die Pakete und ob ein Zuständigkeitstext vorliegt. */
     liste: { type: "boolean", default: false },
