@@ -90,6 +90,11 @@ const schema = JSON.stringify(
   JSON.parse(readFileSync(new URL("recherche.schema.json", import.meta.url), "utf8")),
 );
 
+/** Ohne API-Schlüssel, damit der Lauf immer das Abo nutzt. */
+const { ANTHROPIC_API_KEY: _key, ANTHROPIC_AUTH_TOKEN: _token, ...umgebung } = process.env;
+
+const offen = [...pakete];
+
 async function recherchiere({ code, kammer, einheiten }: (typeof pakete)[number]): Promise<void> {
   const kurz = code.slice(4);
   const datei = join(ziel as string, `${kurz}.json`);
@@ -119,7 +124,12 @@ async function recherchiere({ code, kammer, einheiten }: (typeof pakete)[number]
       ...["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"],
       ...["--system-prompt", auftrag, "--json-schema", schema],
     ],
-    { cwd: mkdtempSync(join(tmpdir(), "recherche-")), stdio: ["pipe", "pipe", "pipe"], timeout: TIMEOUT_MS },
+    {
+      cwd: mkdtempSync(join(tmpdir(), "recherche-")),
+      env: umgebung,
+      stdio: ["pipe", "pipe", "pipe"],
+      timeout: TIMEOUT_MS,
+    },
   );
   child.stdin.end(prompt);
   let out = "";
@@ -151,6 +161,8 @@ async function recherchiere({ code, kammer, einheiten }: (typeof pakete)[number]
     );
   } catch (error) {
     process.exitCode = 1;
+    // Am Abo-Limit oder ohne Anmeldung scheitert auch jedes weitere Paket.
+    if (/limit|login|auth/i.test(String(error))) offen.length = 0;
     writeFileSync(`${datei}.fehler.txt`, `${error}\n\n${err}\n\n${out}`);
     console.log(`${kurz}: gescheitert: ${String(error).slice(0, 200)}`);
   }
@@ -166,7 +178,6 @@ if (values.liste) {
   process.exit();
 }
 mkdirSync(ziel, { recursive: true });
-const offen = [...pakete];
 await Promise.all(
   Array.from({ length: Number(values.parallel) }, async () => {
     for (let p = offen.shift(); p; p = offen.shift()) await recherchiere(p);
