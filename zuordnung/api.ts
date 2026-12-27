@@ -1,6 +1,5 @@
 // Typen zwischen Server und Seite. Ohne Node-Module, die Seite lädt sie im Browser.
-import type { Ergebnis } from "./antwort.ts";
-import type { Einheit } from "./auftrag.ts";
+import type { Einheit } from "./eingabe.ts";
 
 export const PROGRAMME = {
   claude: "Claude Code",
@@ -24,6 +23,23 @@ export const modellId = ({ programm, modell, effort }: Modell) =>
     .replaceAll(/[^\w.-]+/g, "-");
 export const modellName = ({ modell, effort }: Modell) => (effort ? `${modell} (${effort})` : modell);
 
+export interface Zuordnung {
+  industry: string;
+  /** `null` nur bei Jev, das keine Texte liefert. */
+  begruendung: string | null;
+  zitat: string | null;
+  /** Quelle des Zitats; `null`, wenn die Eingabe keine nennt. */
+  url: string | null;
+  /** Nur bei Jev. */
+  wahrscheinlichkeit?: number;
+}
+export interface Ergebnis {
+  code: string;
+  zuordnungen: Zuordnung[];
+  grund: string | null;
+  unsicher: string | null;
+}
+
 /** Lösung des Nutzers für einen Musterfall. Was weder in `muss` noch in `darf` steht, ist falsch. */
 export interface Musterfall {
   code: string;
@@ -31,6 +47,12 @@ export interface Musterfall {
   darf: string[];
   fertig: boolean;
 }
+
+/** Ersetzt den Fall an seiner Stelle oder hängt ihn an. */
+export const setzeFall = (faelle: Musterfall[], neu: Musterfall): Musterfall[] =>
+  faelle.some((f) => f.code === neu.code)
+    ? faelle.map((f) => (f.code === neu.code ? neu : f))
+    : [...faelle, neu];
 
 export interface AusschussKurz {
   code: string;

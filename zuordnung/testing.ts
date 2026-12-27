@@ -1,7 +1,7 @@
 // Erfundene Eingaben und Modelle für Tests und E2E-Tests.
 import { readFileSync } from "node:fs";
-import type { Ergebnis } from "./antwort.ts";
-import type { Einheit } from "./auftrag.ts";
+import type { Ergebnis } from "./api.ts";
+import type { Einheit } from "./eingabe.ts";
 import type { Adapter, AdapterVerzeichnis } from "./modelle.ts";
 
 export const vorlage = (art: "jurisdiction" | "recherche" | "industries") =>

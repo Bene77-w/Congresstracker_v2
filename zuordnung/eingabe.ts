@@ -85,3 +85,7 @@ export type Jurisdiction = z.infer<typeof jurisdiction>;
 export type Recherche = z.infer<typeof recherche>;
 export type Industries = z.infer<typeof industries>;
 export type Eingabe = z.infer<typeof eingabe>;
+
+export type Amtlich = Omit<Jurisdiction["ausschuesse"][number], "unterausschuesse">;
+/** Ein Ausschuss mit allem, was über ihn vorliegt. */
+export type Einheit = Amtlich & Partial<Omit<Recherche["ausschuesse"][number], "code">>;

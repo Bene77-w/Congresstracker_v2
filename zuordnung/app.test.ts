@@ -36,7 +36,8 @@ function starte(adapter: Partial<AdapterVerzeichnis> = {}) {
         expect((await sende("POST", "/api/eingabe", vorlage(art))).status).toBe(200);
     },
     async mitMuster(faelle: Musterfall[] = [fall({ muss: ["Marine Shipping"] })]) {
-      expect((await sende("PUT", `${kongress}/muster`, faelle)).status).toBe(204);
+      for (const { code, ...loesung } of faelle)
+        expect((await sende("PUT", `${kongress}/muster/${code}`, loesung)).status).toBe(204);
     },
   };
 }

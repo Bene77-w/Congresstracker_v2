@@ -1,8 +1,7 @@
 // Dateien eines Durchlaufs, je Kongress ein Ordner im privaten Daten-Repo.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Ergebnis } from "./antwort.ts";
-import type { Aenderung, AusschussKurz, Modell, Musterfall } from "./api.ts";
+import type { Aenderung, AusschussKurz, Ergebnis, Modell, Musterfall } from "./api.ts";
 import type { Industries, Jurisdiction, Recherche } from "./eingabe.ts";
 
 /** Ergebnis oder Fehler eines Modells für einen Hauptausschuss. */

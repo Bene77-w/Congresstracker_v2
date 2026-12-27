@@ -1,28 +1,13 @@
 // Antwort eines Sprachmodells: ihr Format und die automatische Prüfung.
 import { z } from "zod";
-import type { Einheit, Paket } from "./auftrag.ts";
+import type { Ergebnis } from "./api.ts";
+import type { Paket } from "./auftrag.ts";
+import type { Einheit } from "./eingabe.ts";
 
 export const MAX_INDUSTRIES = 5;
 /** Ab dieser Zahl muss das Modell begründen, warum es so viele sind. */
 export const VIELE_INDUSTRIES = 3;
 const MIN_ZITAT = 10;
-
-export interface Zuordnung {
-  industry: string;
-  /** `null` nur bei Jev, das keine Texte liefert. */
-  begruendung: string | null;
-  zitat: string | null;
-  /** Quelle des Zitats; `null`, wenn die Eingabe keine nennt. */
-  url: string | null;
-  /** Nur bei Jev. */
-  wahrscheinlichkeit?: number;
-}
-export interface Ergebnis {
-  code: string;
-  zuordnungen: Zuordnung[];
-  grund: string | null;
-  unsicher: string | null;
-}
 
 const antwort = z.object({
   ausschuesse: z.array(

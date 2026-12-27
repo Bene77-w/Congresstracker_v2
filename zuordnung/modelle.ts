@@ -3,8 +3,8 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ANTWORT_SCHEMA, type Ergebnis, MAX_INDUSTRIES, pruefe } from "./antwort.ts";
-import type { Modell, Programm } from "./api.ts";
+import { ANTWORT_SCHEMA, MAX_INDUSTRIES, pruefe } from "./antwort.ts";
+import type { Ergebnis, Modell, Programm } from "./api.ts";
 import { AUSGABE, type Paket, REGEL } from "./auftrag.ts";
 
 const TIMEOUT_MS = 30 * 60_000;

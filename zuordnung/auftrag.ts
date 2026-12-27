@@ -1,16 +1,11 @@
 // Zerlegt die Eingabe in Pakete, je Hauptausschuss eines, und schreibt den Auftrag dafür.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { Industries, Jurisdiction, Recherche } from "./eingabe.ts";
+import type { Amtlich, Einheit, Industries, Jurisdiction, Recherche } from "./eingabe.ts";
 
 const lies = (datei: string) => readFileSync(new URL(datei, import.meta.url), "utf8").trim();
 export const REGEL = lies("regel.md");
 export const AUSGABE = lies("ausgabe.md");
-
-type Amtlich = Omit<Jurisdiction["ausschuesse"][number], "unterausschuesse">;
-type Forschung = Recherche["ausschuesse"][number];
-/** Ein Ausschuss mit allem, was über ihn vorliegt. */
-export type Einheit = Amtlich & Partial<Omit<Forschung, "code">>;
 
 export interface Paket {
   /** Code des Hauptausschusses. */

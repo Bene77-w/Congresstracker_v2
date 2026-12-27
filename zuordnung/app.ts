@@ -5,17 +5,19 @@ import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Ablage, Mapping } from "./ablage.ts";
-import { type Ergebnis, MAX_INDUSTRIES } from "./antwort.ts";
+import { MAX_INDUSTRIES } from "./antwort.ts";
 import {
   type Aenderung,
   type AusschussKurz,
   type Endergebnis,
+  type Ergebnis,
   type Modell,
   modellId,
   modellName,
   PROGRAMME,
   type Programm,
   type Stand,
+  setzeFall,
 } from "./api.ts";
 import { type Paket, pakete as schneide } from "./auftrag.ts";
 import { eingabe } from "./eingabe.ts";
@@ -36,9 +38,7 @@ const STANDARD_MODELLE: Modell[] = [
 const text = z.string().trim().min(1);
 const programme = Object.keys(PROGRAMME) as [Programm, ...Programm[]];
 const koerper = {
-  muster: z.array(
-    z.object({ code: text, muss: z.array(text), darf: z.array(text), fertig: z.boolean() }).strict(),
-  ),
+  musterfall: z.strictObject({ muss: z.array(text), darf: z.array(text), fertig: z.boolean() }),
   modelle: z.array(z.strictObject({ programm: z.enum(programme), modell: text, effort: text.nullable() })),
   auswahl: z.strictObject({ modell: text }),
   lauf: z.strictObject({ modelle: z.array(text).min(1), umfang: z.enum(["muster", "alle"]) }),
@@ -243,20 +243,27 @@ export function createApp({ ablage, adapter, openrouter, seite }: AppOptionen) {
     return c.json({ einheit, kontext: paket.kontext });
   });
 
-  app.put("/api/kongresse/:kongress/muster", async (c) => {
+  app.put("/api/kongresse/:kongress/muster/:code", async (c) => {
     const kongress = kongressAus(c);
-    const faelle = await lies(c, koerper.muster);
-    const { ausschuesse, industries } = lade(kongress);
-    const codes = faelle.map((f) => f.code);
-    if (new Set(codes).size !== codes.length) throw abbruch(400, "Ein Musterfall steht doppelt");
-    for (const { code, muss, darf } of faelle) {
-      if (!ausschuesse.some((a) => a.code === code)) throw abbruch(400, `Unbekannter Ausschuss: ${code}`);
-      const namen = [...muss, ...darf];
-      const fremd = namen.find((i) => !industries?.industries.includes(i));
-      if (fremd) throw abbruch(400, `Unbekannte Industry: ${fremd}`);
-      if (new Set(namen).size !== namen.length) throw abbruch(400, `${code}: eine Industry steht doppelt`);
-    }
-    ablage.schreibe(kongress, "musterloesung.json", faelle);
+    const code = c.req.param("code");
+    const loesung = await lies(c, koerper.musterfall);
+    const { ausschuesse, industries, muster } = lade(kongress);
+    if (!ausschuesse.some((a) => a.code === code)) throw abbruch(404, `Unbekannter Ausschuss: ${code}`);
+    const namen = [...loesung.muss, ...loesung.darf];
+    const fremd = namen.find((i) => !industries?.industries.includes(i));
+    if (fremd) throw abbruch(400, `Unbekannte Industry: ${fremd}`);
+    if (new Set(namen).size !== namen.length) throw abbruch(400, "Eine Industry steht doppelt");
+    ablage.schreibe(kongress, "musterloesung.json", setzeFall(muster, { code, ...loesung }));
+    return c.body(null, 204);
+  });
+  app.delete("/api/kongresse/:kongress/muster/:code", (c) => {
+    const kongress = kongressAus(c);
+    const { muster } = lade(kongress);
+    ablage.schreibe(
+      kongress,
+      "musterloesung.json",
+      muster.filter((f) => f.code !== c.req.param("code")),
+    );
     return c.body(null, 204);
   });
 

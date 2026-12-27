@@ -1,0 +1,4 @@
+/* Farben, Schrift und Button kommen vom Dashboard. */
+@import "../../src/web/styles.css";
+@source "../../src/web/components/ui";
+@source ".";

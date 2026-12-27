@@ -1,6 +1,5 @@
 // Vergleich der Modelle an der Musterlösung.
-import type { Ergebnis } from "./antwort.ts";
-import type { Bewertung, Musterfall, Vergleich } from "./api.ts";
+import type { Bewertung, Ergebnis, Musterfall, Vergleich } from "./api.ts";
 
 function bewerte({ muss, darf }: Musterfall, ergebnis: Ergebnis): Bewertung {
   const genannt = ergebnis.zuordnungen.map((z) => z.industry);
