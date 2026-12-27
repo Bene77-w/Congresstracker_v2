@@ -14,9 +14,11 @@
 
 **Aufbauphase** ist die Zeit von Kongressbeginn (3. Januar) bis zum Übernahme-Stand, in der der Kern weder Ausschüsse noch Sitze übernimmt, weil die Quelle den neuen Kongress erst nach Wochen bis Monaten vollständig führt; eine Meldung sagt es. Sie gilt nur für Kongresse, deren Beginn der Bestand miterlebt (erster Quellstand vor Tag 240).
 
-**Zuständigkeit** eines Ausschusses sind die höchstens fünf Industries, deren Firmen seine Entscheidungen direkt und spürbar treffen können. Nur Unterausschüsse und Ausschüsse ohne Unterausschüsse haben eine; Chair und Ranking Member eines Hauptausschusses erhalten die aller seiner Unterausschüsse.
+**Mapping** ordnet einem Ausschuss die höchstens fünf Industries zu, deren Firmen seine Entscheidungen direkt und spürbar treffen können, mit den Originalnamen der Sektor-Quelle. Nur Unterausschüsse und Ausschüsse ohne Unterausschüsse haben eine Zuordnung; Chair und Ranking Member eines Hauptausschusses erhalten die aller seiner Unterausschüsse. Es gilt für einen Kongress.
 
-**Fachbezug** hat ein Trade, wenn die Industry des Wertpapiers am Handelsdatum in einer Zuständigkeit liegt, die an diesem Tag für die Person gilt, über einen eigenen Sitz oder über die Leitung des Hauptausschusses. Er zeigt fachliche Nähe und belegt kein Insiderwissen.
+**Zuständigkeit** (Jurisdiction) ist der amtliche Text, der die Themen eines Ausschusses festlegt. Sie ist Grundlage des Mappings und nennt keine Industries.
+
+**Fachbezug** hat ein Trade, wenn die Industry des Wertpapiers am Handelsdatum einem Ausschuss zugeordnet ist, dessen Zuordnung an diesem Tag für die Person gilt, über einen eigenen Sitz oder über die Leitung des Hauptausschusses. Er zeigt fachliche Nähe und belegt kein Insiderwissen.
 
 ## Quellen und Jobs
 
