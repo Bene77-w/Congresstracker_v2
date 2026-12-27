@@ -1,0 +1,36 @@
+{
+  "art": "recherche",
+  "kongress": 120,
+  "stand": "2027-06-30",
+  "ausschuesse": [
+    {
+      "code": "HSXX01",
+      "kurzfassung": "Der Unterausschuss arbeitete vor allem an neuen Lizenzregeln für Fähren.",
+      "vorgaenge": [
+        {
+          "titel": "Ferry Licensing Act (H.R. 0000)",
+          "stand": "Vom Unterausschuss angenommen, im Hauptausschuss anhängig.",
+          "wirkung": "Ohne Lizenz dürfen Betreiber von Binnenfähren ab 2029 nicht mehr fahren.",
+          "belege": [
+            {
+              "datum": "2027-03-10",
+              "inhalt": "Anhörung zum Entwurf mit drei Betreibern.",
+              "url": "https://example.gov/ferries/hearing"
+            },
+            {
+              "datum": "2027-04-21",
+              "inhalt": "Der Unterausschuss nimmt den Entwurf mit 12:8 Stimmen an.",
+              "url": "https://example.gov/ferries/markup",
+              "zitat": "No person may operate an inland ferry without a license."
+            }
+          ]
+        }
+      ],
+      "luecken": "Das Protokoll der Anhörung war noch nicht veröffentlicht."
+    },
+    {
+      "code": "HSXX02",
+      "vorgaenge": []
+    }
+  ]
+}

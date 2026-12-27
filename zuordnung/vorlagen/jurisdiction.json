@@ -1,0 +1,34 @@
+{
+  "art": "jurisdiction",
+  "kongress": 120,
+  "stand": "2027-06-30",
+  "ausschuesse": [
+    {
+      "code": "HSXX",
+      "name": "House Committee on Example Affairs (erfunden)",
+      "text": "1. Inland ferries and harbor facilities.\n2. Lighthouses.",
+      "url": "https://example.gov/rules",
+      "unterausschuesse": [
+        {
+          "code": "HSXX01",
+          "name": "Subcommittee on Ferries (erfunden)",
+          "text": "The Subcommittee has jurisdiction over the licensing of inland ferries.",
+          "url": "https://example.gov/ferries/jurisdiction"
+        },
+        {
+          "code": "HSXX02",
+          "name": "Subcommittee on Lighthouses (erfunden)",
+          "text": null,
+          "url": null,
+          "hinweis": "Der Ausschuss veröffentlicht keinen Zuständigkeitstext."
+        }
+      ]
+    },
+    {
+      "code": "SSXX",
+      "name": "Senate Select Committee on Examples (erfunden, ohne Unterausschüsse)",
+      "text": "The committee shall study the preservation of historic lighthouses.",
+      "url": "https://example.gov/select"
+    }
+  ]
+}

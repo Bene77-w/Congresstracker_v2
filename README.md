@@ -20,6 +20,16 @@ pnpm build && CT_DATA_ROOT=/tmp/ct CT_USER_ID=ich pnpm start   # Dashboard aus d
 
 Das Image entsteht lokal mit `docker build .`, in Betrieb kommt es über GHCR (siehe Betrieb). Der Container startet das Dashboard, der Joblauf startet mit `docker run --rm <image> node src/jobs/main.ts`. Umgebung des Jobs: `CT_USER_ID`, `CT_FMP_KEY_FILE` (nur wenn ein Teil FMP nutzt), `CT_QUELLE_TRADES`, `CT_QUELLE_KURSE`, `CT_QUELLE_SEKTOR` und `CT_QUELLE_KONGRESS` (Quelle je Teil, siehe Austauschbare Quellen), `CT_DATA_REPO_REMOTE` mit dem Git-Remote des privaten Daten-Repos und `CT_DEPLOY_KEY_FILE` mit dem Pfad zu dessen Deploy-Key, optional `CT_USER_DATA_BACKUP` als Sicherungsziel der Nutzerdaten statt `daten-repo/nutzerdaten/nutzerdaten.sqlite` und `CT_LEGISLATORS_REMOTE` statt des GitHub-Repos von congress-legislators.
 
+## Mapping je Kongress
+
+`pnpm zuordnung <ordner>` startet die lokale Seite, auf der je Kongress das Mapping von Ausschüssen zu Industries entsteht (<http://localhost:8090>). Der Ordner liegt im privaten Daten-Repo, je Kongress legt die Seite einen Unterordner an.
+
+1. Drei Eingabedateien ablegen. Format und Vorlagen: [zuordnung/EINGABE.md](zuordnung/EINGABE.md).
+2. Musterlösung für schwierige Ausschüsse festlegen. Die Antworten der Modelle bleiben bis dahin verborgen.
+3. Modelle vergleichen und eines wählen. Claude läuft über Claude Code, GPT über Codex, andere über OpenCode, Jev über OpenRouter (Schlüssel auf der Seite eingeben oder als `OPENROUTER_API_KEY`). Damit alle dasselbe lesen, blendet `bwrap` persönliche Regeldateien wie `~/.codex/AGENTS.md` für den Aufruf aus.
+4. Alle Ausschüsse zuordnen lassen. Ein angehaltener Lauf holt beim nächsten Start nur den Rest nach.
+5. Zuordnungen ansehen, ändern und freigeben. Das Ergebnis steht in `mapping.json`.
+
 ## Betrieb
 
 Release 1 läuft auf `nuk` (früher `agentbox`) und ist nur im Tailnet erreichbar. Alle Dateien dafür liegen unter `betrieb/`.
@@ -94,7 +104,6 @@ Die Kernfragen in dieser Reihenfolge, weil die späteren von den früheren abhä
 | 2 | **Kursquelle** | Entschieden: EOD-Kurse von FMP Starter (5 Jahre, US-Börsen). |
 | 3 | **Kongressabdeckung** | Entschieden: ab dem 119. Kongress ([Spec](https://github.com/Bene77-w/Congresstracker_v2/issues/20)). |
 | 4 | **Zweck des Scores** | Auffälligkeit erklärbar markieren oder Rendite vorhersagen. Braucht v2 einen Score oder nur Flags? Nie entschieden. |
-| 5 | **Ausschuss→Industry-Mapping** | Bestehendes Mapping übernehmen und von Hand pflegen (Audit E1) oder den Submapper kompakt neu bauen (`docs/uebernahme/submapper.md`). Dazu: Ist die Abhängigkeit von den Claude-Code-/Codex-CLIs akzeptabel? |
 | 6 | **Signale und Vote-Timing** | Welche Signale v2 baut (O6), ob Vote-Timing neu entsteht oder entfällt (O8). Belastbar erst nach einem Lauf auf sauberen Daten. |
 | 7 | **Qualitätsvertrag** | Entschieden: Stack, Prüfskript und Qualitätsgrenze in `AGENTS.md`, kein Zeilenbudget ([Stack und Prüfskript](https://github.com/Bene77-w/Congresstracker_v2/issues/7)). |
 

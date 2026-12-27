@@ -55,3 +55,11 @@ Rohpreise würden die Rendite bei jedem Split brechen, und die bereinigte Reihe 
 ## Release 1 läuft auf einem privaten Host im Tailnet und aktualisiert sich aus GHCR selbst
 
 FMP-Daten und alles daraus Berechnete darf niemand außer dem Nutzer erreichen, deshalb läuft Release 1 nicht auf dem öffentlichen VPS, sondern auf einem privaten Host, nur im Tailnet erreichbar. Jeder Merge auf `main` baut ein Image in GHCR, das der tägliche Joblauf zieht, weil Merges nur mit grüner CI möglich sind; scheitert der Lauf, bleibt das Dashboard beim alten Image, und es entsteht eine Meldung statt eines automatischen Rückfalls. Ein Installationsskript richtet jeden Host gleich ein ([Ticket](https://github.com/Bene77-w/Congresstracker_v2/issues/8)).
+
+## Das Mapping hängt am Unterausschuss, der Hauptausschuss vererbt es nur an seine Leitung
+
+Alle Mitglieder eines Unterausschusses sitzen auch im Hauptausschuss; eine Zuordnung von Industries oder Sektoren zum Hauptausschuss würde fast jedem Mitglied einen Fachbezug geben und die genauere Zuordnung entwerten. Deshalb werden nur Unterausschüsse und Ausschüsse ohne Unterausschüsse zugeordnet, und nur Chair und Ranking Member des Hauptausschusses erhalten alle Zuordnungen seiner Unterausschüsse. Der Preis: Wer nur im Hauptausschuss sitzt, bekommt nie einen Fachbezug.
+
+## Im Modellvergleich lesen alle Modelle dasselbe, ein Beleg darf aus der Recherche stammen
+
+Codex und OpenCode mischen persönliche Regeldateien des Nutzers in jeden Auftrag und haben keinen Schalter dagegen. Der Vergleich würde sie mitmessen, deshalb blendet `bwrap` sie für den Aufruf aus. Ein eigener Konfigurationsordner mit kopierter Anmeldung wurde verworfen, weil erneuerte Tokens dort verloren gingen. Jede Zuordnung braucht einen wörtlichen Beleg aus den Eingabedateien, auch ein Satz der Recherche genügt: Nur wenige Vorgänge enthalten ein Zitat der Quelle selbst.
