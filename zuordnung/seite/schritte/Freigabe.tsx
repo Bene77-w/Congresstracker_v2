@@ -209,7 +209,7 @@ function Detail({ kongress, ergebnis: e, industries, titel, children }: DetailPr
         </div>
         <div className="flex gap-2">{children}</div>
       </div>
-      <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div className={cn(karte, "divide-y divide-line-subtle xl:order-2 xl:sticky xl:top-0")}>
           <h3 className="px-4 py-3 font-semibold">Zuordnung</h3>
           {e.unsicher && <p className="bg-warn-soft px-4 py-2 text-warn">Unsicher: {e.unsicher}</p>}
@@ -230,7 +230,7 @@ function Detail({ kongress, ergebnis: e, industries, titel, children }: DetailPr
                 {z.begruendung ??
                   `Ohne Begründung, Wahrscheinlichkeit ${Math.round((z.wahrscheinlichkeit ?? 0) * 100)} %`}
               </p>
-              {z.zitat && <Zitat>{z.zitat}</Zitat>}
+              {z.zitat && <Zitat>Beleg: {z.zitat}</Zitat>}
               {z.url && <Quelllink url={z.url} />}
             </div>
           ))}

@@ -103,6 +103,9 @@ test("Zuordnung: von den Dateien bis zum freigegebenen Mapping", async ({ page, 
   await page.getByRole("link", { name: /Subcommittee on Ferries/ }).click();
   await expect(page.getByRole("heading", { level: 2 })).toBeFocused();
   await expectNoA11yViolations(page);
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel("Weitere Industry").selectOption("Railroads");
   await page.getByLabel("Begründung").fill("Eisenbahnfähren");
   await page.getByRole("button", { name: "Hinzufügen" }).click();

@@ -66,7 +66,7 @@ export function Zuordnung({ stand }: { stand: Stand }) {
             value={fertig}
             max={pakete.length}
             aria-label="Fortschritt"
-            className="h-2 flex-1 accent-accent"
+            className="h-2 min-w-0 flex-1 appearance-none overflow-hidden rounded-full bg-line [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-accent"
           />
           <span>
             {fertig} von {pakete.length}
@@ -75,14 +75,14 @@ export function Zuordnung({ stand }: { stand: Stand }) {
         <ul className={cn(karte, "max-w-4xl divide-y divide-line-subtle")}>
           {sortiert.map((p) => (
             <li key={p.code} className="px-4 py-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+              <div className="flex items-baseline justify-between gap-x-4">
                 <span>
                   {p.name}{" "}
                   <span className="text-ink-muted text-sm">
                     {p.einheiten === 1 ? "1 Ausschuss" : `${p.einheiten} Ausschüsse`}
                   </span>
                 </span>
-                {MARKE[p.stand]}
+                <span className="shrink-0">{MARKE[p.stand]}</span>
               </div>
               {p.fehler && <p className="whitespace-pre-wrap text-danger text-sm">{p.fehler}</p>}
             </li>

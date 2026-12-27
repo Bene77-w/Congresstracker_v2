@@ -83,7 +83,7 @@ export function Modellvergleich({ stand }: { stand: Stand }) {
             ),
         )}
         <div className={cn(karte, "relative overflow-x-auto")}>
-          <table className="w-full text-sm">
+          <table className="w-full whitespace-nowrap text-sm">
             <caption className="sr-only">Modelle und ihr Ergebnis an den Musterfällen</caption>
             <thead className="bg-surface-muted text-left text-ink-muted">
               <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:font-semibold">
@@ -202,7 +202,7 @@ export function Modellvergleich({ stand }: { stand: Stand }) {
               Nur Fälle mit Abweichung
             </label>
             <div className={cn(karte, "relative overflow-x-auto")}>
-              <table className="w-full text-sm">
+              <table className="w-full text-sm [overflow-wrap:normal]">
                 <caption className="sr-only">Antworten der Modelle je Musterfall</caption>
                 <thead className="bg-surface-muted text-left text-ink-muted">
                   <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:font-semibold">
@@ -294,25 +294,28 @@ function Jev({ schluessel }: { schluessel: boolean }) {
     );
   return (
     <form
-      className="flex flex-wrap items-end gap-2"
+      className="space-y-1 text-sm"
       onSubmit={(e) => {
         e.preventDefault();
         speichere.mutate(wert, { onSuccess: () => setWert("") });
       }}
     >
-      <label className="text-sm">
+      <label htmlFor="schluessel">
         Jev braucht einen OpenRouter-Schlüssel. Er wird nicht gespeichert und gilt, bis du das Programm
         beendest.
+      </label>
+      <div className="flex max-w-md gap-2">
         <input
+          id="schluessel"
           type="password"
           autoComplete="off"
           required
           value={wert}
           onChange={(e) => setWert(e.target.value)}
-          className={cn(feld, "mt-1 block w-full max-w-md")}
+          className={cn(feld, "min-w-0 flex-1")}
         />
-      </label>
-      <Button type="submit">Übernehmen</Button>
+        <Button type="submit">Übernehmen</Button>
+      </div>
       <Fehler von={[speichere.error]} />
     </form>
   );
