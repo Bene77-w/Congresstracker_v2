@@ -14,7 +14,7 @@
 
 **Aufbauphase** ist die Zeit von Kongressbeginn (3. Januar) bis zum Übernahme-Stand, in der der Kern weder Ausschüsse noch Sitze übernimmt, weil die Quelle den neuen Kongress erst nach Wochen bis Monaten vollständig führt; eine Meldung sagt es. Sie gilt nur für Kongresse, deren Beginn der Bestand miterlebt (erster Quellstand vor Tag 240).
 
-**Mapping** ordnet einem Ausschuss die höchstens fünf Industries zu, deren Firmen seine Entscheidungen direkt und spürbar treffen können, mit den Originalnamen der Sektor-Quelle. Nur Unterausschüsse und Ausschüsse ohne Unterausschüsse haben eine Zuordnung; Chair und Ranking Member eines Hauptausschusses erhalten die aller seiner Unterausschüsse. Es gilt für einen Kongress.
+**Mapping** ordnet einem Ausschuss die Industries zu (in der Regel ein bis zwei, höchstens fünf, oft keine), deren Firmen seine Entscheidungen direkt und spürbar treffen können, mit den Originalnamen der Sektor-Quelle. Nur Unterausschüsse und Ausschüsse ohne Unterausschüsse haben eine Zuordnung; Chair und Ranking Member eines Hauptausschusses erhalten die aller seiner Unterausschüsse. Es gilt für einen Kongress.
 
 **Zuständigkeit** (Jurisdiction) ist der amtliche Text, der die Themen eines Ausschusses festlegt. Sie ist Grundlage des Mappings und nennt keine Industries.
 
