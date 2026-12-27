@@ -1,0 +1,85 @@
+{
+  "stand": "2027-06-30",
+  "hauptausschuss": {
+    "code": "120:HSXX",
+    "name": "House Committee on Example Affairs (erfunden)",
+    "zustaendigkeit": {
+      "text": "1. Inland ferries and harbor facilities.\n2. Lighthouses.",
+      "herkunft": "amtlicher Wortlaut",
+      "url": "https://example.gov/rules"
+    },
+    "vorgaenge": []
+  },
+  "zuzuordnen": [
+    {
+      "code": "120:HSXX01",
+      "name": "Subcommittee on Ferries (erfunden)",
+      "zustaendigkeit": {
+        "text": "The Subcommittee has jurisdiction over the licensing of inland ferries.",
+        "herkunft": "amtlicher Wortlaut",
+        "url": "https://example.gov/ferries/jurisdiction",
+        "abgleich": "Stimmt mit der Website des Ausschusses überein."
+      },
+      "kurzfassung": "Der Unterausschuss arbeitete vor allem an neuen Lizenzregeln für Fähren.",
+      "behoerden": ["Ferry Administration (erfunden)"],
+      "vorgaenge": [
+        {
+          "titel": "Ferry Licensing Act (H.R. 0000)",
+          "schritte": [
+            {
+              "datum": "2027-03-10",
+              "schritt": "anhoerung",
+              "inhalt": "Anhörung zum Entwurf mit drei Betreibern.",
+              "url": "https://example.gov/ferries/hearing"
+            },
+            {
+              "datum": "2027-04-21",
+              "schritt": "ausschussbeschluss",
+              "inhalt": "Der Unterausschuss leitet den Entwurf mit 12:8 Stimmen weiter.",
+              "url": "https://example.gov/ferries/markup"
+            }
+          ],
+          "stand": "Im Hauptausschuss anhängig.",
+          "wirkungsweg": "Lizenzpflicht: Ohne Lizenz dürfen Betreiber ab 2029 nicht mehr fahren.",
+          "betroffene": "Betreiber von Binnenfähren",
+          "unternehmen": ["Beispiel Ferries Inc."],
+          "ergaenzungen": [
+            {
+              "inhalt": "Bestehende Betreiber erhalten zwei Jahre Übergangszeit.",
+              "zitat": "Existing operators shall have two years to comply.",
+              "url": "https://example.gov/ferries/bill-text",
+              "unternehmen": []
+            }
+          ]
+        }
+      ],
+      "weitere_belege": [
+        {
+          "titel": "Brief an die Ferry Administration",
+          "inhalt": "Der Unterausschuss fordert Auskunft zu verspäteten Lizenzen.",
+          "zitat": "We request all pending license applications.",
+          "url": "https://example.gov/ferries/letter",
+          "unternehmen": []
+        }
+      ],
+      "offen": "Das Protokoll der Anhörung war noch nicht veröffentlicht."
+    },
+    {
+      "code": "120:HSXX02",
+      "name": "Subcommittee on Lighthouses (erfunden)",
+      "zustaendigkeit": {
+        "text": null,
+        "herkunft": "kein Text gefunden",
+        "url": null
+      },
+      "vorgaenge": []
+    }
+  ],
+  "ausgelassen": [
+    {
+      "code": "120:HSXX03",
+      "name": "Subcommittee on Buoys (erfunden)",
+      "befund": "Fehlt in der amtlichen Liste der Unterausschüsse."
+    }
+  ]
+}
