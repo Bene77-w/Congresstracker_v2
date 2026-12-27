@@ -26,7 +26,7 @@ Das Image entsteht lokal mit `docker build .`, in Betrieb kommt es über GHCR (s
 
 1. Drei Eingabedateien ablegen. Format und Vorlagen: [zuordnung/EINGABE.md](zuordnung/EINGABE.md).
 2. Musterlösung für schwierige Ausschüsse festlegen. Die Antworten der Modelle bleiben bis dahin verborgen.
-3. Modelle vergleichen und eines wählen. Claude läuft über Claude Code, GPT über Codex, andere über OpenCode, Jev über OpenRouter (Schlüssel auf der Seite eingeben oder als `OPENROUTER_API_KEY`).
+3. Modelle vergleichen und eines wählen. Claude läuft über Claude Code, GPT über Codex, andere über OpenCode, Jev über OpenRouter (Schlüssel auf der Seite eingeben oder als `OPENROUTER_API_KEY`). Damit alle dasselbe lesen, blendet `bwrap` persönliche Regeldateien wie `~/.codex/AGENTS.md` für den Aufruf aus.
 4. Alle Ausschüsse zuordnen lassen. Ein angehaltener Lauf holt beim nächsten Start nur den Rest nach.
 5. Zuordnungen ansehen, ändern und freigeben. Das Ergebnis steht in `mapping.json`.
 

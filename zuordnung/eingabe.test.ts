@@ -1,13 +1,13 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { eingabe } from "./eingabe.ts";
+import { vorlage } from "./testing.ts";
 
-const vorlage = (art: string) =>
-  JSON.parse(readFileSync(new URL(`vorlagen/${art}.json`, import.meta.url), "utf8"));
-
-test.each(["jurisdiction", "recherche", "industries"])("Die Vorlage %s erfüllt das Format", (art) => {
-  expect(eingabe.safeParse(vorlage(art)).error).toBeUndefined();
-});
+test.each(["jurisdiction", "recherche", "industries"] as const)(
+  "Die Vorlage %s erfüllt das Format",
+  (art) => {
+    expect(eingabe.safeParse(vorlage(art)).error).toBeUndefined();
+  },
+);
 
 test("Ein fremder Unterausschuss und ein doppelter Code fallen auf", () => {
   const datei = vorlage("jurisdiction");

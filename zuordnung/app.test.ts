@@ -12,8 +12,10 @@ const OPUS = "claude_claude-opus-5-6_high";
 const SONNET = "claude_claude-sonnet-5-6_high";
 const JEV = "jev_typesafe-jev-1.14";
 
-function starte(adapter: Partial<AdapterVerzeichnis> = {}) {
-  const ordner = mkdtempSync(join(tmpdir(), "zuordnung-test-"));
+function starte(
+  adapter: Partial<AdapterVerzeichnis> = {},
+  ordner = mkdtempSync(join(tmpdir(), "zuordnung-test-")),
+) {
   const { app } = createApp({
     ablage: ablage(ordner),
     adapter: erfundeneAdapter(adapter),
@@ -30,7 +32,7 @@ function starte(adapter: Partial<AdapterVerzeichnis> = {}) {
   const stand = () => hole<Stand>(kongress);
   return {
     ...{ ordner, app, sende, hole, kongress, stand },
-    ruhe: () => vi.waitFor(async () => expect((await stand()).modelle.some((m) => m.laeuft)).toBe(false)),
+    ruhe: () => vi.waitFor(async () => expect((await stand()).modelle.every((m) => !m.laeuft)).toBe(true)),
     async mitEingabe() {
       for (const art of ["jurisdiction", "recherche", "industries"] as const)
         expect((await sende("POST", "/api/eingabe", vorlage(art))).status).toBe(200);
@@ -212,6 +214,108 @@ test("Der Nutzer ändert Zuordnungen, die Freigabe übernimmt sie und merkt spä
   expect((await aendere({ entfernt: [], ergaenzt: [{ industry: "Fähren", begruendung: "x" }] })).status).toBe(
     400,
   );
+});
+
+test("Nach einem Modellwechsel gilt eine ergänzte Industry nicht doppelt, und der Grund passt zum Ergebnis", async () => {
+  // Sonnet ordnet selbst zu, was der Nutzer bei Opus ergänzt hat.
+  const t = starte({
+    claude: async (...frage) => {
+      const ergebnis = await erfundenerAdapter(...frage);
+      if (!frage[1].modell.includes("sonnet")) return ergebnis;
+      return ergebnis.map((e) => ({
+        ...e,
+        zuordnungen: [{ industry: "Railroads", begruendung: "Sonnet", zitat: null, url: null }],
+      }));
+    },
+  });
+  await t.mitEingabe();
+  await t.mitMuster();
+  const ordneZu = async (modell: string) => {
+    await t.sende("PUT", `${t.kongress}/auswahl`, { modell });
+    await t.sende("POST", `${t.kongress}/laeufe`, { modelle: [modell], umfang: "alle" });
+    await t.ruhe();
+  };
+  const leuchttuerme = async () =>
+    (await t.hole<Endergebnis[]>(`${t.kongress}/zuordnungen`)).find((e) => e.code === "HSXX02");
+  await ordneZu(OPUS);
+  const ergaenzt = [{ industry: "Railroads", begruendung: "Nutzer" }];
+  await t.sende("PUT", `${t.kongress}/zuordnungen/HSXX02`, { entfernt: [], ergaenzt });
+  expect(await leuchttuerme()).toMatchObject({ zuordnungen: [{ begruendung: "Nutzer" }], grund: null });
+  await ordneZu(SONNET);
+  expect((await leuchttuerme())?.zuordnungen.map((z) => z.begruendung)).toEqual(["Sonnet"]);
+});
+
+test("Mehr als fünf Industries nach einem Modellwechsel verhindern die Freigabe", async () => {
+  const viele = ["Banks - Regional", "Railroads"];
+  const t = starte({
+    claude: async (...frage) =>
+      (await erfundenerAdapter(...frage)).map((e) => ({
+        ...e,
+        zuordnungen: (frage[1].modell.includes("sonnet") ? Array(5).fill("Marine Shipping") : []).map(
+          (industry) => ({ industry, begruendung: "x", zitat: null, url: null }),
+        ),
+      })),
+  });
+  await t.mitEingabe();
+  await t.mitMuster();
+  for (const modell of [OPUS, SONNET]) {
+    await t.sende("PUT", `${t.kongress}/auswahl`, { modell });
+    await t.sende("POST", `${t.kongress}/laeufe`, { modelle: [modell], umfang: "alle" });
+    await t.ruhe();
+    const ergaenzt = viele.map((industry) => ({ industry, begruendung: "x" }));
+    if (modell === OPUS) await t.sende("PUT", `${t.kongress}/zuordnungen/HSXX01`, { entfernt: [], ergaenzt });
+  }
+  const antwort = await t.sende("POST", `${t.kongress}/freigabe`);
+  expect(antwort.status).toBe(409);
+  expect(await antwort.text()).toContain("höchstens 5 Industries");
+});
+
+test("Der Nutzer hält einen Lauf an, und nach einem Neustart geht es mit dem Rest weiter", async () => {
+  const t = starte({
+    claude: async (...frage) => {
+      const [paket, , signal] = frage;
+      if (paket.code === "HSXX") return erfundenerAdapter(...frage);
+      return new Promise((_, fehler) => signal.addEventListener("abort", () => fehler(signal.reason)));
+    },
+  });
+  await t.mitEingabe();
+  await t.mitMuster();
+  await t.sende("PUT", `${t.kongress}/auswahl`, { modell: OPUS });
+  await t.sende("POST", `${t.kongress}/laeufe`, { modelle: [OPUS], umfang: "alle" });
+  await vi.waitFor(async () =>
+    expect((await t.stand()).pakete.map((p) => p.stand)).toEqual(["fertig", "laeuft"]),
+  );
+  expect((await t.stand()).modelle[0]?.laeuft).toBe("alle");
+  await t.sende("POST", `${t.kongress}/laeufe/anhalten`, { modelle: [OPUS] });
+  await t.ruhe();
+  expect((await t.stand()).modelle[0]?.meldung).toBeNull();
+
+  const neu = starte({}, t.ordner);
+  expect((await neu.stand()).pakete.map((p) => p.stand)).toEqual(["fertig", "offen"]);
+  await neu.sende("POST", `${neu.kongress}/laeufe`, { modelle: [OPUS], umfang: "alle" });
+  await neu.ruhe();
+  expect((await neu.stand()).pakete.map((p) => p.stand)).toEqual(["fertig", "fertig"]);
+});
+
+test("Nach neuen Eingabedateien lassen sich veraltete Musterfälle berichtigen oder entfernen", async () => {
+  const t = starte();
+  await t.mitEingabe();
+  await t.mitMuster([
+    fall({ code: "SSXX", fertig: false }),
+    fall({ muss: ["Marine Shipping"], fertig: false }),
+  ]);
+  const ohneSenat = vorlage("jurisdiction");
+  ohneSenat.ausschuesse = ohneSenat.ausschuesse.filter((a: { code: string }) => a.code !== "SSXX");
+  await t.sende("POST", "/api/eingabe", ohneSenat);
+  expect((await t.sende("DELETE", `${t.kongress}/muster/SSXX`)).status).toBe(204);
+  const umbenannt = vorlage("industries");
+  umbenannt.industries = umbenannt.industries.map((i: string) => (i === "Marine Shipping" ? "Shipping" : i));
+  await t.sende("POST", "/api/eingabe", umbenannt);
+  const setze = async (muss: string[], fertig: boolean) =>
+    (await t.sende("PUT", `${t.kongress}/muster/HSXX01`, { muss, darf: [], fertig })).status;
+  expect(await setze(["Marine Shipping", "Shipping"], false)).toBe(204);
+  expect(await setze(["Marine Shipping"], true)).toBe(400);
+  expect(await setze(["Shipping"], true)).toBe(204);
 });
 
 test("Andere Websites und fremde Hostnamen erreichen die Steuerung nicht", async () => {

@@ -48,6 +48,10 @@ export interface Musterfall {
   fertig: boolean;
 }
 
+/** Nur Hauptausschüsse mit Musterfällen oder alle. */
+export const UMFAENGE = ["muster", "alle"] as const;
+export type Umfang = (typeof UMFAENGE)[number];
+
 /** Ersetzt den Fall an seiner Stelle oder hängt ihn an. */
 export const setzeFall = (faelle: Musterfall[], neu: Musterfall): Musterfall[] =>
   faelle.some((f) => f.code === neu.code)
@@ -66,7 +70,8 @@ export interface Fortschritt {
 }
 export interface ModellStand extends Modell {
   id: string;
-  laeuft: boolean;
+  /** Woran das Modell gerade arbeitet. */
+  laeuft: Umfang | null;
   /** Warum der letzte Lauf vorzeitig endete, etwa am Abo-Limit. */
   meldung: string | null;
   muster: Fortschritt;

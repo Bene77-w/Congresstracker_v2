@@ -30,9 +30,11 @@ export function Zuordnung({ stand }: { stand: Stand }) {
         satz={
           alle
             ? "Alle Hauptausschüsse sind bearbeitet und automatisch geprüft."
-            : modell.laeuft
-              ? `${modellName(modell)} arbeitet. Du kannst die Seite schließen, der Laptop muss an bleiben.`
-              : `${modellName(modell)} bearbeitet die ${pakete.length - fertig} übrigen Hauptausschüsse.`
+            : modell.laeuft === "muster"
+              ? `${modellName(modell)} arbeitet noch am Modellvergleich. Danach kannst du hier starten.`
+              : modell.laeuft
+                ? `${modellName(modell)} arbeitet. Du kannst die Seite schließen, der Laptop muss an bleiben.`
+                : `${modellName(modell)} bearbeitet die ${pakete.length - fertig} übrigen Hauptausschüsse.`
         }
       >
         {alle ? (
@@ -41,7 +43,7 @@ export function Zuordnung({ stand }: { stand: Stand }) {
               Weiter zur Freigabe
             </Link>
           </Button>
-        ) : modell.laeuft ? (
+        ) : modell.laeuft === "muster" ? null : modell.laeuft ? (
           <Button onClick={() => stoppe.mutate([modell.id])}>Anhalten</Button>
         ) : (
           <Button variant="primary" onClick={() => starte.mutate({ modelle: [modell.id], umfang: "alle" })}>
@@ -56,9 +58,8 @@ export function Zuordnung({ stand }: { stand: Stand }) {
         )}
         {fehler > 0 && !modell.laeuft && (
           <Hinweis>
-            {fehler === 1 ? "Ein Hauptausschuss ist" : `${fehler} Hauptausschüsse sind`} auch im zweiten
-            Versuch an der automatischen Prüfung oder am Aufruf gescheitert. „Fortsetzen“ versucht es noch
-            einmal.
+            {fehler === 1 ? "Ein Hauptausschuss ist" : `${fehler} Hauptausschüsse sind`} am Aufruf oder an der
+            automatischen Prüfung gescheitert. „Fortsetzen“ versucht es noch einmal.
           </Hinweis>
         )}
         <div className="flex max-w-4xl items-center gap-3">

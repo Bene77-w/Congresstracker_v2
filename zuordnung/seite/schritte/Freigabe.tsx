@@ -28,15 +28,16 @@ const rang = (e: Endergebnis) =>
 
 interface FreigabeProps {
   stand: Stand;
-  code: string | undefined;
-  filter: string | undefined;
+  code?: string;
+  filter?: string;
+  suche?: string;
 }
 
-export function Freigabe({ stand, code, filter = "alle" }: FreigabeProps) {
+export function Freigabe({ stand, code, filter = "alle", suche: gesuchtInUrl = "" }: FreigabeProps) {
   const { kongress, freigabe } = stand;
   const { data, error } = useZuordnungen(kongress);
   const gebeFrei = useFreigabe(kongress);
-  const [suche, setSuche] = useState("");
+  const [suche, setSuche] = useState(gesuchtInUrl);
   const navigate = useNavigate();
 
   const gesucht = suche.toLowerCase();
@@ -54,8 +55,12 @@ export function Freigabe({ stand, code, filter = "alle" }: FreigabeProps) {
   const titel = useFokus(code);
   const gezeigt = offen ?? liste[0];
   const naechster = gezeigt && liste[liste.indexOf(gezeigt) + 1];
-  const adresse = (ziel: { code?: string; filter?: string }) =>
-    ({ kongress, schritt: "freigabe", ...(filter !== "alle" && { filter }), ...ziel }) as const;
+  const adresse = (ziel: { code?: string; filter?: string }, text = suche) => ({
+    ...{ kongress, schritt: "freigabe" as const },
+    ...(filter !== "alle" && { filter }),
+    ...(text && { suche: text }),
+    ...ziel,
+  });
 
   return (
     <>
@@ -89,7 +94,10 @@ export function Freigabe({ stand, code, filter = "alle" }: FreigabeProps) {
               aria-label="Ausschuss oder Industry suchen"
               placeholder="Ausschuss oder Industry suchen"
               value={suche}
-              onChange={(e) => setSuche(e.target.value)}
+              onChange={(e) => {
+                setSuche(e.target.value);
+                navigate({ to: "/", search: adresse({}, e.target.value), replace: true });
+              }}
               className={cn(feld, "w-full")}
             />
             <select

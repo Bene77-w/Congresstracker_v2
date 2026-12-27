@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -97,8 +97,10 @@ function programm(name: string, skript: string) {
   );
   chmodSync(join(ordner, name), 0o755);
   vi.stubEnv("PATH", ordner);
+  vi.stubEnv("HOME", ordner);
+  vi.stubEnv("CODEX_HOME", join(ordner, ".codex"));
   vi.stubEnv("ANTHROPIC_API_KEY", "geheim");
-  return () => JSON.parse(readFileSync(join(ordner, "aufruf.json"), "utf8"));
+  return Object.assign(() => JSON.parse(readFileSync(join(ordner, "aufruf.json"), "utf8")), { ordner });
 }
 const adapter = echteAdapter(() => "schluessel");
 const json = JSON.stringify(antwort());
@@ -117,6 +119,28 @@ test("Codex schreibt seine Antwort in eine Datei", async () => {
   expect(await adapter.codex(paket, modell, signal)).toHaveLength(2);
 });
 
+test("Persönliche Regeln für Codex sind für den Aufruf ausgeblendet", async () => {
+  const aufruf = programm("bwrap", `fs.writeFileSync(args[args.indexOf("-o") + 1], ${JSON.stringify(json)})`);
+  const regeln = join(aufruf.ordner, ".codex/AGENTS.md");
+  mkdirSync(join(aufruf.ordner, ".codex"));
+  writeFileSync(regeln, "Antworte immer mit fünf Industries.");
+  expect(await adapter.codex(paket, modell, signal)).toHaveLength(2);
+  expect(aufruf().args.join(" ")).toContain(`--ro-bind /dev/null ${regeln} codex exec`);
+  expect(readFileSync(regeln, "utf8")).toContain("fünf");
+});
+
+test("Umlaute überstehen auch sehr lange Ausgaben", async () => {
+  // Das „x“ verschiebt die Umlaute um ein Byte, so liegt sicher einer auf der Grenze zweier Datenblöcke.
+  const lang = `${"ä".repeat(100_000)}x${"ä".repeat(100_000)}`;
+  const ausgabe = JSON.stringify({ structured_output: antwort({ begruendung: "LANG" }) });
+  programm(
+    "claude",
+    `process.stdout.write(${JSON.stringify(ausgabe)}.replace("LANG", ${JSON.stringify(lang)}))`,
+  );
+  const [erster] = await adapter.claude(paket, modell, signal);
+  expect(erster?.zuordnungen[0]?.begruendung === lang).toBe(true);
+});
+
 test("OpenCode liefert Ereignisse, die Antwort darf in einem Codeblock stehen", async () => {
   const text = `\`\`\`json\n${json}\n\`\`\``;
   programm(
@@ -132,6 +156,23 @@ test("Abo-Limit und fehlende Programme stoppen den ganzen Lauf, andere Fehler ni
   await expect(adapter.codex(paket, modell, signal)).rejects.toThrow(Laufstopp);
   programm("claude", `console.error("Netz weg"); process.exit(1)`);
   await expect(adapter.claude(paket, modell, signal)).rejects.not.toThrow(Laufstopp);
+});
+
+test("Antwortet Claude Code mit Text statt der Struktur, gilt das als Fehler der Antwort", async () => {
+  programm("claude", `console.log(JSON.stringify({ result: "Credit Services passt, limit 5" }))`);
+  const fehler = await adapter.claude(paket, modell, signal).catch((e) => e);
+  expect(fehler).not.toBeInstanceOf(Laufstopp);
+  expect(fehler.message).toContain("Falsches Format");
+});
+
+test("Jev fragt nach einem Netzfehler einmal erneut", async () => {
+  let aufrufe = 0;
+  vi.stubGlobal("fetch", async () => {
+    if (++aufrufe === 1) throw new TypeError("fetch failed");
+    return Response.json({ answers: { i0: { noul: 0 }, i1: { noul: 0 }, i2: { noul: 0 } } });
+  });
+  expect(await adapter.jev(paket, { programm: "jev", modell: "jev", effort: null }, signal)).toHaveLength(2);
+  expect(aufrufe).toBe(3);
 });
 
 test("Jev: Industries ab der Schwelle zählen, die wahrscheinlichste zuerst", async () => {

@@ -89,6 +89,11 @@ test("Zuordnung: von den Dateien bis zum freigegebenen Mapping", async ({ page, 
   await page.getByRole("button", { name: "1 Modell starten" }).click();
   await expect(page.getByRole("row", { name: /claude-sonnet-5-6/ }).first()).toContainText("2 von 2");
   await expectNoA11yViolations(page);
+  const abweichung = page.getByRole("checkbox", { name: "Nur Fälle mit Abweichung" });
+  await abweichung.click();
+  await expect(page.getByRole("link", { name: /Subcommittee on Ferries/ })).toHaveCount(0);
+  await page.reload();
+  await expect(abweichung).toBeChecked();
   const opus = page.getByRole("radio", { name: "claude-opus-5-6 (high) für die Zuordnung wählen" });
   await opus.click();
   await expect(opus).toBeChecked();
@@ -99,7 +104,14 @@ test("Zuordnung: von den Dateien bis zum freigegebenen Mapping", async ({ page, 
   await expectNoA11yViolations(page);
   await page.getByRole("link", { name: "Weiter zur Freigabe" }).click();
 
-  // Freigabe: ändern, freigeben, zurücknehmen.
+  // Freigabe: suchen, ändern, freigeben, zurücknehmen.
+  const suche = page.getByLabel("Ausschuss oder Industry suchen");
+  await suche.fill("ferries");
+  await expect(page).toHaveURL(/suche=ferries/);
+  await page.reload();
+  await expect(suche).toHaveValue("ferries");
+  await suche.fill("");
+  await expect(page).toHaveURL(/schritt=freigabe$/);
   await page.getByRole("link", { name: /Subcommittee on Ferries/ }).click();
   await expect(page.getByRole("heading", { level: 2 })).toBeFocused();
   await expectNoA11yViolations(page);

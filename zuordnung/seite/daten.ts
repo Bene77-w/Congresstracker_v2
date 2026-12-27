@@ -8,6 +8,7 @@ import type {
   Musterfall,
   Quellen,
   Stand,
+  Umfang,
   Vergleich,
 } from "../api.ts";
 import { setzeFall } from "../api.ts";
@@ -118,7 +119,7 @@ export const useModelle = (kongress: number) =>
     frage<void>(`/api/kongresse/${kongress}/modelle`, "PUT", JSON.stringify(modelle)),
   );
 export const useLaufStart = (kongress: number) =>
-  useAenderung((lauf: { modelle: string[]; umfang: "muster" | "alle" }) =>
+  useAenderung((lauf: { modelle: string[]; umfang: Umfang }) =>
     frage<void>(`/api/kongresse/${kongress}/laeufe`, "POST", JSON.stringify(lauf)),
   );
 export const useLaufStopp = (kongress: number) =>

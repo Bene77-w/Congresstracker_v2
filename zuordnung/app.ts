@@ -18,6 +18,7 @@ import {
   type Programm,
   type Stand,
   setzeFall,
+  UMFAENGE,
 } from "./api.ts";
 import { type Paket, pakete as schneide } from "./auftrag.ts";
 import { eingabe } from "./eingabe.ts";
@@ -41,7 +42,7 @@ const koerper = {
   musterfall: z.strictObject({ muss: z.array(text), darf: z.array(text), fertig: z.boolean() }),
   modelle: z.array(z.strictObject({ programm: z.enum(programme), modell: text, effort: text.nullable() })),
   auswahl: z.strictObject({ modell: text }),
-  lauf: z.strictObject({ modelle: z.array(text).min(1), umfang: z.enum(["muster", "alle"]) }),
+  lauf: z.strictObject({ modelle: z.array(text).min(1), umfang: z.enum(UMFAENGE) }),
   anhalten: z.strictObject({ modelle: z.array(text).min(1) }),
   aenderung: z.strictObject({
     entfernt: z.array(text),
@@ -251,7 +252,8 @@ export function createApp({ ablage, adapter, openrouter, seite }: AppOptionen) {
     if (!ausschuesse.some((a) => a.code === code)) throw abbruch(404, `Unbekannter Ausschuss: ${code}`);
     const namen = [...loesung.muss, ...loesung.darf];
     const fremd = namen.find((i) => !industries?.industries.includes(i));
-    if (fremd) throw abbruch(400, `Unbekannte Industry: ${fremd}`);
+    // Ein offener Fall darf nach einer neuen Liste noch alte Namen tragen, bis alle berichtigt sind.
+    if (fremd && loesung.fertig) throw abbruch(400, `Unbekannte Industry: ${fremd}`);
     if (new Set(namen).size !== namen.length) throw abbruch(400, "Eine Industry steht doppelt");
     ablage.schreibe(kongress, "musterloesung.json", setzeFall(muster, { code, ...loesung }));
     return c.body(null, 204);
@@ -287,7 +289,8 @@ export function createApp({ ablage, adapter, openrouter, seite }: AppOptionen) {
     if (umfang === "alle" && modelle.some((id) => !auswahl || id !== modellId(auswahl)))
       throw abbruch(409, "Alle Ausschüsse bearbeitet nur das gewählte Modell");
     const gewaehlt = modelle.map(modell);
-    for (const m of gewaehlt) steuerung.starte(kongress, m, umfang === "alle" ? pakete : musterPakete);
+    for (const m of gewaehlt)
+      steuerung.starte(kongress, m, umfang, umfang === "alle" ? pakete : musterPakete);
     return c.body(null, 202);
   });
   app.post("/api/kongresse/:kongress/laeufe/anhalten", async (c) => {
@@ -352,6 +355,10 @@ export function createApp({ ablage, adapter, openrouter, seite }: AppOptionen) {
     const ergebnisse = endergebnisse(geladen);
     if (!auswahl || !industries || !ausschuesse.length || ergebnisse.length !== ausschuesse.length)
       throw abbruch(409, "Es sind noch nicht alle Ausschüsse zugeordnet");
+    // Möglich, wenn nach einer Änderung ein anderes Modell gewählt oder neu zugeordnet wurde.
+    const zuViele = ergebnisse.find((e) => e.zuordnungen.length > MAX_INDUSTRIES);
+    if (zuViele)
+      throw abbruch(409, `${zuViele.name}: höchstens ${MAX_INDUSTRIES} Industries, bitte welche entfernen`);
     ablage.schreibe(kongress, "mapping.json", {
       kongress,
       freigegeben: new Date().toISOString(),
@@ -379,10 +386,16 @@ export function createApp({ ablage, adapter, openrouter, seite }: AppOptionen) {
 
 /** Ergebnis des Modells nach den Änderungen des Nutzers. */
 function wendeAn(ergebnis: Ergebnis, aenderung: Aenderung | null): Pick<Ergebnis, "zuordnungen" | "grund"> {
-  if (!aenderung) return { zuordnungen: ergebnis.zuordnungen, grund: ergebnis.grund };
+  const { zuordnungen: vomModell, grund } = ergebnis;
+  if (!aenderung) return { zuordnungen: vomModell, grund };
   const zuordnungen = [
-    ...ergebnis.zuordnungen.filter((z) => !aenderung.entfernt.includes(z.industry)),
-    ...aenderung.ergaenzt.map((e) => ({ ...e, zitat: null, url: null })),
+    ...vomModell.filter((z) => !aenderung.entfernt.includes(z.industry)),
+    // Ordnet ein neuer Lauf die ergänzte Industry selbst zu, gilt seine Fassung mit Beleg.
+    ...aenderung.ergaenzt
+      .filter((e) => !vomModell.some((z) => z.industry === e.industry))
+      .map((e) => ({ ...e, zitat: null, url: null })),
   ];
-  return { zuordnungen, grund: ergebnis.grund ?? (zuordnungen.length ? null : "Vom Nutzer entfernt") };
+  // Der Grund des Modells erklärt sein eigenes Ergebnis und passt nicht mehr, wenn leer zu nicht leer wird.
+  if (!vomModell.length === !zuordnungen.length) return { zuordnungen, grund };
+  return { zuordnungen, grund: zuordnungen.length ? null : "Vom Nutzer entfernt" };
 }

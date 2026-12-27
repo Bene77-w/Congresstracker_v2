@@ -1,11 +1,13 @@
 // Aufruf der Modelle. Jedes Programm ist ein Adapter: Paket hinein, geprüftes Ergebnis heraus.
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as warte } from "node:timers/promises";
 import { ANTWORT_SCHEMA, MAX_INDUSTRIES, pruefe } from "./antwort.ts";
 import type { Ergebnis, Modell, Programm } from "./api.ts";
 import { AUSGABE, type Paket, REGEL } from "./auftrag.ts";
+import type { Einheit } from "./eingabe.ts";
 
 const TIMEOUT_MS = 30 * 60_000;
 /** Ab dieser Wahrscheinlichkeit gilt eine Industry bei Jev als zugeordnet. */
@@ -44,7 +46,7 @@ export function sprachmodell(frage: (f: Frage) => Promise<unknown>): Adapter {
 }
 
 const istLaufstopp = (text: string) =>
-  /limit|quota|credit|log ?in|unauthori[sz]ed|authenticat|api key|\b40[123]\b|\b429\b/i.test(text);
+  /\b(limit|quota|credits?|log ?in|unauthori[sz]ed|authenticat\w*|api key|40[123]|429)\b|execvp/i.test(text);
 
 const gescheitert = (programm: string, text: string) => {
   const meldung = `${programm}: ${text.trim().slice(-400) || "ohne Meldung beendet"}`;
@@ -63,6 +65,31 @@ function aboUmgebung(): NodeJS.ProcessEnv {
   return rest;
 }
 
+/**
+ * Persönliche Regeln, die Codex und OpenCode ohne Schalter dagegen in jeden Auftrag mischen. Alle Modelle
+ * sollen aber dasselbe lesen, sonst misst der Vergleich die Regeln mit.
+ */
+const persoenlicheRegeln = () => {
+  const codex = process.env.CODEX_HOME ?? join(homedir(), ".codex");
+  const opencode = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "opencode");
+  return [
+    join(codex, "AGENTS.md"),
+    join(codex, "AGENTS.override.md"),
+    join(opencode, "AGENTS.md"),
+    join(homedir(), ".claude/CLAUDE.md"),
+  ].filter((datei) => existsSync(datei));
+};
+
+/** Stellt dem Befehl `bwrap` voran, das diese Dateien nur für ihn leer erscheinen lässt. */
+const ausgeblendet = (dateien: string[], befehl: string[]) =>
+  dateien.length
+    ? [
+        ...["bwrap", "--die-with-parent", "--dev-bind", "/", "/"],
+        ...dateien.flatMap((datei) => ["--ro-bind", "/dev/null", datei]),
+        ...befehl,
+      ]
+    : befehl;
+
 /** Startet ein Programm in einem leeren Ordner, damit es keine Dateien und Projektregeln vorfindet. */
 async function starte(
   befehl: string,
@@ -73,7 +100,8 @@ async function starte(
 ) {
   const ordner = mkdtempSync(join(tmpdir(), "zuordnung-"));
   try {
-    const kind = spawn(befehl, argumente(ordner), {
+    const [programm = befehl, ...rest] = ausgeblendet(persoenlicheRegeln(), [befehl, ...argumente(ordner)]);
+    const kind = spawn(programm, rest, {
       cwd: ordner,
       env: umgebung,
       signal,
@@ -81,10 +109,10 @@ async function starte(
     });
     let out = "";
     let err = "";
-    kind.stdout.on("data", (d) => {
+    kind.stdout.setEncoding("utf8").on("data", (d) => {
       out += d;
     });
-    kind.stderr.on("data", (d) => {
+    kind.stderr.setEncoding("utf8").on("data", (d) => {
       err += d;
     });
     // Beendet sich das Programm vor dem Lesen, meldet das der Exit-Code.
@@ -93,7 +121,9 @@ async function starte(
     const exit = await new Promise<number | null>((fertig, fehler) => {
       kind.on("close", fertig);
       kind.on("error", (e: NodeJS.ErrnoException) =>
-        fehler(e.code === "ENOENT" ? new Laufstopp(`${befehl} ist auf diesem Rechner nicht installiert`) : e),
+        fehler(
+          e.code === "ENOENT" ? new Laufstopp(`${programm} ist auf diesem Rechner nicht installiert`) : e,
+        ),
       );
     });
     const datei = (name: string) => readFileSync(join(ordner, name), "utf8");
@@ -123,9 +153,8 @@ const claude = sprachmodell(async ({ system, text, modell, signal }) => {
   } catch {
     throw gescheitert("Claude Code", err || out);
   }
-  if (exit !== 0 || antwort?.is_error || !antwort?.structured_output)
-    throw gescheitert("Claude Code", antwort?.result || err);
-  return antwort.structured_output;
+  if (exit !== 0 || !antwort || antwort.is_error) throw gescheitert("Claude Code", antwort?.result || err);
+  return antwort.structured_output ?? antwort.result;
 });
 
 const codex = sprachmodell(async ({ system, text, modell, signal }) => {
@@ -133,15 +162,21 @@ const codex = sprachmodell(async ({ system, text, modell, signal }) => {
     "codex",
     (ordner) => {
       writeFileSync(join(ordner, "schema.json"), JSON.stringify(ANTWORT_SCHEMA));
+      writeFileSync(join(ordner, "system.md"), system);
       return [
-        ...["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check"],
+        "exec",
+        // Die eigenen Anweisungen ersetzen die eingebauten, wie der System-Prompt bei Claude Code.
+        ...["-c", `model_instructions_file=${JSON.stringify(join(ordner, "system.md"))}`],
+        ...["-c", "skills.include_instructions=false"],
+        ...["shell_tool", "unified_exec", "apps", "plugins"].flatMap((f) => ["--disable", f]),
+        ...["--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check"],
         ...["--sandbox", "read-only", "--web-search", "disabled", "--no-subagents"],
         ...["-c", 'approval_policy="never"', "-c", "project_doc_max_bytes=0", "-m", modell.modell],
         ...(modell.effort ? ["--effort", modell.effort] : []),
         ...["--output-schema", join(ordner, "schema.json"), "-o", join(ordner, "antwort.json"), "-"],
       ];
     },
-    `${system}\n\n${text}`,
+    text,
     signal,
     aboUmgebung(),
   );
@@ -181,14 +216,16 @@ const opencode = sprachmodell(async ({ system, text, modell, signal }) => {
   return ausText(ereignisse.flatMap((e) => (e.type === "text" ? [e.part?.text ?? ""] : [])).join(""));
 });
 
+const JEV_PAUSE_MS = 2000;
+
 /** Jev beantwortet je Ausschuss für jede Industry eine Ja-Nein-Frage mit einer Wahrscheinlichkeit. */
 const jev =
   (schluessel: () => string | null): Adapter =>
   async (paket, modell, signal) => {
     const key = schluessel();
     if (!key) throw new Laufstopp("Jev: Der OpenRouter-Schlüssel fehlt");
-    const ergebnis: Ergebnis[] = [];
-    for (const einheit of paket.einheiten) {
+    /** Wahrscheinlichkeit je Industry, in der Reihenfolge der Liste. */
+    async function frage(einheit: Einheit): Promise<number[]> {
       const antwort = await fetch("https://openrouter.ai/api/v1/decisions", {
         method: "POST",
         signal,
@@ -209,16 +246,27 @@ const jev =
       });
       if (!antwort.ok) throw gescheitert("Jev", `${antwort.status} ${await antwort.text()}`);
       const { answers } = (await antwort.json()) as { answers?: Record<string, { noul?: number }> };
-      const werte = paket.industries.map((industry, i) => {
-        const wahrscheinlichkeit = answers?.[`i${i}`]?.noul;
-        if (typeof wahrscheinlichkeit !== "number")
-          throw new Error(`Jev: ${einheit.code}: keine Antwort zu ${industry}`);
-        return { industry, begruendung: null, zitat: null, url: null, wahrscheinlichkeit };
+      return paket.industries.map((industry, i) => {
+        const wert = answers?.[`i${i}`]?.noul;
+        if (typeof wert !== "number") throw new Error(`Jev: ${einheit.code}: keine Antwort zu ${industry}`);
+        return wert;
+      });
+    }
+    const ergebnis: Ergebnis[] = [];
+    for (const einheit of paket.einheiten) {
+      const werte = await frage(einheit).catch(async (error) => {
+        if (error instanceof Laufstopp || signal.aborted) throw error;
+        await warte(JEV_PAUSE_MS, undefined, { signal });
+        return frage(einheit);
       });
       ergebnis.push({
         code: einheit.code,
-        zuordnungen: werte
-          .filter((w) => w.wahrscheinlichkeit >= JEV_SCHWELLE)
+        zuordnungen: paket.industries
+          .map((industry, i) => ({
+            ...{ industry, begruendung: null, zitat: null, url: null },
+            wahrscheinlichkeit: werte[i] ?? 0,
+          }))
+          .filter((z) => z.wahrscheinlichkeit >= JEV_SCHWELLE)
           .sort((a, b) => b.wahrscheinlichkeit - a.wahrscheinlichkeit)
           .slice(0, MAX_INDUSTRIES),
         grund: null,

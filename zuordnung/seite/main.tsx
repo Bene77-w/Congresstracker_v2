@@ -27,6 +27,10 @@ export interface Suche {
   /** Geöffneter Ausschuss in Musterlösung und Freigabe. */
   code?: string;
   filter?: string;
+  /** Suchtext der Freigabe. */
+  suche?: string;
+  /** Im Modellvergleich nur Fälle zeigen, in denen ein Modell abweicht. */
+  abweichung?: true;
 }
 
 const rootRoute = createRootRoute({
@@ -37,6 +41,8 @@ const rootRoute = createRootRoute({
     ...(SCHRITTE.includes(s.schritt as Schritt) && { schritt: s.schritt as Schritt }),
     ...(typeof s.code === "string" && { code: s.code }),
     ...(typeof s.filter === "string" && { filter: s.filter }),
+    ...(s.suche !== undefined && s.suche !== "" && { suche: String(s.suche) }),
+    ...(s.abweichung === true && { abweichung: true }),
   }),
 });
 const router = createRouter({ routeTree: rootRoute });
@@ -131,11 +137,11 @@ function App() {
           ) : schritt === "muster" ? (
             <Musterloesung key={stand.kongress} stand={stand} code={suche.code} />
           ) : schritt === "vergleich" ? (
-            <Modellvergleich key={stand.kongress} stand={stand} />
+            <Modellvergleich key={stand.kongress} stand={stand} nurAbweichung={!!suche.abweichung} />
           ) : schritt === "zuordnung" ? (
             <Zuordnung stand={stand} />
           ) : (
-            <Freigabe key={stand.kongress} stand={stand} code={suche.code} filter={suche.filter} />
+            <Freigabe key={stand.kongress} stand={stand} {...suche} />
           )}
         </main>
       </div>

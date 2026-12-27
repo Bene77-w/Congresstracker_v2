@@ -7,7 +7,7 @@ const text = z.string().trim().min(1);
 const haupt = z.string().regex(/^[A-Z]{4}$/, "Code eines Hauptausschusses, etwa HSBA");
 const unter = z.string().regex(/^[A-Z]{4}\d{2}$/, "Code eines Unterausschusses, etwa HSBA20");
 
-const kopf = { kongress: z.int().min(119), stand: z.iso.date() };
+const kopf = { kongress: z.int().min(119).max(999), stand: z.iso.date() };
 const amtlich = {
   name: text,
   /** Wortlaut der Zuständigkeit; `null`, wenn es keinen gibt. */

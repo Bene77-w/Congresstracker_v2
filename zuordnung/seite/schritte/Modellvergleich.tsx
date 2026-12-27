@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Button } from "../../../src/web/components/ui/button.tsx";
 import { cn } from "../../../src/web/lib/cn.ts";
@@ -15,7 +15,7 @@ import {
 import { Fehler, feld, Hinweis, Kopf, karte, Marke } from "../bausteine.tsx";
 import { useAuswahl, useLaufStart, useLaufStopp, useModelle, useSchluessel, useVergleich } from "../daten.ts";
 
-export function Modellvergleich({ stand }: { stand: Stand }) {
+export function Modellvergleich({ stand, nurAbweichung }: { stand: Stand; nurAbweichung: boolean }) {
   const { kongress, modelle } = stand;
   const starte = useLaufStart(kongress);
   const stoppe = useLaufStopp(kongress);
@@ -23,7 +23,7 @@ export function Modellvergleich({ stand }: { stand: Stand }) {
   const auswahl = waehle.isPending ? waehle.variables : stand.auswahl;
   const setzeModelle = useModelle(kongress);
   const [abgewaehlt, setAbgewaehlt] = useState<string[]>([]);
-  const [nurAbweichung, setNurAbweichung] = useState(false);
+  const navigate = useNavigate();
   const fortschritt = modelle.map((m) => m.muster.fertig).join("-");
   const { data: vergleich, error } = useVergleich(kongress, fortschritt);
 
@@ -197,7 +197,13 @@ export function Modellvergleich({ stand }: { stand: Stand }) {
               <input
                 type="checkbox"
                 checked={nurAbweichung}
-                onChange={(e) => setNurAbweichung(e.target.checked)}
+                onChange={(e) =>
+                  navigate({
+                    to: "/",
+                    search: { kongress, schritt: "vergleich", ...(e.target.checked && { abweichung: true }) },
+                    replace: true,
+                  })
+                }
               />
               Nur Fälle mit Abweichung
             </label>

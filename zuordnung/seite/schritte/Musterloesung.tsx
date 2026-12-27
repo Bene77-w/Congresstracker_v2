@@ -15,7 +15,7 @@ export function Musterloesung({ stand, code }: { stand: Stand; code: string | un
   const fall = faelle.find((f) => f.code === code) ?? offen ?? faelle[0];
   const nummer = fall ? faelle.indexOf(fall) : -1;
   const ausschuss = ausschuesse.find((a) => a.code === fall?.code);
-  const quellen = useQuellen(kongress, fall?.code);
+  const quellen = useQuellen(kongress, ausschuss?.code);
   const titel = useFokus(fall?.code);
   const alleFertig = faelle.length > 0 && !offen;
 
@@ -48,6 +48,17 @@ export function Musterloesung({ stand, code }: { stand: Stand; code: string | un
   const treffer = (stand.industries?.namen ?? []).filter((i) =>
     i.toLowerCase().includes(suche.toLowerCase()),
   );
+  const entfernen = fall && (
+    <Button
+      size="sm"
+      onClick={() => {
+        speichere.mutate({ code: fall.code, loesung: null });
+        oeffne(undefined);
+      }}
+    >
+      Fall entfernen
+    </Button>
+  );
   const leer = fall && !fall.muss.length && !fall.darf.length;
 
   return (
@@ -62,7 +73,7 @@ export function Musterloesung({ stand, code }: { stand: Stand; code: string | un
               : "Markiere, was zugeordnet werden muss oder darf. Alles andere gilt als falsch."
         }
       >
-        {fall && !fall.fertig && (
+        {fall && ausschuss && !fall.fertig && (
           <Button variant="primary" onClick={fertig}>
             {leer ? "Fertig, keine Industry" : "Fertig"}
           </Button>
@@ -125,6 +136,12 @@ export function Musterloesung({ stand, code }: { stand: Stand; code: string | un
           <Fehler von={[speichere.error]} />
         </div>
       )}
+      {fall && !ausschuss && (
+        <div className="space-y-3 px-4 py-4 lg:px-6">
+          <p>{fall.code} steht nicht mehr in den Jurisdiction-Texten.</p>
+          {entfernen}
+        </div>
+      )}
       {fall && ausschuss && (
         <div className="lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)]">
           <section aria-label="Quellen" className="relative px-4 py-4 lg:overflow-y-auto lg:px-6">
@@ -136,15 +153,7 @@ export function Musterloesung({ stand, code }: { stand: Stand; code: string | un
                   </h2>
                   {ausschuss.hauptausschuss && <p className="text-ink-muted">{ausschuss.hauptausschuss}</p>}
                 </div>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    speichere.mutate({ code: fall.code, loesung: null });
-                    oeffne(undefined);
-                  }}
-                >
-                  Fall entfernen
-                </Button>
+                {entfernen}
               </div>
               <Fehler von={[quellen.error]} />
               {quellen.data && <QuellenAnsicht {...quellen.data} />}

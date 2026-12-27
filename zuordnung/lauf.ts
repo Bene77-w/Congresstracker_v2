@@ -1,6 +1,6 @@
 // Läufe der Modelle: je Hauptausschuss eine Datei, Fertiges bleibt, ein neuer Start holt den Rest.
 import type { Ablage, Laufdatei } from "./ablage.ts";
-import { type Modell, modellId } from "./api.ts";
+import { type Modell, modellId, type Umfang } from "./api.ts";
 import type { Paket } from "./auftrag.ts";
 import { type AdapterVerzeichnis, Laufstopp } from "./modelle.ts";
 
@@ -10,7 +10,7 @@ const PARALLEL = 3;
 interface Lauf {
   abbruch: AbortController;
   inArbeit: Set<string>;
-  laeuft: boolean;
+  laeuft: Umfang | null;
   meldung: string | null;
 }
 
@@ -55,16 +55,21 @@ export function laeufe(ablage: Ablage, adapter: AdapterVerzeichnis) {
     stand: (kongress: number, id: string) => {
       const lauf = alle.get(`${kongress}/${id}`);
       return {
-        laeuft: lauf?.laeuft ?? false,
+        laeuft: lauf?.laeuft ?? null,
         meldung: lauf?.meldung ?? null,
         inArbeit: lauf?.inArbeit ?? new Set<string>(),
       };
     },
     /** Startet alle offenen und gescheiterten Pakete. Läuft das Modell schon, passiert nichts. */
-    starte(kongress: number, modell: Modell, pakete: Paket[]): void {
+    starte(kongress: number, modell: Modell, umfang: Umfang, pakete: Paket[]): void {
       const schluessel = `${kongress}/${modellId(modell)}`;
       if (alle.get(schluessel)?.laeuft) return;
-      const lauf: Lauf = { abbruch: new AbortController(), inArbeit: new Set(), laeuft: true, meldung: null };
+      const lauf: Lauf = {
+        abbruch: new AbortController(),
+        inArbeit: new Set(),
+        laeuft: umfang,
+        meldung: null,
+      };
       alle.set(schluessel, lauf);
       const offen = pakete.filter((p) => !ergebnis(kongress, modellId(modell), p));
       const arbeiter = async () => {
@@ -76,7 +81,7 @@ export function laeufe(ablage: Ablage, adapter: AdapterVerzeichnis) {
           lauf.meldung = String(error);
         })
         .finally(() => {
-          lauf.laeuft = false;
+          lauf.laeuft = null;
         });
     },
     halteAn: (kongress: number, id: string) => alle.get(`${kongress}/${id}`)?.abbruch.abort(),

@@ -12,6 +12,13 @@
 module.exports = {
   forbidden: [
     {
+      name: "src-nicht-von-zuordnung",
+      comment: "Die Zuordnung ist ein eigenes Werkzeug neben dem Dashboard.",
+      severity: "error",
+      from: { path: "^src/" },
+      to: { path: "^zuordnung/" },
+    },
+    {
       name: "shared-haengt-von-nichts-ab",
       severity: "error",
       from: { path: "^src/shared/" },
