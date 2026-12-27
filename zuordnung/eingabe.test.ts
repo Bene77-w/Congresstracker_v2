@@ -2,24 +2,26 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { eingabe } from "./eingabe.ts";
 
-const muster = () => JSON.parse(readFileSync(new URL("eingabe.beispiel.json", import.meta.url), "utf8"));
+const vorlage = (art: string) =>
+  JSON.parse(readFileSync(new URL(`vorlagen/${art}.json`, import.meta.url), "utf8"));
 
-test("Das Muster erfüllt das Format", () => {
-  expect(eingabe.safeParse(muster()).error).toBeUndefined();
+test.each(["jurisdiction", "recherche", "industries"])("Die Vorlage %s erfüllt das Format", (art) => {
+  expect(eingabe.safeParse(vorlage(art)).error).toBeUndefined();
 });
 
-test("Ein Unterausschuss eines anderen Hauptausschusses und ein doppelter Code fallen auf", () => {
-  const datei = muster();
-  datei.zuzuordnen[0].code = "120:HSYY01";
-  datei.ausgelassen[0].code = "120:HSXX02";
+test("Ein fremder Unterausschuss und ein doppelter Code fallen auf", () => {
+  const datei = vorlage("jurisdiction");
+  datei.ausschuesse[0].unterausschuesse[0].code = "HSYY01";
+  datei.ausschuesse[1].code = "HSXX";
   expect(eingabe.safeParse(datei).error?.issues.map((i) => i.message)).toEqual([
-    "120:HSYY01 gehört nicht zu 120:HSXX",
-    "120:HSXX02 kommt doppelt vor",
+    "HSXX kommt doppelt vor",
+    "HSYY01 gehört nicht zu HSXX",
   ]);
 });
 
 test("Felder außerhalb des Formats gelangen nicht zum Modell", () => {
-  const datei = muster();
-  datei.zuzuordnen[0].industries = ["Marine Shipping"];
-  expect(eingabe.parse(datei).zuzuordnen[0]).not.toHaveProperty("industries");
+  const datei = vorlage("recherche");
+  datei.ausschuesse[0].industries = ["Marine Shipping"];
+  const gelesen = eingabe.parse(datei);
+  expect(gelesen.art === "recherche" && gelesen.ausschuesse[0]).not.toHaveProperty("industries");
 });

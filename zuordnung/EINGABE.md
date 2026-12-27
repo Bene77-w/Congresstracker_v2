@@ -1,37 +1,42 @@
 # Eingabedateien für die Zuordnung
 
-Recherche und Zuständigkeitstexte müssen fertig sein, bevor die Zuordnung startet. Sie kommen als **eine JSON-Datei je Hauptausschuss**, benannt nach seinem Code, etwa `HSBA.json`. Ein Muster zum Kopieren ist [eingabe.beispiel.json](eingabe.beispiel.json), geprüft wird gegen [eingabe.ts](eingabe.ts).
+Die Zuordnung braucht je Kongress drei JSON-Dateien. Recherche und Jurisdiction-Texte müssen vorher fertig sein. Muster zum Kopieren liegen in [vorlagen](vorlagen), geprüft wird gegen [eingabe.ts](eingabe.ts).
 
-## Aufbau der Datei
+Jede Datei beginnt mit `art` (`jurisdiction`, `recherche` oder `industries`), `kongress` (Zahl) und `stand` (`JJJJ-MM-TT`).
 
-| Feld | Pflicht | Inhalt |
+## Jurisdiction-Texte: [jurisdiction.json](vorlagen/jurisdiction.json)
+
+Diese Datei legt fest, welche Ausschüsse es gibt. Zugeordnet werden alle Unterausschüsse und die Ausschüsse ohne Unterausschüsse.
+
+| Feld je Ausschuss | Pflicht | Inhalt |
 |---|---|---|
-| `stand` | ja | Datum der Recherche, `JJJJ-MM-TT` |
-| `hauptausschuss` | ja | Hat er Unterausschüsse: ein Ausschuss wie unten, er dient nur als Kontext. Sonst nur `code` und `name`. |
-| `zuzuordnen` | ja | Liste der Unterausschüsse. Ohne Unterausschüsse steht hier der Hauptausschuss selbst. |
-| `ausgelassen` | nein | Unterausschüsse, die nicht zugeordnet werden: `code`, `name`, `befund` (Grund) |
-
-## Ein Ausschuss
-
-| Feld | Pflicht | Inhalt |
-|---|---|---|
-| `code` | ja | `<Kongress>:<thomas_id>`, etwa `120:HSBA20` |
+| `code` | ja | `HSBA`, bei Unterausschüssen `HSBA20` |
 | `name` | ja | amtlicher Name |
-| `zustaendigkeit` | ja | `text` (Wortlaut oder `null`), `herkunft`, `url` (oder `null`), wahlweise `abgleich` |
-| `vorgaenge` | ja | Liste, darf leer sein |
-| `kurzfassung`, `behoerden`, `offen` | nein | Überblick, beaufsichtigte Behörden, Lücken der Recherche |
-| `weitere_belege` | nein | Belege ohne eigenen Vorgang: `titel`, `inhalt`, `zitat`, `url`, wahlweise `unternehmen` |
+| `text` | ja | amtlicher Wortlaut der Zuständigkeit im Original, sonst `null` |
+| `url` | ja | Quelle des Wortlauts, sonst `null` |
+| `hinweis` | nein | Einschränkung, etwa „nur Name bekannt“ |
+| `unterausschuesse` | nein | Liste mit denselben Feldern |
 
-## Ein Vorgang
+## Recherche: [recherche.json](vorlagen/recherche.json)
 
-| Feld | Pflicht | Inhalt |
+Woran die Ausschüsse gearbeitet haben. Vorgänge eines Hauptausschusses dienen seinen Unterausschüssen als Kontext.
+
+| Feld je Ausschuss | Pflicht | Inhalt |
+|---|---|---|
+| `code` | ja | wie in den Jurisdiction-Texten |
+| `kurzfassung` | nein | Überblick in wenigen Sätzen |
+| `vorgaenge` | ja | Gesetze, Anhörungen, Untersuchungen; darf leer sein |
+| `luecken` | nein | was die Recherche nicht klären konnte |
+
+| Feld je Vorgang | Pflicht | Inhalt |
 |---|---|---|
 | `titel` | ja | Name des Gesetzes, der Anhörung oder der Untersuchung |
-| `schritte` | ja | mindestens einer, je `datum`, `schritt` (Art), `inhalt`, `url` |
-| `stand` | ja | wie weit der Vorgang ist |
-| `wirkungsweg` | ja | wodurch er auf Unternehmen wirkt |
-| `betroffene` | ja | wen er trifft, in Worten und ohne Industry-Namen |
-| `unternehmen` | nein | in der Quelle genannte Unternehmen |
-| `ergaenzungen` | nein | `inhalt`, wörtliches `zitat`, `url`, wahlweise `unternehmen` |
+| `stand` | nein | wie weit der Vorgang ist |
+| `wirkung` | ja | wie er auf wen wirkt, in Worten und ohne Industry-Namen |
+| `belege` | ja | mindestens einer, je `datum`, `inhalt`, `url`, wahlweise wörtliches `zitat` |
 
 Kurse, Trades, Renditen und Vorschläge für Industries gehören nicht hinein. Unbekannte Felder werden ignoriert.
+
+## Industries: [industries.json](vorlagen/industries.json)
+
+Die Liste der Industries der Sektor-Quelle mit ihren Originalnamen. Bei FMP liefert sie der Endpunkt `available-industries`.

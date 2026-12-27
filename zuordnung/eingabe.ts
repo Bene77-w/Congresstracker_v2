@@ -1,56 +1,87 @@
-// Format der Eingabedateien für die Zuordnung: eine JSON-Datei je Hauptausschuss, benannt nach seinem
-// Code (`HSBA.json`). Erklärung in `EINGABE.md`, ausgefülltes Muster in `eingabe.beispiel.json`.
-// Unbekannte Felder werden verworfen, damit ein Modell nur sieht, was hier steht.
+// Format der drei Eingabedateien für die Zuordnung, je Kongress eine Datei jeder Art. Erklärung in
+// `EINGABE.md`, ausgefüllte Muster in `vorlagen/`. Unbekannte Felder werden verworfen, damit ein
+// Modell nur sieht, was hier steht.
 import { z } from "zod";
 
 const text = z.string().trim().min(1);
-const code = z
-  .string()
-  .regex(/^\d+:[A-Z]{4}\d{0,2}$/, "Code im Format <Kongress>:<thomas_id>, etwa 120:HSBA20");
+const haupt = z.string().regex(/^[A-Z]{4}$/, "Code eines Hauptausschusses, etwa HSBA");
+const unter = z.string().regex(/^[A-Z]{4}\d{2}$/, "Code eines Unterausschusses, etwa HSBA20");
 
-const beleg = { inhalt: text, zitat: text, url: z.url(), unternehmen: z.array(text).default([]) };
-
-const vorgang = z.object({
-  titel: text,
-  schritte: z.array(z.object({ datum: text, schritt: text, inhalt: text, url: z.url() })).min(1),
-  stand: text,
-  wirkungsweg: text,
-  betroffene: text,
-  unternehmen: z.array(text).default([]),
-  ergaenzungen: z.array(z.object(beleg)).default([]),
-});
-
-const ausschuss = z.object({
-  code,
+const kopf = { kongress: z.int().min(119), stand: z.iso.date() };
+const amtlich = {
   name: text,
-  zustaendigkeit: z.object({
-    text: text.nullable(),
-    herkunft: text,
-    url: z.url().nullable(),
-    abgleich: text.nullish(),
-  }),
-  kurzfassung: text.optional(),
-  behoerden: z.array(text).default([]),
-  vorgaenge: z.array(vorgang),
-  weitere_belege: z.array(z.object({ titel: text, ...beleg })).default([]),
-  offen: z.string().default(""),
-});
+  /** Wortlaut der Zuständigkeit; `null`, wenn es keinen gibt. */
+  text: text.nullable(),
+  url: z.url().nullable(),
+  hinweis: text.optional(),
+};
 
-export const eingabe = z
+const eindeutig = (codes: string[], ctx: z.RefinementCtx) => {
+  for (const [i, code] of codes.entries())
+    if (codes.indexOf(code) !== i) ctx.addIssue({ code: "custom", message: `${code} kommt doppelt vor` });
+};
+
+export const jurisdiction = z
   .object({
-    stand: z.iso.date(),
-    /** Mit Unterausschüssen voll ausgefüllt (nur Kontext), sonst genügen Code und Name. */
-    hauptausschuss: z.union([ausschuss, z.strictObject({ code, name: text })]),
-    zuzuordnen: z.array(ausschuss).min(1),
-    ausgelassen: z.array(z.object({ code, name: text, befund: text })).default([]),
+    art: z.literal("jurisdiction"),
+    ...kopf,
+    ausschuesse: z
+      .array(
+        z.object({
+          code: haupt,
+          ...amtlich,
+          unterausschuesse: z.array(z.object({ code: unter, ...amtlich })).default([]),
+        }),
+      )
+      .min(1),
   })
-  .superRefine((datei, ctx) => {
-    const codes = [...datei.zuzuordnen, ...datei.ausgelassen].map((a) => a.code);
-    for (const [i, c] of codes.entries()) {
-      if (!c.startsWith(datei.hauptausschuss.code))
-        ctx.addIssue({ code: "custom", message: `${c} gehört nicht zu ${datei.hauptausschuss.code}` });
-      if (codes.indexOf(c) !== i) ctx.addIssue({ code: "custom", message: `${c} kommt doppelt vor` });
-    }
+  .superRefine(({ ausschuesse }, ctx) => {
+    eindeutig(
+      ausschuesse.flatMap((a) => [a.code, ...a.unterausschuesse.map((u) => u.code)]),
+      ctx,
+    );
+    for (const a of ausschuesse)
+      for (const u of a.unterausschuesse)
+        if (!u.code.startsWith(a.code))
+          ctx.addIssue({ code: "custom", message: `${u.code} gehört nicht zu ${a.code}` });
   });
 
+export const recherche = z
+  .object({
+    art: z.literal("recherche"),
+    ...kopf,
+    ausschuesse: z.array(
+      z.object({
+        code: z.union([haupt, unter]),
+        kurzfassung: text.optional(),
+        vorgaenge: z.array(
+          z.object({
+            titel: text,
+            stand: text.optional(),
+            wirkung: text,
+            belege: z
+              .array(z.object({ datum: text, inhalt: text, url: z.url(), zitat: text.optional() }))
+              .min(1),
+          }),
+        ),
+        luecken: text.optional(),
+      }),
+    ),
+  })
+  .superRefine(({ ausschuesse }, ctx) =>
+    eindeutig(
+      ausschuesse.map((a) => a.code),
+      ctx,
+    ),
+  );
+
+export const industries = z
+  .object({ art: z.literal("industries"), ...kopf, quelle: text, industries: z.array(text).min(1) })
+  .superRefine(({ industries }, ctx) => eindeutig(industries, ctx));
+
+export const eingabe = z.discriminatedUnion("art", [jurisdiction, recherche, industries]);
+
+export type Jurisdiction = z.infer<typeof jurisdiction>;
+export type Recherche = z.infer<typeof recherche>;
+export type Industries = z.infer<typeof industries>;
 export type Eingabe = z.infer<typeof eingabe>;
